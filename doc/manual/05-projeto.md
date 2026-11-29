@@ -1395,8 +1395,8 @@ recomeça:
 <line class="ln" x1="315" y1="99" x2="315" y2="158" marker-end="url(#seta)"/>
 <line class="ln" x1="230" y1="182" x2="212" y2="182" marker-end="url(#seta)"/>
 <line class="ln" x1="125" y1="160" x2="125" y2="101" marker-end="url(#seta)"/>
-<rect class="cxa" x="460" y="55" width="200" height="44"/><text x="560" y="74" text-anchor="middle" class="tb">FIFO da UART</text><text x="560" y="89" text-anchor="middle" class="ts">64 bytes, guarda o que chega</text>
-<path class="ln" d="M460,68 H440 V48 H125 V53" fill="none" marker-end="url(#seta)"/>
+<rect class="cxa" x="460" y="26" width="200" height="44"/><text x="560" y="45" text-anchor="middle" class="tb">FIFO da UART</text><text x="560" y="60" text-anchor="middle" class="ts">64 bytes, guarda o que chega</text>
+<path class="ln" d="M460,48 H125 V53" fill="none" marker-end="url(#seta)"/>
 <rect class="cxv" x="460" y="140" width="200" height="64"/><text x="560" y="159" text-anchor="middle" class="tb">circuito de alarme</text><text x="560" y="174" text-anchor="middle" class="ts">detecta e retém, sem a CPU;</text><text x="560" y="188" text-anchor="middle" class="ts">o firmware responde depois</text>
 <line class="ln" x1="458" y1="160" x2="402" y2="95" marker-end="url(#seta)"/>
 <text x="220" y="246" text-anchor="middle" class="ts">sem interrupção: um passo só começa quando o anterior termina</text>
