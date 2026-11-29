@@ -926,6 +926,44 @@ em AES. Uma semente fixa, sem entropia nenhuma, produz uma saída que passa
 em qualquer teste estatístico. Testar a saída testa o AES. Quem diz algo
 sobre a entropia são os testes sobre as amostras **brutas** da fonte.
 
+Mesmo como sanidade, uma bateria estatística só diz algo se três condições
+valem.
+
+**1. A amostra tem o tamanho que a bateria pede.** Cada bateria fixa quantos
+bits cada teste consome. Com menos, o programa relê o arquivo do começo, e a
+repetição tem estrutura que os testes acham, qualquer que seja a fonte.
+
+| Bateria | Amostra que pede | Pela UART, a 8,4 KB/s |
+|---|---|---|
+| `dieharder -a` | cerca de 250 GB | quase um ano |
+| NIST SP 800-22 (STS) | 100 sequências de 1 Mbit, 12,5 MB | cerca de 25 min |
+
+Por isso o projeto usa a SP 800-22, e não o `dieharder -a`.
+
+**2. Existe um controle.** A mesma bateria roda, com a mesma quantidade de
+dados, sobre uma fonte em que se confia, como o `/dev/urandom` do PC. Sobre
+1 MB, o `dieharder -a` reprova cerca de 70 testes tanto com a saída do
+equipamento como com o `/dev/urandom`. Sem o controle, isso pareceria um
+defeito do gerador. Com o controle, fica claro que é a amostra curta.
+
+**3. Uma reprovação isolada é esperada.** Cada teste da SP 800-22 usa
+`α = 0,01`: um gerador perfeito reprova 1 sequência em 100, em média. A
+norma aprova o teste se pelo menos 96 de 100 sequências passam. Ficar
+abaixo disso por acaso tem chance de cerca de 0,4%, mas uma rodada tem 188
+resultados, e então se espera perto de 0,7 reprovação por rodada com um
+gerador perfeito. O procedimento da norma é coletar uma **amostra nova** e
+repetir. Não se descarta o resultado ruim, e não se repete com a mesma
+amostra.
+
+| Rodada da SP 800-22 | Aprovados |
+|---|---|
+| `/dev/urandom`, controle | 188 de 188 |
+| Equipamento, amostra 1 | 187 de 188: um modelo do teste de padrões sem sobreposição deu 95/100 |
+| Equipamento, amostra 2 | 188 de 188: o mesmo modelo deu 97/100 |
+
+O resultado não muda o que vem antes nesta seção: a saída é a de um
+CTR_DRBG, e passaria nestes testes com uma semente fraca.
+
 ## 45. Testes de propriedade de segurança
 
 Aqui a pergunta não é "calculou certo?", e sim "a regra vale?". Não há
@@ -1129,6 +1167,7 @@ implementação independente no PC a refaz ou a desfaz.
 | CVV | gera e verifica CVV, CVV2 e iCVV de um cartão | faz o papel do emissor e refaz a conta com a chave aberta |
 | Chaves 3DES | gera e devolve o KCV; com uma KEK 3DES, exporta e importa em bloco versão B; cifra e decifra dados e faz o retail MAC | abre o bloco e confere tamanho, paridade e KCV; abre e fecha os blocos B com a KEK, e confere as recusas da regra de força; refaz o 3DES-CBC e o retail MAC com a chave aberta |
 | DUKPT TDES e AES | traduz o PIN de um terminal DUKPT para uma chave de zona; gera a IPEK ou a IK sob uma KEK; confere o MAC e decifra o pedido, e faz o MAC e cifra a resposta | faz o papel do terminal (cifra o PIN sob a chave da transação) e o do destino; abre a chave inicial com a KEK e a refaz da BDK; leva as BDKs publicadas (anexo A.4 da X9.24-1, suplemento da X9.24-3) e exige o PIN e a chave inicial publicados, e os MACs e dados das duas fontes |
+| ARQC e ARPC | confere o ARQC e devolve o ARPC, nos dois esquemas, nos dois preenchimentos e nos métodos 1 e 2; devolve a MK de um cartão sob uma KEK AES e sob uma KEK 3DES | faz o papel do chip: deriva a MK da IMK aberta e calcula o ARQC; refaz o ARPC; troca um bit do ARQC, do ATC ou dos dados e exige a recusa; abre o bloco da MK com a KEK e confere chave, cabeçalho e KCV; leva as IMKs publicadas e exige o veredito e o ARPC das duas fontes |
 | RSA e ECDSA | gera pares e assina | verifica só com a chave pública |
 | PKCS#8 | gera, e assina com chave vinda de fora | usa a chave do equipamento numa biblioteca, e o contrário |
 

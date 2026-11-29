@@ -2,6 +2,10 @@
 
 ## A. Glossário
 
+**AES-128** — o AES com chave de 16 bytes. O coprocessador só faz AES-256;
+o AES-128 existe aqui como motor em C, só para o DUKPT AES: a BDK, a IK e as
+chaves da transação. Seção 37.3.
+
 **APT** — *Adaptive Proportion Test*. Teste de saúde de fonte de entropia
 (SP 800-90B) que dispara quando um valor domina uma janela de amostras.
 
@@ -20,8 +24,21 @@ contrário do eFUSE.
 **BDK** — *Base Derivation Key*. Chave de pagamentos da qual se derivam
 chaves de terminal, tipicamente por DUKPT.
 
+**Bellcore (ataque)** — uma falha numa das duas metades de uma assinatura
+RSA por CRT entrega a fatoração do módulo, com um cálculo de mdc. Por isso a
+assinatura é verificada com `e` antes de sair. Seção 17.1.
+
+**Canal lateral** — informação sobre um segredo que vaza pelo modo como a
+conta é feita, e não pelo resultado: tempo, consumo de energia, emissão
+eletromagnética, cache. Seção 16.
+
 **CFS** — *Custom Functions Subsystem*. Slot do NEORV32 projetado para
 receber coprocessadores do usuário. É onde AES e SHA entram na Fase 2.
+
+**Chave de zona** — chave que duas instituições vizinhas na cadeia de
+pagamento compartilham, como o adquirente e a bandeira, para proteger o PIN
+no trecho entre elas. Cada trecho tem a sua, e o HSM traduz o PIN block de
+uma para a outra. Seção 34.
 
 **CMAC** — código de autenticação de mensagem baseado em cifra de bloco.
 Usado no TR-31 para autenticar cabeçalho e corpo, e para derivar KBEK/KBAK.
@@ -30,15 +47,18 @@ CBC-MAC com uma subchave secreta no último bloco (seção 8).
 
 **CMVP** — programa NIST/CCCS que valida módulos contra a FIPS 140-3.
 
+**CRT** — *Chinese Remainder Theorem*, o Teorema Chinês do Resto. Na
+assinatura RSA, o equipamento faz a conta módulo `p` e módulo `q` em
+separado, com expoentes de metade do tamanho, e junta os dois resultados.
+Seção 30.
+
 **CSP** — *Critical Security Parameter*. Termo da FIPS para qualquer segredo
 cuja divulgação compromete a segurança: chave em claro, dado de autenticação,
 estado do gerador.
 
-**Dual control** — nenhuma operação sensível pode ser realizada por uma
-pessoa sozinha. Ver seção 7.
-
-**DRBG** — *Deterministic Random Bit Generator*. Gerador determinístico
-semeado por entropia física, especificado na SP 800-90A.
+**CTR_DRBG** — o DRBG da SP 800-90A baseado numa cifra de bloco em modo
+contador. Aqui, com AES-256, semeado pelo TRNG, e conferido no POST.
+Seção 10.
 
 **CVN** — *Cryptogram Version Number*. A escolha, entre as opções da
 especificação EMV, de como o chip calcula o ARQC: com que chave, sobre que
@@ -53,21 +73,63 @@ Seção 36.
 para dígitos decimais, para formar um PIN. A tabela que faz esse mapeamento
 foi a origem do ataque de Bond e Zieliński (seções 15.2 e 35.3).
 
+**DRBG** — *Deterministic Random Bit Generator*. Gerador determinístico
+semeado por entropia física, especificado na SP 800-90A.
+
+**Dual control** — nenhuma operação sensível pode ser realizada por uma
+pessoa sozinha. Ver seção 7.
+
 **DUKPT** — *Derived Unique Key Per Transaction*. Esquema em que cada
 transação usa uma chave distinta derivada de uma BDK, identificada por um
 KSN. Duas normas: X9.24-1 (TDES, legado) e X9.24-3 (AES). Seção 37.
+
+**Dupla execução** — calcular duas vezes o que sai para o host, com a chave
+carregada antes de cada cálculo, e entregar só se os dois resultados
+concordam. É a contramedida a injeção de falha. Aqui, discordância é
+`CRYPTO_FAIL`, e nada sai. Seções 17.4 e 46.2.
+
+**EAL** — *Evaluation Assurance Level*, do Common Criteria. Mede o rigor da
+avaliação, **não** a força da segurança.
+
+**ECDSA** — assinatura digital sobre curva elíptica (FIPS 186-5). Cada
+assinatura usa um número secreto `k`, novo; um `k` repetido ou previsível
+entrega a chave privada. Aqui, sobre a curva P-256, com os comandos `E0`,
+`E2` e `E4`. Seção 30.
+
+**eFUSE** — memória de programação única do FPGA. **Proibida neste
+projeto**: erro vira brick permanente.
+
+**Escada de Montgomery** — modo de fazer uma exponenciação, ou uma
+multiplicação de ponto, com a mesma sequência de operações para qualquer
+bit do expoente: um produto e um quadrado por bit. O tempo não revela o
+expoente. Não é o produto de Montgomery. Seção 30.
+
+**Exportabilidade** — campo do cabeçalho do key block que diz se a chave
+pode sair do equipamento: `N` nunca, `E` só em key block sob uma KEK, `S`
+também em formatos legados. Não limita o uso da chave. Seção 8.
+
+**Fronteira criptográfica** — o limite físico e lógico dentro do qual
+material de chave em claro existe. Ver seção 5.
+
+**Glitch** — pulso de clock, ou de tensão, fora do normal, que faz o
+circuito errar uma operação. É a forma mais comum de injeção de falha.
+Aqui, só num bitstream de ataque separado. Seções 17.3 e 29.
+
+**Handle** — o número de um slot do key store, usado pelo console. O
+console refere-se à chave pelo handle, e a chave não sai. Na porta host não
+há handle: a chave vem em key block, a cada comando. Seção 6.
 
 **HMAC** — código de autenticação de mensagem baseado em função de hash
 (FIPS 198-1, RFC 2104): duas passadas de hash, com duas chaves derivadas da
 chave. Aqui, HMAC-SHA-256, conferido no autoteste (seção 8).
 
-**IMK** — *Issuer Master Key*. A chave mestra do emissor, da qual se deriva
-a chave (MK) de cada cartão de chip. Existe só nos HSMs do emissor. Aqui,
-uso `E0`, modo `X`. Seção 40.
-
 **IK** — *Initial Key*, a chave inicial de um terminal DUKPT AES. É o papel
 da IPEK no DUKPT AES: vem da BDK e do IKID (os 8 primeiros bytes do KSN), e
 tem o tamanho da BDK. O comando `I0` a entrega sob uma KEK AES. Seção 37.3.
+
+**IMK** — *Issuer Master Key*. A chave mestra do emissor, da qual se deriva
+a chave (MK) de cada cartão de chip. Existe só nos HSMs do emissor. Aqui,
+uso `E0`, modo `X`. Seção 40.
 
 **IPEK** — *Initial PIN Encryption Key*, a chave inicial de um terminal
 DUKPT. Vem da BDK e do KSN do terminal, e é carregada nele uma vez. O
@@ -77,15 +139,6 @@ comando `I0` a entrega sob uma KEK. Seção 37.2.
 emissor: pedido de autorização, resposta, estorno. O HSM não a lê: a
 aplicação tira da mensagem os campos de que a conta precisa e monta o
 comando do HSM. Seção 24.14.
-
-**eFUSE** — memória de programação única do FPGA. **Proibida neste
-projeto**: erro vira brick permanente.
-
-**EAL** — *Evaluation Assurance Level*, do Common Criteria. Mede o rigor da
-avaliação, **não** a força da segurança.
-
-**Fronteira criptográfica** — o limite físico e lógico dentro do qual
-material de chave em claro existe. Ver seção 5.
 
 **KAT** — *Known Answer Test*. Vetor de teste com entrada e saída conhecidas,
 usado nos autotestes.
@@ -102,36 +155,59 @@ outra instituição. Só deriva a KBEK e a KBAK (seção 8).
 zeros com a chave. Permite verificar sem revelar. O KCV de uma chave 3DES é
 calculado com 3DES (seção 39.5).
 
-**3DES / TDES / TDEA** — o DES aplicado três vezes, cifrando, decifrando e
-cifrando. Chave de **comprimento duplo** (16 bytes) ou **triplo** (24
-bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
-
-**Paridade (de chave DES)** — o bit baixo de cada byte de uma chave DES,
-ajustado para o byte ter um número ímpar de bits em 1. Detecta chave
-corrompida; a cifra não o usa. Seção 39.3.
+**KEK** — *Key Encryption Key*. Chave cuja função é proteger outras chaves.
 
 **KSN** — *Key Serial Number*. Identificador do dispositivo mais o contador
 de transação, enviado junto com cada transação DUKPT. Com ele e a BDK, o HSM
 rederiva a chave usada. Tem 10 bytes no DUKPT TDES e 12 no AES. Seção 37.
 
-**KEK** — *Key Encryption Key*. Chave cuja função é proteger outras chaves.
-
 **LMK** — *Local Master Key*. A chave mestra do módulo, no topo da
 hierarquia. Nunca sai, nem embrulhada.
 
+**Miller-Rabin** — teste probabilístico de primalidade. Cada rodada deixa
+passar um número composto com chance de no máximo 1/4, e várias rodadas com
+bases sorteadas tornam o erro desprezível. É usado na geração de chave RSA.
+Seções 30 e 42.6.
+
 **MMCM** — *Mixed-Mode Clock Manager*. Bloco do FPGA Xilinx que sintetiza
 clocks. Aqui, 50 → 100 MHz.
+
+**Offset (de PIN)** — os dígitos que o emissor guarda para que o cliente
+possa escolher o PIN: a diferença, dígito a dígito e módulo 10, entre o PIN
+escolhido e o PIN natural, que a chave de verificação deriva do PAN.
+Seção 35.1.
+
+**Oráculo** — serviço que responde a perguntas escolhidas pelo atacante e
+entrega, a cada resposta, um pouco de informação sobre um segredo. Um código
+de erro que diz em que etapa a conferência parou é um oráculo. Seção 15.
+
+**P-256** — curva elíptica de 256 bits do NIST, a única que este
+equipamento aceita. A chave privada tem 32 bytes, com a força de um RSA de
+3072 bits. Seção 30.
 
 **PAN** — *Primary Account Number*. O número do cartão. Entra na formação
 do PIN block para amarrar o PIN à conta. **Nunca usar um PAN real neste
 projeto** (seção 38.4).
 
+**Paridade (de chave DES)** — o bit baixo de cada byte de uma chave DES,
+ajustado para o byte ter um número ímpar de bits em 1. Detecta chave
+corrompida; a cifra não o usa. Seção 39.3.
+
+**PCI** — *Payment Card Industry*. O conselho das bandeiras que escreve as
+normas de segurança de pagamento, entre elas a PCI PTS HSM (o equipamento) e
+a PCI PIN (a operação). Seção 20.
+
 **PIN block** — formato que combina PIN e número da conta para transporte.
 Os formatos da ISO 9564 e suas fraquezas estão na seção 33; os ataques
 clássicos, na 15.3.
 
-**PVV** — *PIN Verification Value*. Quatro dígitos derivados de PAN e PIN
-sob uma chave PVK, guardados pelo emissor no lugar do PIN. Seção 35.1.
+**PKCS#1** — a norma do RSA (RFC 8017). Aqui, o preenchimento v1.5 da
+assinatura: assina-se um bloco com o `DigestInfo`, que identifica o hash, e
+o digest, e não o hash puro. Seção 30.
+
+**PKCS#8** — o formato padrão de chave privada, em ASN.1 codificado em DER.
+É o conteúdo do key block das chaves RSA e ECDSA, e o leitor do firmware
+aceita só a estrutura exata. Seção 30.
 
 **PMP** — *Physical Memory Protection*. Mecanismo RISC-V de restrição de
 acesso à memória por região.
@@ -139,8 +215,15 @@ acesso à memória por região.
 **POST** — *Power-On Self-Test*. Bateria de KAT executada no boot, antes de
 aceitar comandos.
 
+**Produto de Montgomery** — multiplicação modular que troca a divisão por
+`n` por deslocamentos, com os números numa forma transformada. Feito pelo
+coprocessador (`rsa_mont.v`), em tempo constante. Seção 30.
+
 **PUF** — *Physically Unclonable Function*. Raiz de confiança derivada de
 variações de fabricação, em vez de armazenada.
+
+**PVV** — *PIN Verification Value*. Quatro dígitos derivados de PAN e PIN
+sob uma chave PVK, guardados pelo emissor no lugar do PIN. Seção 35.1.
 
 **RCT** — *Repetition Count Test*. Teste de saúde que dispara na repetição
 excessiva de uma amostra.
@@ -149,21 +232,41 @@ excessiva de uma amostra.
 DES simples sob `K`, e 3DES de chave dupla `K ‖ K'` só no último bloco. O
 MAC 3DES de mensagem da rede de pagamento. Seção 39.10.
 
+**RSA** — criptografia de chave pública cuja segurança vem da dificuldade de
+fatorar o módulo `n = p·q`. Aqui, RSA-2048 com `e = 65537`, para gerar
+chave, assinar e verificar (`R0`, `R2`, `R4`). Seção 30.
+
 **Split knowledge** — nenhuma pessoa conhece uma chave inteira; ela é
 montada de componentes.
 
 **Tamper-evident / resistant / responsive** — a escada de proteção física.
 Ver seção 18.1.
 
-**Tradução de PIN** — decifrar um PIN block sob uma chave e recifrá-lo sob
-outra, sem que o PIN saia da fronteira. É o comando mais perigoso de um HSM
-de pagamento, porque é um oráculo por construção. Seção 34.
+**3DES / TDES / TDEA** — o DES aplicado três vezes, cifrando, decifrando e
+cifrando. Chave de **comprimento duplo** (16 bytes) ou **triplo** (24
+bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
+
+**Tempo constante** — código cujo tempo de execução não depende de valores
+secretos: sem desvio e sem acesso à memória pelo valor do segredo.
+Seções 16.1 e 46.1.
 
 **TR-31** — formato de key block da indústria de pagamentos, hoje ANSI
 X9.143. É o formato adotado por este projeto (seção 8).
 
+**Tradução de PIN** — decifrar um PIN block sob uma chave e recifrá-lo sob
+outra, sem que o PIN saia da fronteira. É o comando mais perigoso de um HSM
+de pagamento, porque é um oráculo por construção. Seção 34.
+
 **TRNG** — gerador de números aleatórios verdadeiro, baseado em fenômeno
 físico.
+
+**Variante (de chave)** — chave obtida de outra por XOR com uma constante
+fixa, uma constante para cada uso. No DUKPT TDES, a chave da transação dá
+assim a chave de PIN, a de MAC e a de dados. Seções 37.2 e 37.4.
+
+**XADC** — o conversor analógico-digital do FPGA Xilinx, com sensores
+internos de temperatura e de tensão. Aqui, é o monitor de ambiente: limites
+do datasheet e alarme retido pelo circuito. Seção 29.
 
 **Zeroização** — destruição de material de chave de forma verificável. Ver
 seção 12.

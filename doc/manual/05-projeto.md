@@ -1368,3 +1368,75 @@ de teste e um PAN inventado, e o teste confere tudo com os valores publicados
 | Dados e MAC | aplicações das instituições | em cada mensagem ou arquivo | `C0` `C2` `M0` `M2` | `confere`, `tdes-confere` |
 | Assinatura | aplicações | carga remota, arquivos | `R0` `R2` `R4` `E0` `E2` `E4` | `rsa-confere`, `ecdsa-confere` |
 | Diagnóstico | monitoramento | de tempos em tempos | `D0` | `hsmhost.py diag` |
+
+### 24.15 O laço principal — um comando por vez
+
+O firmware não tem sistema operacional, nem tarefas, nem interrupções. Depois
+do boot, ele roda um laço único, em `main.c`, que faz quatro coisas em ordem e
+recomeça:
+
+1. `cmd_poll()` lê a UART. Se um quadro completo chegou, executa o comando
+   inteiro e envia a resposta.
+2. `ambiente_poll()` lê os alarmes de tensão, temperatura e clock.
+3. `dualctl_poll()` olha os botões e rearma o dual control quando os dois
+   estão soltos.
+4. `painel_atualiza()` escreve o estado e o ponto decimal no display.
+
+
+<figure class="fig">
+<svg viewBox="0 0 680 250" xmlns="http://www.w3.org/2000/svg">
+<rect class="fr" x="20" y="20" width="400" height="210"/>
+<text x="220" y="40" text-anchor="middle" class="tb">laço principal (main.c)</text>
+<rect class="cxd" x="40" y="55" width="170" height="44"/><text x="125" y="74" text-anchor="middle" class="tb">cmd_poll()</text><text x="125" y="89" text-anchor="middle" class="ts">um comando, até o fim</text>
+<rect class="cx" x="230" y="55" width="170" height="44"/><text x="315" y="74" text-anchor="middle" class="tb">ambiente_poll()</text><text x="315" y="89" text-anchor="middle" class="ts">alarmes retidos</text>
+<rect class="cx" x="230" y="160" width="170" height="44"/><text x="315" y="179" text-anchor="middle" class="tb">dualctl_poll()</text><text x="315" y="194" text-anchor="middle" class="ts">botões soltos: rearma</text>
+<rect class="cx" x="40" y="160" width="170" height="44"/><text x="125" y="179" text-anchor="middle" class="tb">painel_atualiza()</text><text x="125" y="194" text-anchor="middle" class="ts">estado e ponto decimal</text>
+<line class="ln" x1="210" y1="77" x2="228" y2="77" marker-end="url(#seta)"/>
+<line class="ln" x1="315" y1="99" x2="315" y2="158" marker-end="url(#seta)"/>
+<line class="ln" x1="230" y1="182" x2="212" y2="182" marker-end="url(#seta)"/>
+<line class="ln" x1="125" y1="160" x2="125" y2="101" marker-end="url(#seta)"/>
+<rect class="cxa" x="460" y="55" width="200" height="44"/><text x="560" y="74" text-anchor="middle" class="tb">FIFO da UART</text><text x="560" y="89" text-anchor="middle" class="ts">64 bytes, guarda o que chega</text>
+<path class="ln" d="M460,68 H440 V48 H125 V53" fill="none" marker-end="url(#seta)"/>
+<rect class="cxv" x="460" y="140" width="200" height="64"/><text x="560" y="159" text-anchor="middle" class="tb">circuito de alarme</text><text x="560" y="174" text-anchor="middle" class="ts">detecta e retém, sem a CPU;</text><text x="560" y="188" text-anchor="middle" class="ts">o firmware responde depois</text>
+<line class="ln" x1="458" y1="160" x2="402" y2="95" marker-end="url(#seta)"/>
+<text x="220" y="246" text-anchor="middle" class="ts">sem interrupção: um passo só começa quando o anterior termina</text>
+</svg>
+<figcaption>Figura 24.19 — O laço principal. Os comandos rodam em série, e os sensores e os botões são vistos entre dois comandos.</figcaption>
+</figure>
+
+**Por que sem interrupção.** Um tratador de interrupção que mexesse nos
+mesmos buffers do comando em curso criaria estados intermediários que o
+código não espera. Com um passo de cada vez, o caminho de um comando é uma
+sequência que se lê de cima para baixo, e é isso que se audita.
+
+**Os comandos rodam em série.** Enquanto um comando roda, o seguinte espera.
+Os bytes dele não se perdem: a FIFO da UART os guarda, e o host espera a
+resposta antes de mandar o próximo pedido. A maior parte dos comandos leva
+milissegundos. Os longos são poucos:
+
+| Comando | Tempo na placa | Por quê |
+|---|---|---|
+| `R0`, gerar um par RSA-2048 | de 13 s a 44 s | procura dois primos de 1024 bits; o número de tentativas é aleatório |
+| `E0`, gerar um par ECDSA P-256 | 0,53 s | uma multiplicação de ponto |
+| comando que grava na flash | até 400 ms por setor, pelo datasheet | apaga um setor de 4 KB antes de gravar |
+
+**O que acontece entre dois comandos.** Os alarmes e os botões só são vistos
+entre um comando e o seguinte:
+
+- **Alarme de ambiente.** O circuito detecta a tensão ou a temperatura fora da
+  faixa e **retém** o alarme, sem depender da CPU (seção 29). O firmware
+  responde quando o comando em curso termina. Durante um `R0`, a resposta pode
+  esperar dezenas de segundos. A prova não se perde, porque está retida.
+- **Rearme do dual control.** O firmware precisa ver os dois botões soltos
+  entre duas autorizações (seção 7). Esse evento acontece entre comandos, e
+  por isso o rearme fica no laço, e não no tratador do comando.
+- **Apagar os buffers.** No fim de cada resposta, o despachante apaga os
+  9 KB dos buffers de mensagem. Nesse tempo o laço também não olha os botões,
+  e por isso `wipe()` escreve uma palavra de 32 bits por vez.
+
+**No equipamento comercial**, a resposta a uma violação física é do
+circuito: a malha do invólucro ou o sensor apaga a memória com bateria sem
+esperar o processador. E o processador atende várias conexões ao mesmo
+tempo, com vários núcleos ou várias unidades em grupo. Aqui, a resposta é do
+firmware, entre dois comandos, e a porta host atende uma conexão e um pedido
+por vez (figura 24.7).
