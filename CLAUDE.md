@@ -462,7 +462,8 @@ só é necessária na primeira vez e depois de um `ZEROIZE`.
 O KAT compara os primeiros Tlen bytes, o que é normatizado — mas **não
 verifica os últimos 6 bytes da tag**. Não há vetor público de tag cheia.
 
-Falta da fase 2 apenas `dieharder -a`, que não está instalado.
+Da fase 2 não falta nada: o `dieharder -a` saiu do critério em 2026-11-27,
+porque consome cerca de 250 GB, inviáveis pela UART (`doc/fase2-notas.md`).
 Detalhes em `doc/fase2-notas.md`; **o próximo passo e como retomar estão em
 `doc/fase3-notas.md`** — o próximo é o **`ZEROIZE`**, com teste que *prove*
 que a BRAM foi sobrescrita, e depois os comandos `GEN_KEY`/`EXPORT_KEY`/
@@ -803,7 +804,7 @@ PKCS#1 v1.5 (Bleichenbacher 2006).
 ⚠ **O produto de Montgomery tem tempo constante**: a subtração final sempre acontece.
 Não trocar por desvio condicional.
 
-## Fase 8 — criptografia de pagamento (em andamento, 2026-11-14)
+## Fase 8 — criptografia de pagamento (fechada em 2026-11-28)
 
 Tudo em `doc/fase8-notas.md`; a teoria está no manual, Parte VII. O plano em vigor
 está no `PLANO.md`, Fase 8: 8.1 formato 4 e tradução de PIN (**feita**), 8.2 motor
@@ -1061,7 +1062,11 @@ espelho, a BRAM está em **41,5 de 50** e o timing em +0,280 ns.
 
 ⚠ **Os valores de MAC e dados DUKPT são de duas fontes** (`openemv/dukpt` e `moov-io/dukpt`), em `vectors/dukpt/dukpt_mac_dados.rsp`; os de resposta têm uma fonte só, por decisão do usuário. Mexer exige mexer em `fw/src/dukpt.c` e `host/dukpt.py`, e rodar `host/test_dukpt.py`.
 
-**Etapa 8.10 (ARQC e ARPC): ✅ validada em hardware 2026-11-26.** `tb_kek3` 8 h 25, `tb_arqc` 4 h 45, `tb_tdes` 3 h 07, `tb_ascii` 2 h 46 (3 simulações por vez); `regressao.py` com 21 passos em 454 s, o passo do ARQC em 28,8 s. Firmware `0.8.13`, 71 824 bytes; timing +0,280 ns, BRAM 41,5. Próximo: fechar a fase 8 com a suíte completa. Comandos ASCII `A0` (conferir o ARQC e, se conferir, devolver o ARPC) e `A2` (a MK de um cartão sob KEK). A IMK é uso `E0`, modo `X`, 3DES duplo. Opção A só (PAN de até 16 dígitos; maior é `15`); esquemas CSK (EMV Book 2 A1.3) e CVN 10 (a MK direto); ARPC métodos 1 e 2 (CVN 10 com método 2 é `16`). As contas sem política estão em `fw/src/emv.c`; a IMK, em `keystore_emv_arqc()` e `keystore_emv_mk()`. Teoria no manual, seção 40.
+**Etapa 8.10 (ARQC e ARPC): ✅ validada em hardware 2026-11-26.** `tb_kek3` 8 h 25, `tb_arqc` 4 h 45, `tb_tdes` 3 h 07, `tb_ascii` 2 h 46 (3 simulações por vez); `regressao.py` com 21 passos em 454 s, o passo do ARQC em 28,8 s. Firmware `0.8.13`, 71 824 bytes; timing +0,280 ns, BRAM 41,5. Comandos ASCII `A0` (conferir o ARQC e, se conferir, devolver o ARPC) e `A2` (a MK de um cartão sob KEK). A IMK é uso `E0`, modo `X`, 3DES duplo. Opção A só (PAN de até 16 dígitos; maior é `15`); esquemas CSK (EMV Book 2 A1.3) e CVN 10 (a MK direto); ARPC métodos 1 e 2 (CVN 10 com método 2 é `16`). As contas sem política estão em `fw/src/emv.c`; a IMK, em `keystore_emv_arqc()` e `keystore_emv_mk()`. Teoria no manual, seção 40.
+
+✅ **Fase 8 fechada em 2026-11-28.** Suíte de 36 testbenches em 26 h 55 (3 por vez), sem `FAIL`; `tb_ecdsa` 8 h 57, `tb_kek3` 8 h 37, `tb_arqc` 5 h 10. `tb_cvv` e `tb_pin0` passaram dos 14 400 s no último passo, sem falha: aprovados por decisão do usuário (timeout sem `FAIL` conta como OK; registrar o passo que não rodou). `hsmtool build` CONFERE; `regressao.py` com 21 passos em 433 s. Ver `doc/fase8-notas.md`, "Fechamento da fase 8".
+
+⚠ **A suíte completa passa de 24 h** com 36 testbenches e 3 por vez. Estimar pela soma de `build/sim/tempos.csv` dividida por 3, e não pôr outra carga na máquina enquanto ela roda.
 
 ⚠ **O HSM não gera ARQC**: isso é do chip. Não criar comando que gere ARQC; o chip de teste é o Python (`host/emv.py`, `gera_arqc()`), com PAN `999999`.
 

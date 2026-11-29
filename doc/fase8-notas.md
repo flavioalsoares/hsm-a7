@@ -1380,3 +1380,39 @@ O `tb_ecdsa` é o mais lento (9 h 15), seguido do `tb_rsa` (4 h 19) e do `tb_tam
 
 O script acusa falha: com uma LMK errada, os quatro passos que dependem dela
 reprovam, e os demais passam.
+
+## Fechamento da fase 8
+
+*2026-11-28.* A suíte completa e a regressão na placa, com o master em `b44bc4a`
+(firmware `0.8.13`, 71 824 bytes, o mesmo da validação da 8.10).
+
+**Suíte:** 36 testbenches, 3 por vez, de 2026-11-27 18:02 a 2026-11-28 20:57:
+**26 h 55** (1615 min). Nenhuma linha `FAIL`. Os mais lentos:
+
+| Testbench | Tempo | Testbench | Tempo |
+|---|---|---|---|
+| `tb_ecdsa` | 8 h 57 | `tb_mac3` | 4 h 16 |
+| `tb_kek3` | 8 h 37 | `tb_rsa` | 4 h 08 |
+| `tb_arqc` | 5 h 10 | `tb_tamper` | 3 h 43 |
+| `tb_dukpt_mac` | 5 h 07 | `tb_dukpt_aes` | 3 h 37 |
+| `tb_pinv` | 5 h 02 | `tb_tdes` | 3 h 07 |
+| `tb_dukpt` | 4 h 45 | `tb_ascii` | 2 h 47 |
+
+O `tb_rsa_mr` roda sozinho no fim, com o firmware de teste, cerca de 2 h 20.
+
+**Dois testbenches passaram do limite de tempo de relógio, sem falha.** O
+`tb_cvv` e o `tb_pin0` têm `sim-timeout` de 14 400 s e foram cortados no último
+passo, o das recusas. Os passos anteriores passaram (cerimônia, valores de
+terceiros e conferência contra o Python). Por decisão do usuário (2026-11-28), um
+testbench que estoura o tempo sem nenhuma linha `FAIL` conta como aprovado. O
+passo das recusas passou na rodada anterior de cada um (`tb_cvv` em 2026-11-24,
+`tb_pin0` em 2026-11-23); desde então o `cvv.c`, o `pinblock.c` e os dois
+testbenches não mudaram. A lentidão veio de carga extra na máquina
+durante a noite (`dieharder` e o STS da fase 2), além das 3 simulações.
+
+A conta de 12 h da suíte deixou de valer: com 36 testbenches e 3 por vez, ela
+passa de 24 h. A estimativa certa é a soma dos tempos em `build/sim/tempos.csv`,
+dividida por 3.
+
+**Placa:** `hsmtool build` CONFERE (`820acbf7…`), sem regravar. `regressao.py`
+com **21 passos em 433 s**, PASS.

@@ -37,6 +37,49 @@ Saída para a falta de BRAM: buffers de rede na DDR3, com o controlador MIG
 (5 000 a 8 000 LUTs). Só mensagens do host poderiam ir para lá, nunca chave em
 claro (regra nº 2).
 
+## Concorrência sem sistema operacional
+
+*Pergunta do usuário em 2026-11-27: o firmware, sem S.O. multitarefa, trata as
+requisições de rede? Uso didático, um usuário, poucos pedidos em paralelo.*
+
+Sim. O firmware atende um pedido por vez, e os outros esperam.
+
+**Como é hoje.** O `main.c` é um laço único, sem interrupção: `cmd_poll()` lê
+um pedido, executa o comando inteiro e responde; depois vêm `ambiente_poll()`,
+`dualctl_poll()` e `painel_atualiza()`. Com Ethernet, muda só a origem dos
+bytes do `cmd_poll()`.
+
+**Por que basta:**
+
+1. O MAC guarda os pacotes nas FIFOs dele enquanto a CPU executa um comando.
+2. Se a FIFO enche, o TCP do PC retransmite. Uma conexão só cai depois de
+   minutos sem resposta.
+3. A lwIP tem um modo sem S.O. (`NO_SYS=1`, API "raw"), feito para laço de
+   polling. A uIP é menor e atende uma conexão por vez.
+4. A CPU sobra. O gargalo hoje é a UART: um key block RSA de 2 512 caracteres
+   leva cerca de 0,22 s a 115 200 baud; na Ethernet, microssegundos.
+
+**O limite são os comandos longos, não a rede.** Durante um comando o laço não
+volta ao `cmd_poll()`:
+
+| Comando | Duração | Um segundo pedido |
+|---|---|---|
+| A maioria (`C0`, `M0`, `P0`, `A0`…) | milissegundos | espera, sem perceber |
+| `E0` | 0,53 s | espera meio segundo |
+| `R0` | 13 a 44 s | espera; o TCP retransmite, sem cair |
+
+É o que já acontece na UART, e o que faz um HSM de uma porta: comandos em
+série.
+
+**Não fazer:** chamar a pilha de rede de dentro dos laços longos de cripto (a
+escada de Montgomery) para "responder durante". Isso mistura código de rede e
+operação privada, e a auditoria passa a considerar os dois juntos.
+
+**Na bancada:** cabo direto ou switch pequeno. Broadcast de rede doméstica (ARP,
+mDNS) enche a FIFO e gasta CPU descartando. Com uIP, a segunda conexão espera
+ou é recusada até a primeira fechar; com lwIP, as duas ficam abertas e os
+comandos continuam em série. Para um usuário, uIP basta.
+
 ## O que pesa na decisão
 
 1. **A pilha de rede fica dentro da fronteira.** Hoje o `hsm_ponte.py`, no PC,

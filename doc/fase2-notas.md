@@ -452,8 +452,10 @@ especial: *o que vaza se for chamado em laço com entradas escolhidas?*
 
 - [x] KAT de AES e SHA passam em simulação — nos cores e através do CFS
 - [x] KAT passam também no POST — AES, SHA, HMAC e CTR_DRBG, **em hardware**
-- [~] `RANDOM` de 1 MB passa em `ent` — passa nas cinco medidas; falta
-      `dieharder -a`, não instalado
+- [x] `RANDOM` de 1 MB passa em `ent` — passa nas cinco medidas. O
+      `dieharder -a` saiu do critério em 2026-11-27: é inviável pela UART
+      (ver "`dieharder -a`: inviável pela UART", abaixo); no lugar dele, a
+      SP 800-22 do NIST passa
 - [x] Forçar falha artificial no RCT leva o dispositivo a `TAMPERED`
 - [x] Utilização e timing arquivados — `doc/utilization_fase2.txt`,
       `doc/timing_fase2.txt`
@@ -864,6 +866,59 @@ que a SP 800-90B estima entropia sobre a amostra **bruta**.
 
 As faixas foram verificadas contra fontes sabidamente ruins: um contador
 cifrado e uma fonte com 60% de zeros reprovam em 4 das 5 medidas.
+
+### `dieharder -a`: inviável pela UART
+
+*Medido em 2026-11-27, com o `dieharder` 3.31.1.* O critério da fase pedia
+`dieharder -a` sobre o mesmo 1 MB do `ent`. Não serve, e a medida mostra por
+quê.
+
+O `dieharder -a` roda os testes com o tamanho de amostra padrão de cada um.
+Somados, eles consomem cerca de 250 GB. Sobre um arquivo menor, ele relê o
+arquivo do começo, e a repetição tem estrutura que os testes acham, qualquer
+que seja a fonte. Para separar o efeito do arquivo do efeito do gerador, a
+mesma bateria rodou sobre um controle de 1 MB do `/dev/urandom`:
+
+| `dieharder -a`, arquivo de 1 MB | Placa (`RANDOM`) | `/dev/urandom` |
+|---|---|---|
+| Releituras do arquivo | 235 030 | 235 034 |
+| PASSED / WEAK / FAILED | 30 / 13 / 71 | 18 / 20 / 76 |
+
+O controle reprova tanto quanto a placa. As falhas vêm do tamanho da amostra,
+não do gerador. O `RANDOM` sai pela UART a 8,4 KB/s, e 250 GB levariam quase
+um ano. Por isso o `dieharder -a` saiu do critério.
+
+O que vale para o `ent` vale aqui: nenhuma bateria sobre a saída do CTR_DRBG
+valida a fonte. Quem valida a fonte são os health tests e o retrato de amostras
+brutas, da SP 800-90B.
+
+### NIST SP 800-22 (STS) no lugar do `dieharder -a`
+
+*Medido em 2026-11-27.* A bateria da SP 800-22 cabe no que a UART entrega: 100
+sequências de 1 Mbit são 12,5 MB, cerca de 25 min de coleta. O código é o
+oficial do NIST, `sts-2_1_2.zip` (csrc.nist.gov, SHA-256
+`0238d2f1d26e120e3cc748ed2d4c674cdc636de37fc4027c76cc2a394fff9157`), sem
+alteração: os 15 testes, parâmetros padrão, 188 resultados por rodada.
+
+O critério da norma (seção 4.2): cada teste aprovado em pelo menos 96 de 100
+sequências (64 de 68 nas excursões aleatórias, com o mínimo proporcional ao
+número de sequências que entram nelas), e p-valor de uniformidade acima de
+0,0001.
+
+| Amostra | Aprovados | Abaixo do mínimo |
+|---|---|---|
+| `/dev/urandom`, controle | 188 de 188 | nenhum |
+| Placa, amostra 1 | 187 de 188 | `NonOverlappingTemplate` modelo 65 (`010110011`): 95/100 |
+| Placa, amostra 2 | 188 de 188 | nenhum; o modelo 65 deu 97/100 |
+
+O resultado da amostra 1 está dentro do acaso: com α = 0,01, um teste fica em
+95/100 ou menos cerca de 0,4% das vezes, e uma rodada tem 188 testes, de modo
+que se espera perto de 0,7 resultado assim por rodada com um gerador perfeito.
+O procedimento foi o da norma: amostra nova, e não descartar o resultado. O
+mesmo modelo passou na amostra 2.
+
+O limite do `entstat.py` vale aqui também: a saída é a de um CTR_DRBG, e
+passaria nestes testes com uma semente fraca.
 
 ### O que `tb_post_tamper` prova, e o que não prova
 

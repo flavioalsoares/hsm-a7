@@ -315,10 +315,15 @@ segundos.
       CAVP) e SHA-256 (65 mensagens SHAVS) em simulação, nos cores e através
       do barramento do CFS; e AES, SHA, HMAC-SHA-256 e CTR_DRBG no POST,
       **verificados em hardware** em 2026-08-08.
-- [~] `RANDOM` de 1 MB passa em `ent` — **1 MB colhido da placa passa nas
+- [x] `RANDOM` de 1 MB passa em `ent` — **1 MB colhido da placa passa nas
       cinco medidas** (`scripts/entstat.py`, reimplementação do `ent`, com
-      as faixas verificadas contra fontes sabidamente ruins). Falta
-      `dieharder -a`, que não está instalado nesta máquina.
+      as faixas verificadas contra fontes sabidamente ruins). O
+      `dieharder -a` **saiu do critério em 2026-11-27**: ele consome cerca de
+      250 GB, e com 1 MB relê o arquivo cerca de 235 mil vezes. A amostra da
+      placa e um controle do `/dev/urandom` reprovaram igual. Pela UART
+      (8,4 KB/s), 250 GB levam quase um ano. No lugar dele, a **SP 800-22
+      (STS do NIST)** com 100 sequências de 1 Mbit: 188 de 188 e, numa
+      primeira amostra, 187 de 188, dentro do acaso. Ver `doc/fase2-notas.md`.
 - [x] Forçar falha artificial no RCT leva o dispositivo a `TAMPERED` —
       `tb_post_tamper`: POST reprova, LED de tamper acende, `PING` é
       recusado com `WRONG_STATE` e o `SELFTEST` acusa o TRNG.
@@ -643,6 +648,9 @@ trabalha". As decisões:*
 | 8.8 | DUKPT TDES e AES, e a tradução de PIN de terminal para chave de zona | validada na placa em 2026-11-23 |
 | 8.9 | MAC de mensagem e cifra de dados com 3DES | validada na placa em 2026-11-25 (8.9a, 3DES) e 2026-11-26 (8.9b, DUKPT) |
 | 8.10 | ARQC: chave do cartão derivada da chave mestra do emissor, verificar o ARQC (o chip o gera), gerar o ARPC | validada na placa em 2026-11-26 |
+
+**Fase 8 fechada em 2026-11-28**: suíte completa de 36 testbenches em 26 h 55, sem
+falha, e `regressao.py` com 21 passos em 433 s. Ver `doc/fase8-notas.md`.
 
 *Decisões do usuário para a 8.8 (2026-11-22): o DUKPT AES aceita BDK AES-128 ou
 AES-256, e chave de trabalho AES-128 ou AES-256, como o mercado usa. O coprocessador
