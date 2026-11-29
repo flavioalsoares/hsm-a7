@@ -262,7 +262,9 @@ int main(void)
         cmd_poll();
 
         /* Fase 6. Entre comandos: nao ha interrupcao, entao um comando em
-         * curso termina antes. O mais longo apaga um setor da flash. */
+         * curso termina antes. O mais longo e o R0 (gerar RSA-2048), de
+         * 13 s a 44 s na placa: o alarme fica retido no hardware e e
+         * atendido quando ele termina (manual, secao 24.15). */
         if ((ambiente_poll() != 0) || erro_grave_ativo()) {
             neorv32_gpio_pin_set(LED_TAMPER, 1);
         }
