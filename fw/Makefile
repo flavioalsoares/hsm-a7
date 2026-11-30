@@ -118,4 +118,15 @@ ifdef HSM_TESTE_MR
 USER_FLAGS += -DHSM_TESTE_MR
 endif
 
+# Build de TESTE da Ethernet -- make HSM_TESTE_ETH=1 image
+#
+# Depois do boot, prova o decodificador do XBUS pela CPU, espera o link, e
+# acrescenta ao laco principal um eco de quadros com EtherType 0x88B5
+# (fw/src/eth_teste.c). NAO E BUILD DE PRODUCAO, pelo mesmo motivo do
+# HSM_DIAG. Quem o usa e o tb_eth_soc, pela diretiva sim-firmware, e a
+# bancada, com o scripts/eth_diag.py.
+ifdef HSM_TESTE_ETH
+USER_FLAGS += -DHSM_TESTE_ETH
+endif
+
 include $(NEORV32_HOME)/sw/common/common.mk

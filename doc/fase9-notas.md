@@ -96,3 +96,90 @@ Na bancada:
 - O `sudo` não pede senha pelo `!` do Claude Code: o `eth_diag.py` roda num
   terminal comum.
 - O display fica apagado durante o diagnóstico. É esperado: não há firmware.
+
+## Etapa 9.2 — o MAC no SoC, pelo XBUS
+
+*2026-11-30.* Decisão D1: o MAC liga à CPU pelo barramento externo (XBUS) do
+NEORV32, com um decodificador que só mapeia o MAC. A DDR3 continua sem
+ligação nenhuma.
+
+### O caminho
+
+```
+NEORV32 --XBUS--> xbus_dec --> eth_mac_regs --> eth_mac_mii_fifo --> PHY
+                     |              |
+                     |              +-- eth_phy_ctl (reset, GBCR, BMCR, leitura)
+                     +-- erro: fora da janela, ou busca de instrução
+```
+
+| Arquivo | O que faz |
+|---|---|
+| `rtl/soc/xbus_dec.v` | Uma janela de 8 KB em `0xF0000000` para o MAC. Fora dela, erro de barramento. Busca de instrução, erro em qualquer endereço |
+| `rtl/eth/eth_mac_regs.v` | Registradores, filtro de destino, um buffer de recepção e um de transmissão (2 KB cada), contadores |
+| `rtl/eth/eth_phy_ctl.v` | A partida do PHY da etapa 9.1, num módulo. O diagnóstico fica como está: é instrumento já provado |
+| `rtl/soc/neorv32_wrapper.vhd` | `XBUS_EN => true` |
+| `fw/src/eth.c` | Driver: copia quadros com load e store |
+
+### As proteções
+
+Três, cada uma com prova no `tb_eth_xbus` e, pela CPU, no `tb_eth_soc`:
+
+1. **Uma janela só.** Todo endereço do XBUS fora dos 8 KB do MAC responde erro,
+   e a CPU toma exceção de acesso. Não há endereço que alcance a DDR3.
+2. **Nada executa da rede.** Busca de instrução no XBUS responde erro, mesmo
+   dentro da janela. Sem isso, um salto para o buffer de recepção executaria o
+   que chegou pela rede. O MAC nem vê o pedido.
+3. **Sem DMA.** O MAC não é mestre de barramento: não lê nem escreve a DMEM,
+   onde moram as chaves. A CPU copia cada quadro. Um MAC com DMA alcançaria a
+   memória das chaves, e a fronteira dependeria do descritor que o firmware
+   escreveu.
+
+O filtro de destino descarta no hardware o que não é para o dispositivo
+(unicast de outro MAC, multicast). Broadcast passa, porque o ARP precisa.
+
+### O mapa
+
+Em `rtl/eth/eth_mac_regs.v`. Resumo: `ID` (`ETH0`), `ESTADO` (link, 100 Mbit/s,
+quadro no buffer, transmissão em curso, PHY configurado), `RX_TAM`,
+`RX_LIBERA`, `TX_TAM` (a escrita dispara; fora de 14..1514, ou com transmissão
+em curso, é recusada e contada), `MAC_ALTO`/`MAC_BAIXO`, `PHY`, três
+contadores; buffer de recepção em `+0x800`, de transmissão em `+0x1000`.
+
+Um quadro por vez no buffer de recepção. Enquanto a CPU não libera, os
+seguintes esperam na FIFO de 2 KB do MAC.
+
+### O firmware
+
+O de produção não chama o driver, e o ligador o descarta (`--gc-sections`): a
+imagem ficou **igual, byte a byte** (71 824 bytes, mesmo SHA-256). Quem usa o
+driver é o firmware de teste, `make HSM_TESTE_ETH=1` (`fw/src/eth_teste.c`):
+boot e POST de produção, a prova do decodificador pela CPU (uma exceção de
+leitura, uma de escrita e uma de busca), e um eco de quadros `0x88B5` no laço
+principal, com o MAC do diagnóstico. O `scripts/eth_diag.py` serve aos dois.
+
+### Resultado na simulação e no build
+
+| Testbench | Tempo | Resultado |
+|---|---|---|
+| `tb_eth_xbus` (sem CPU) | 21 s | **PASS**: decodificador, partida do PHY, filtro, FCS errado, fila na FIFO, byte no buffer de transmissão, preenchimento até 60, `TX_TAM` recusado, 1514 bytes nos dois sentidos |
+| `tb_eth_soc` (hsm_top + firmware de teste) | 33 min | **PASS**: `id ok`, `dec ok`, `link ok`; eco de 60 e de 1514 bytes; ARP e outro unicast não voltam; POST aprovado |
+
+O `tb_eth_xbus` foi conferido com duas mutações: o decodificador aceitando
+busca de instrução, e o filtro deixando tudo passar. As duas deram `FAIL`.
+
+O firmware vê o link 100 ms depois do PHY: é o período da leitura do PHYSR.
+
+Build do HSM com o MAC (`doc/timing_fase9_2.txt`, `doc/utilization_fase9_2.txt`):
+
+| | Fase 8 | 9.2 |
+|---|---|---|
+| Timing (setup) | +0,280 ns | **+0,400 ns** |
+| Critical warnings | 0 | 0 |
+| LUTs | 8 086 | 8 759 |
+| FF | 7 914 | 8 881 |
+| BRAM | 41,5 | **44,5 de 50** |
+| DSP | 4 | 4 |
+
+O MAC custa 3 BRAM: as FIFOs de 2 KB e os dois buffers. Sobram 5,5.
+
+**Falta:** a suíte completa (RTL novo) e a placa, com o firmware de teste.

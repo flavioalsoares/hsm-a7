@@ -23,6 +23,9 @@
 #include "kat_mr.h"
 #include "rsa.h"
 #endif
+#ifdef HSM_TESTE_ETH
+#include "eth_teste.h"
+#endif
 
 /* PLANO.md secao 2. Nao confundir com os 19200 do bootloader do NEORV32. */
 #define BAUD_RATE  115200u
@@ -255,11 +258,19 @@ int main(void)
     }
 #endif
 
+#ifdef HSM_TESTE_ETH
+    /* Firmware de TESTE (make HSM_TESTE_ETH=1). Ver fw/src/eth_teste.c. */
+    eth_teste_inicio();
+#endif
+
     /* Laco principal. Nao ha interrupcao: o caminho de comando e sincrono e
      * de passo unico, que e mais facil de auditar do que um handler de IRQ
      * mexendo nos mesmos buffers. */
     while (1) {
         cmd_poll();
+#ifdef HSM_TESTE_ETH
+        eth_teste_poll();
+#endif
 
         /* Fase 6. Entre comandos: nao ha interrupcao, entao um comando em
          * curso termina antes. O mais longo e o R0 (gerar RSA-2048), de
