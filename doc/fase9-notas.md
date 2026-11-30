@@ -90,8 +90,8 @@ Na bancada:
 
 - O JTAG falhou cinco vezes antes de gravar, com `CRC Error` ou `Done = 0`,
   inclusive com o `hsm_diag.bit` antigo. A produção carregada da flash subia
-  normal. A sexta tentativa passou sem mudança nenhuma. O adaptador JTAG e a
-  USB da placa estão no mesmo hub (`doc/bancada.md`).
+  normal. A causa foi mau contato no plug de alimentação da placa. Está na
+  tabela de discriminadores do `doc/bancada.md`.
 - O `sudo` não pede senha pelo `!` do Claude Code: o `eth_diag.py` roda num
   terminal comum.
 - O display fica apagado durante o diagnóstico. É esperado: não há firmware.
