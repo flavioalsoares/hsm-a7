@@ -207,7 +207,7 @@ escrita em vez de escondida.
 | cadeia JTAG `empty` **sempre**, em todas as frequências | FPGA sem alimentação, ou JTAG fisicamente aberto |
 | `empty` **às vezes**, IDCODE ora sim ora não | mau contato de sinal |
 | IDCODE OK, gravação com `CRC Error` | integridade do cabo sob volume de dados |
-| IDCODE OK, gravação ora com `CRC Error`, ora sem erro e com `Done=0`; a produção sobe da flash normal | mau contato no plug de alimentação da placa (2026-11-30) |
+| IDCODE OK, gravação ora com `CRC Error`, ora sem erro e com `Done=0`; a produção sobe da flash normal | mau contato no plug de alimentação: mexer na placa durante a gravação a desliga por instantes (2026-11-30) |
 | `Done=1` + `EOS=1` + MMCM travado, e mudo | **não é a camada física** — grave o `hsm_diag` |
 | adaptador USB enumera e cai em < 1 s | contato ou entrega de corrente |
 | CPU parada, fabric vivo, mesmo bitstream que já funcionou | inicialização de BRAM — grave pela flash |
