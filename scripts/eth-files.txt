@@ -1,0 +1,19 @@
+# Arquivos do MAC MII do verilog-ethernet (submodulo fixado em 77320a9),
+# relativos a third_party/verilog-ethernet. Lista unica: lida pelo
+# scripts/sim.sh e pelos scripts de build. Sao as dependencias de
+# eth_mac_mii_fifo, conferidas pelas instancias de cada arquivo.
+rtl/eth_mac_mii_fifo.v
+rtl/eth_mac_mii.v
+rtl/eth_mac_1g.v
+rtl/mii_phy_if.v
+rtl/ssio_sdr_in.v
+rtl/axis_gmii_rx.v
+rtl/axis_gmii_tx.v
+rtl/lfsr.v
+rtl/mac_ctrl_rx.v
+rtl/mac_ctrl_tx.v
+rtl/mac_pause_ctrl_rx.v
+rtl/mac_pause_ctrl_tx.v
+lib/axis/rtl/axis_async_fifo_adapter.v
+lib/axis/rtl/axis_async_fifo.v
+lib/axis/rtl/axis_adapter.v

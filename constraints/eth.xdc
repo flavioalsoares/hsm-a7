@@ -57,4 +57,4 @@ set_output_delay -clock eth_tx_clk -min  0.0 [get_ports {eth_txd_o[*] eth_tx_en_
 # Os dois clocks do PHY e o clock do sistema sao assincronos entre si: o
 # cruzamento e pelas FIFOs assincronas do MAC.
 set_clock_groups -asynchronous -group [get_clocks eth_rx_clk] -group [get_clocks eth_tx_clk] \
-    -group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *mmcm*/CLKOUT0}]]
+    -group [get_clocks -include_generated_clocks sys_clk]
