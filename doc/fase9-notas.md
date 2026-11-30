@@ -69,5 +69,29 @@ Build do diagnóstico: timing **+4,043 ns** (setup) e **+0,086 ns** (hold),
 0 critical warnings, 702 LUTs e 2 BRAM. É o custo do MAC com FIFOs de 2 KB,
 mais o MDIO, o eco e a UART, sem CPU.
 
-**Falta: a placa.** Gravar `build/eth_diag.bit` na SRAM, ligar um cabo direto
-do PC, e rodar `sudo python3 scripts/eth_diag.py <interface>`.
+### Resultado na placa (2026-11-30)
+
+✅ **Etapa 9.1 validada em hardware.** `build/eth_diag.bit` na SRAM, pelo JTAG,
+e cabo direto da placa à `enp3s0` do PC.
+
+| Prova | Resultado |
+|---|---|
+| Negociação | PHYSR `0x6C02`: link, **100 Mbit/s**, full duplex. A placa de rede do PC também diz 100. A escrita do GBCR funciona na placa |
+| Recepção | quadros de broadcast do PC chegam com FCS bom e são ignorados (`X`); nenhum quadro com FCS errado (`F0000`) |
+| Eco | `eth_diag.py`: **100 de 100 ecos certos**, de 60 a 1514 bytes, em 0,02 s. Rodou duas vezes: a placa contou 200 ecos |
+
+Linha da UART no fim:
+
+```
+ETH-DIAG 0109 L1 R0156 E00C8 F0000 X008E B796D P6C02
+```
+
+Na bancada:
+
+- O JTAG falhou cinco vezes antes de gravar, com `CRC Error` ou `Done = 0`,
+  inclusive com o `hsm_diag.bit` antigo. A produção carregada da flash subia
+  normal. A sexta tentativa passou sem mudança nenhuma. O adaptador JTAG e a
+  USB da placa estão no mesmo hub (`doc/bancada.md`).
+- O `sudo` não pede senha pelo `!` do Claude Code: o `eth_diag.py` roda num
+  terminal comum.
+- O display fica apagado durante o diagnóstico. É esperado: não há firmware.
