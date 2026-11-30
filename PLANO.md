@@ -736,6 +736,43 @@ resposta, ponto a ponto:*
 - *Nos testes, o "chip" é um programa no PC com uma MK derivada de uma IMK de
   teste e um PAN `999999…`.*
 
+**Fase 9 — porta host em Ethernet.** *Iniciada em 2026-11-30, no branch
+`ethernet`. O `master` continua sendo o sistema principal e só recebe esta fase
+por merge, se ela der certo (decisão do usuário).* O objetivo é o desvio que a
+seção 0 chama de aderência: host na Ethernet, console sozinho na UART, como no
+equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
+"Plano proposto".
+
+*Decisões do usuário (2026-11-30):*
+
+- *D1: o MAC liga à CPU pelo XBUS do NEORV32, com um decodificador que só
+  mapeia o MAC. A DDR3 continua inacessível.*
+- *D2: pilha uIP, uma conexão TCP por vez, IP fixo, porta 1500.*
+- *D3: MAC de um core aberto de terceiros, como submódulo fixado em tag.*
+- *D4 ("o que for melhor"): o ASCII sai da UART no fim da fase, como no
+  equipamento comercial. Até a 9.4 a UART fica como está. A forma de levar os
+  testbenches para a Ethernet se decide na 9.4, com o tempo de simulação
+  medido.*
+- *D3, escolha do core: `verilog-ethernet` (MIT, Verilog-2001), fixado no
+  commit `77320a9` porque não tem tags. O sucessor do mesmo autor, `taxi`, é
+  SystemVerilog e usa a licença CERN-OHL-S, que é copyleft forte. O
+  `verilog-ethernet` não recebe mais manutenção. Isso basta para um
+  submódulo fixo: o MAC MII dele é estável.*
+- *DDR3, se for necessária (2026-11-30): pode guardar buffers de rede e
+  dados da pilha. Nunca chave, nem em claro nem embrulhada: a regra nº 2
+  continua valendo. "Não é necessário ter as proteções comerciais, porque é
+  fisicamente impossível, mas o principal das proteções deve existir, para
+  simbolizar os conceitos de segurança." Com a uIP, a DMEM deve bastar, e a
+  DDR3 fica fora enquanto bastar.*
+
+| Etapa | Conteúdo | Estado |
+|---|---|---|
+| 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | |
+| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_mac` | |
+| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | |
+| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | |
+| 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
+
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser
 exercício.

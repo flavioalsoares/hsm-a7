@@ -308,6 +308,64 @@ dirigir o CCLK — os pinos de configuração são dedicados e não recebem
 
 ---
 
+## Ethernet — PHY RTL8211EG (fase 9, branch `ethernet`)
+
+*Lido em 2026-11-30 do esquemático da daughterboard
+(`DB-FPGA-XC7A35T-DDR3-V03.pdf`, U6) e conferido no Vivado (banco e função de
+cada pino). **Ainda não verificado em hardware**: a etapa 9.1 faz isso, com
+um bitstream de diagnóstico sem CPU.* XDC: `constraints/eth.xdc`.
+
+O datasheet do PHY não está em `doc/datasheets/`: a cópia que circula está
+marcada como confidencial do fabricante. Foi lida a Rev. 1.4 (Track ID
+JATR-2265-11), de cópias públicas na internet.
+
+| Sinal (PHY) | Pino FPGA | Função do pino | Uso |
+|---|---|---|---|
+| RXCLK | **F5** | `IO_L13P_T2_MRCC_35` | clock de recepção, 25 MHz |
+| TXCLK | **A4** | `IO_L3N_T0_DQS_AD5N_35` | clock de transmissão, 25 MHz; **não é pino de clock** |
+| RXD[3:0] | F4, E1, F2, E5 | | dados recebidos |
+| RXDV | F3 | | dado válido; também PHY_AD2 |
+| RXER | B1 | | erro de recepção; também AN1 |
+| TXD[3:0] | C3, D4, A3, B4 | | dados transmitidos |
+| TXEN | C2 | | transmissão ativa |
+| TXER | C7 | | erro de transmissão (4,7k a GND) |
+| MDC | G4 | | clock de gerência |
+| MDIO | G5 | | dado de gerência (1,5k a 3V3) |
+| PHYRSTB | C4 | | reset do PHY, ativo baixo, ≥ 10 ms |
+| COL / CRS | C1 / A2 | | só em half duplex; sem uso |
+| GTX_CLK | B2 (100 Ω) | | só no GMII de 1 Gbit/s; sem uso |
+| TXD[7:4] | A5, D5, D6, C6 | | só no GMII; sem uso |
+| RXD[7:4] | D3, E3, D1, E2 | | só no GMII; também pinos de configuração |
+
+Todos os pinos estão no banco 35, em 3,3 V, e nenhum conflita com os pinos em
+uso. INTB (interrupção) não vai ao FPGA.
+
+**Configuração por resistor** (datasheet, tabelas 12 e 13):
+
+| Pino de configuração | Resistor | Valor | Efeito |
+|---|---|---|---|
+| COL/Mode | 4,7k a GND | 0 | interface MII/GMII, não RGMII |
+| RXD4/SELRGV | 4,7k a 3V3 | 1 | I/O do PHY em 3,3 V |
+| RXD7/AN0, RXER/AN1 | 4,7k a 3V3 | 11 | anuncia todas as velocidades, **1000 inclusive** |
+| RXDV/PHY_AD2 | 4,7k a GND | 0 | endereço do PHY 001 (nota do esquemático) |
+| RXD5/TXDLY, RXD6/RXDLY | 4,7k a 3V3 | 1 | atraso de 2 ns, só no RGMII; sem efeito aqui |
+
+⚠ **Com AN = 11, o PHY negocia 1000 Mbit/s com uma placa de rede gigabit, e
+aí a interface passa a GMII**, com 125 MHz no GTX_CLK. Para ficar em MII, o
+FPGA escreve pelo MDIO o registrador 9 (GBCR) com o bit 9.9 em 0, que retira o
+anúncio de 1000BASE-T, e reinicia a negociação (registrador 0, bit 9). O
+datasheet avisa que a mudança só vale depois de a negociação reiniciar.
+
+⚠ **O TXCLK (A4) não está num pino de clock.** O BUFG o recebe por roteamento
+comum (`CLOCK_DEDICATED_ROUTE FALSE`). A 25 MHz isso basta: o PHY exige 10 ns
+de setup antes da borda de subida, num período de 40 ns (tabela 56).
+
+Tempos do datasheet usados no projeto: MDC com período de no mínimo 400 ns
+(tabela 55); dados do MII com 10 ns de setup nas duas direções (tabelas 56 e
+57); reset do PHY com no mínimo 10 ms em nível baixo.
+
+---
+
 ## Gravação e JTAG
 
 | Item | Valor |
