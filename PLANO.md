@@ -764,6 +764,18 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
   fisicamente impossível, mas o principal das proteções deve existir, para
   simbolizar os conceitos de segurança." Com a uIP, a DMEM deve bastar, e a
   DDR3 fica fora enquanto bastar.*
+- *D5: configuração de rede (2026-11-30), entra na 9.3. Só pelo console:
+  comandos binários `NET_SET` e `NET_READ`, com opcodes acima de `0x80`, e
+  `net-set` e `net-show` no `hsmtool`. Não há comando de rede pela rede. Os
+  campos são IP, máscara, gateway e porta TCP. O comando é permitido em
+  `UNINITIALIZED` e `OPERATIONAL` e recusado em `TAMPERED`. Não tem dual
+  control. Entra no log antes de executar. Recusa valores impossíveis. A
+  configuração nova vale no próximo boot. Ela fica num par A/B próprio na
+  região segura da flash, gravado pelo `flash.c`, e sobrevive ao `ZEROIZE`
+  porque não é segredo. Padrão de fábrica, sem configuração na flash:
+  `10.10.10.10/24`, sem gateway, porta 1500, MAC `02:48:53:4D:00:01`. A rede
+  de bancada é `10.10.10.0/24`: o laptop é `.1` e o NAS é `.2`. DHCP fica
+  fora (D2). A lista de clientes permitidos fica para depois.*
 
 | Etapa | Conteúdo | Estado |
 |---|---|---|
