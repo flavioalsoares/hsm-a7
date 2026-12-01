@@ -1,0 +1,17 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-11-30 22:31:47.799586130 -0300
++++ b/uip.c	2026-11-30 22:31:47.802726037 -0300
+@@ -1606,8 +1606,11 @@
+     } else {
+       uip_urglen = 0;
+ #else /* UIP_URGDATA > 0 */
+-      uip_appdata = ((char *)uip_appdata) + ((BUF->urgp[0] << 8) | BUF->urgp[1]);
+-      uip_len -= (BUF->urgp[0] << 8) | BUF->urgp[1];
++      /* hsm-a7, patch 0004: o original pulava tantos bytes quanto o
++         ponteiro urgente dissesse, sem conferir com o tamanho dos dados:
++         uip_len dava a volta e uip_appdata saia do buffer (CVE-2020-17437).
++         Aqui os dados urgentes ficam no fluxo, como dados comuns, que e o
++         que a RFC 6093 recomenda. O HSM nao usa dados urgentes. */
+ #endif /* UIP_URGDATA > 0 */
+     }
+ 

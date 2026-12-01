@@ -183,3 +183,78 @@ Build do HSM com o MAC (`doc/timing_fase9_2.txt`, `doc/utilization_fase9_2.txt`)
 O MAC custa 3 BRAM: as FIFOs de 2 KB e os dois buffers. Sobram 5,5.
 
 **Falta:** a suíte completa (RTL novo) e a placa, com o firmware de teste.
+
+## Etapa 9.3 — a pilha TCP/IP
+
+*Começada em 2026-11-30, no branch `ethernet-9.3`.* Decisão D2: uIP, uma
+conexão TCP por vez, IP fixo, porta 1500. Decisão D5: a configuração de rede
+vem do console (ainda não implementada).
+
+### A pilha
+
+A uIP 1.0 entrou como submódulo em `third_party/uip`, fixada na tag `uip-1-0`
+(commit `a49def7`). É fim de linha: o autor não a mantém, e as falhas
+publicadas nela nunca receberam correção (CISA, ICSA-20-343-01: "uIP is EOL").
+
+| Arquivo | O que faz |
+|---|---|
+| `fw/include/uip-conf.h` | Configuração: uma conexão, uma porta, buffer de 1514 bytes (MSS 1460), sem UDP, sem remontagem de fragmentos, sem dados urgentes, sem log |
+| `fw/src/rede.c` | Liga a uIP ao driver do MAC: lê o quadro, envia a resposta, roda os temporizadores, e guarda a fila de saída até a confirmação (a uIP não guarda cópia do que enviou: quem retransmite é a aplicação) |
+| `fw/src/relogio.c` | `clock_time()` da uIP, em ms, do CLINT |
+| `fw/src/rede_eco.c` | Serviço de eco na porta 1500, só no firmware de teste |
+| `scripts/uip-prep.sh` | Copia a uIP para `build/uip/` e aplica `patches/uip/` |
+
+Sem UDP, o cliente DNS da uIP não entra no binário, e quatro falhas do
+AMNESIA:33 ficam de fora (CVE-2020-17439, 17440, 24334, 24335). Sem remontagem
+de fragmentos, fica de fora a CVE-2020-17438.
+
+### Os patches
+
+Mesmo princípio do RTL de terceiros: `third_party/` fica igual ao upstream, e
+cada correção é um arquivo em `patches/uip/`, aplicado numa cópia.
+
+| Patch | Defeito | Origem |
+|---|---|---|
+| `0001-ip-comprimento` | O comprimento IP era comparado com o quadro **inteiro**, cabeçalho Ethernet incluído: podia passar em até 14 bytes, e a pilha usava o resto de um quadro anterior. O eco ICMP devolvia esses bytes. E um comprimento menor que 20 fazia a soma TCP ler 64 KB | CVE-2020-13987 (a leitura); o vazamento de 14 bytes foi achado aqui |
+| `0002-tcp-cabecalho` | O deslocamento de dados TCP não era conferido: menor que 5 ou maior que o pacote, o tamanho dos dados dava a volta. E os dados eram lidos sempre 20 bytes depois do cabeçalho IP, mesmo com opções TCP | mesma classe da CVE-2020-13987; o das opções, achado aqui |
+| `0003-tcp-opcoes` | O contador das opções TCP tinha 8 bits: uma opção de comprimento 255 o fazia dar a volta, e o laço não terminava. MSS 0 era aceito. Sem opção MSS, o MSS da conexão ficava sem valor (0 numa tabela nova): a conexão abria e nunca enviava dados | CVE-2020-13988; o MSS sem valor, achado aqui |
+| `0004-tcp-urgente` | O ponteiro urgente era subtraído do tamanho dos dados sem conferência: os dados saíam do buffer | CVE-2020-17437 |
+| `0005-icmp-soma` | A soma do ICMP não era conferida, e a mensagem curta era respondida | RFC 1122, 3.2.2 |
+
+Fontes das CVEs: o relatório AMNESIA:33 (Forescout, 2020), tabela 3, e o
+alerta da CISA ICSA-20-343-01.
+
+⚠ **O vazamento do `0001` mostra por que importa.** Na etapa 9.4 o que passa
+por `uip_buf` são as respostas da porta host. Sem o patch, um ping com o
+comprimento IP inflado devolveria os últimos 14 bytes do quadro anterior, que
+pode ser a resposta dada a outro host. O teste no PC prova isso: sem o patch,
+o eco traz os bytes da conexão TCP anterior.
+
+### Limitações conhecidas, para a 9.5
+
+Não são defeitos de memória, e ficam registradas em vez de corrigidas agora:
+
+- **Número de sequência inicial previsível.** A uIP soma 1 a cada 500 ms. Com
+  ele, quem não vê o tráfego consegue adivinhar números de sequência (RFC
+  6528). Na bancada, quem está na rede vê o tráfego de qualquer forma.
+- **RST aceito sem conferir o número de sequência.** Qualquer RST com as portas
+  certas derruba a conexão (RFC 5961).
+- **ARP sem autenticação.** É do protocolo, não da pilha.
+- **Uma conexão por vez.** A segunda recebe silêncio até a primeira fechar.
+
+### Testes
+
+| Teste | Onde | O que prova |
+|---|---|---|
+| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **19 de 19** |
+| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **9** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 5 respostas erradas). Um caso que passa sem o patch não testa nada |
+| `scripts/pilha_tap.py` | PC, com `sudo` | A mesma pilha contra o TCP do Linux, por uma interface tap: ping, eco de até 64 KB, 50 conexões seguidas, porta recusada |
+| `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5` |
+
+Firmware de teste: 81 728 bytes de código (+7,0 KB) e 24 732 de `bss`
+(+3,1 KB), de 32 KB de DMEM. O de produção não chama a pilha, e a imagem
+continua igual byte a byte.
+
+**Falta:** rodar o `tb_eth_tcp` (depois da suíte da 9.2), o
+`scripts/pilha_tap.py` (precisa de `sudo`), os comandos `NET_SET` e `NET_READ`
+(D5), e a placa.

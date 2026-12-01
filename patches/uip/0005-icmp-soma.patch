@@ -1,0 +1,19 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-11-30 22:31:47.802726037 -0300
++++ b/uip.c	2026-11-30 22:31:47.805522859 -0300
+@@ -1023,6 +1023,15 @@
+ #endif /* UIP_PINGADDRCONF */
+   UIP_STAT(++uip_stat.icmp.recv);
+ 
++  /* hsm-a7, patch 0005: o original nao conferia a soma do ICMP nem o
++     tamanho minimo da mensagem (8 bytes), e respondia ao que viesse. A
++     RFC 1122 (3.2.2) manda descartar mensagem ICMP com soma errada. */
++  if(uip_len < UIP_IPH_LEN + 8 ||
++     chksum(0, &uip_buf[UIP_LLH_LEN + UIP_IPH_LEN],
++            uip_len - UIP_IPH_LEN) != 0xffff) {
++    goto drop;
++  }
++
+   /* ICMP echo (i.e., ping) processing. This is simple, we only change
+      the ICMP type from ECHO to ECHO_REPLY and adjust the ICMP
+      checksum before we return the packet. */

@@ -1,0 +1,22 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-11-30 22:23:24.544743089 -0300
++++ b/uip.c	2026-11-30 22:31:47.791998528 -0300
+@@ -853,7 +853,17 @@
+      the packet has been padded and we set uip_len to the correct
+      value.. */
+ 
+-  if((BUF->len[0] << 8) + BUF->len[1] <= uip_len) {
++  /* hsm-a7, patch 0001: uip_len conta o cabecalho Ethernet (UIP_LLH_LEN).
++     Comparado com ele inteiro, o comprimento IP podia passar do quadro
++     recebido em ate 14 bytes, e a pilha usava o que sobrou de um quadro
++     anterior em uip_buf (o eco ICMP devolvia esses bytes). E um comprimento
++     menor que o cabecalho IP fazia a conta da soma TCP dar a volta para
++     baixo (CVE-2020-13987). */
++  if(uip_len < UIP_LLH_LEN + UIP_IPH_LEN ||
++     ((BUF->len[0] << 8) + BUF->len[1]) < UIP_IPH_LEN) {
++    goto drop;
++  }
++  if((BUF->len[0] << 8) + BUF->len[1] <= uip_len - UIP_LLH_LEN) {
+     uip_len = (BUF->len[0] << 8) + BUF->len[1];
+ #if UIP_CONF_IPV6
+     uip_len += 40; /* The length reported in the IPv6 header is the
