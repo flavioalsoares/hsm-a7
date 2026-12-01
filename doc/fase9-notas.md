@@ -235,6 +235,13 @@ o eco traz os bytes da conexão TCP anterior.
 
 ### Limitações conhecidas
 
+- **A pilha divide a CPU e a DMEM com as chaves.** Risco aceito por decisão do
+  usuário (2026-11-30). A pilha não chama o key store, e a busca de instrução
+  fora da ROM é bloqueada, mas um defeito de memória que os patches e o
+  fuzzing não acharam alcança a DMEM inteira. Separar exige um segundo
+  processador ou a proteção de memória (PMP) da CPU; neste hardware faltam de
+  1 a 2 BRAM para o primeiro, e os dois custam semanas. Análise em
+  `doc/ideia-processador-rede.md`.
 - **ARP sem autenticação.** É do protocolo, não da pilha.
 - **Uma conexão por vez.** A segunda recebe silêncio até a primeira fechar.
 

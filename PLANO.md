@@ -116,6 +116,10 @@ os componentes passam pelo host.
 - *Cartão EMV de teste num Java Card, com o leitor PC/SC do usuário, para o
   ARQC de ponta a ponta num chip de verdade. Depende da 8.10. Análise em
   `doc/ideia-cartao-emv.md`.*
+- *A pilha TCP/IP fora da memória das chaves: um segundo processador só para
+  a rede, ou a proteção de memória (PMP) da CPU. Registrada em 2026-11-30;
+  neste hardware não vale a pena, por decisão do usuário (faltam de 1 a 2
+  BRAM, e custa semanas). Análise em `doc/ideia-processador-rede.md`.*
 
 ⚠ **Limite de fidelidade, e ele é deliberado.** Mnemônicos, códigos de erro
 e esquemas de LMK de fabricante **não** entram — nem de memória, nem de
