@@ -249,8 +249,9 @@ Duas lições do primeiro dia, as duas sobre o instrumento:
   o tipo de protocolo `0x0803`, e a pilha o respondeu: patch `0009`. O fuzzer
   não tem como julgar se uma resposta é certa; quem julga é quem lê o achado.
 
-Rodada de 2 horas com os nove patches (2026-12-01): **53,9 milhões de
-sessões, nenhum defeito**, 308 arestas de cobertura, 607 entradas no corpus.
+Duas rodadas de 2 horas com os nove patches (2026-12-01): **53,9 e 46,5
+milhões de sessões, nenhum defeito**. A cobertura ficou em 308 arestas nas
+duas: a segunda rodada partiu do corpus da primeira e não achou caminho novo.
 
 ### Limitações conhecidas
 
