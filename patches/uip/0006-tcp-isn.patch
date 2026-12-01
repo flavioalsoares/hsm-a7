@@ -1,6 +1,6 @@
 diff -ruN a/uip.c b/uip.c
---- a/uip.c	2026-11-30 23:23:31.203898053 -0300
-+++ b/uip.c	2026-11-30 23:23:31.206500148 -0300
+--- a/uip.c	2026-12-01 00:07:33.471095574 -0300
++++ b/uip.c	2026-12-01 00:07:33.474729067 -0300
 @@ -1346,6 +1346,18 @@
       TIME_WAIT are kept track of and we'll use the oldest one if no
       CLOSED connections are found. Thanks to Eddie C. Dost for a very

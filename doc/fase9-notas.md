@@ -223,6 +223,7 @@ cada correção é um arquivo em `patches/uip/`, aplicado numa cópia.
 | `0006-tcp-isn` | O número de sequência inicial era um contador: sem o relógio andar, todas as conexões começavam em `00000000`. Agora vem do DRBG a cada conexão; sem aleatório, a conexão não abre | RFC 6528 |
 | `0007-tcp-rst` | Qualquer RST com as portas certas derrubava a conexão. Agora só o RST com o número exato; dentro da janela, ACK de desafio; fora, descarte | RFC 5961, 3.2 |
 | `0008-tcp-ack` | Os dados eram aceitos com qualquer número de confirmação. Agora a confirmação tem de estar entre o que foi confirmado e o que foi enviado; senão, descarte e ACK | RFC 5961, 5.2 |
+| `0009-arp-formato` | O ARP não tinha o formato conferido: um pedido com tipo de protocolo `0x0803` era respondido. E um MAC de grupo (broadcast, multicast) como origem entrava na tabela. Agora: só Ethernet/IPv4, comprimentos 6 e 4, origem unicast | achado pelo fuzzing |
 
 Fontes das CVEs: o relatório AMNESIA:33 (Forescout, 2020), tabela 3, e o
 alerta da CISA ICSA-20-343-01.
@@ -232,6 +233,21 @@ por `uip_buf` são as respostas da porta host. Sem o patch, um ping com o
 comprimento IP inflado devolveria os últimos 14 bytes do quadro anterior, que
 pode ser a resposta dada a outro host. O teste no PC prova isso: sem o patch,
 o eco traz os bytes da conexão TCP anterior.
+
+### O fuzzing
+
+Duas lições do primeiro dia, as duas sobre o instrumento:
+
+- **O libFuzzer aprende o que o harness compara.** Ele intercepta as
+  comparações e guarda os operandos. Com um padrão secreto fixo, ele o pôs na
+  entrada em menos de um segundo; depois, em 19 milhões de sessões, montou um
+  ping cuja resposta, com o tipo e a soma trocados pela pilha, formava 8 bytes
+  do padrão. Dois falsos positivos. O padrão passou a ser sorteado a cada
+  sessão: o que o fuzzer aprende numa não vale na seguinte, e um vazamento de
+  verdade aparece com qualquer padrão.
+- **O falso positivo achou um defeito real.** O ARP da segunda entrada tinha
+  o tipo de protocolo `0x0803`, e a pilha o respondeu: patch `0009`. O fuzzer
+  não tem como julgar se uma resposta é certa; quem julga é quem lê o achado.
 
 ### Limitações conhecidas
 
@@ -277,8 +293,9 @@ No `hsmtool`: `net-set --ip 10.10.10.20 --mascara /24 --gateway 10.10.10.1
 
 | Teste | Onde | O que prova |
 |---|---|---|
-| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **22 de 22** |
-| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **12** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 8 respostas erradas). Um caso que passa sem o patch não testa nada |
+| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **23 de 23** |
+| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **13** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 9 respostas erradas). Um caso que passa sem o patch não testa nada |
+| `host/fuzz_pilha.py` | PC, libFuzzer | A mesma pilha com AddressSanitizer e UBSan, contra milhões de sessões geradas e mutadas. O harness corrige as somas (para a mutação chegar ao TCP) e fixa o número de sequência inicial (para o handshake fechar). Defeito: o que os sanitizers pegam, laço infinito, quadro de saída malformado, e vazamento (um padrão secreto, sorteado a cada sessão, no resto de `uip_buf`). Com `--sem-patch`, a uIP original cai em cerca de mil sessões |
 | `scripts/pilha_tap.py` | PC, com `sudo` | A mesma pilha contra o TCP do Linux, por uma interface tap: ping, eco de até 64 KB, 50 conexões seguidas, porta recusada |
 | `host/pilha/test_redecfg.c` | PC, pelo `test_pilha.py` | As regras do `NET_SET` (18 casos) e as duas cópias: gravação na que não está em uso, cópia corrompida, volta à de fábrica |
 | `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5`. E a D5 pela CPU: `NET_READ` de fábrica, dez `NET_SET` impossíveis recusados, um gravado que só vale depois do boot, `ZEROIZE`, religar, o IP e a porta novos respondem e os velhos não, os onze `NET_SET` no log |

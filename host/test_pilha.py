@@ -543,13 +543,46 @@ def a_tcp_ack_invalido(pl):
         return "a conexao nao seguiu depois do ACK invalido"
 
 
+def arp_cru(hwtype=1, ptype=0x0800, hwlen=6, plen=4, op=1, sha=MAC_PC,
+            spa=IP_PC, tha="00:00:00:00:00:00", tpa=IP_HSM):
+    """ARP montado byte a byte. O scapy codifica os enderecos conforme o
+    ptype, e com um ptype desconhecido o IP de destino sairia trocado."""
+    import socket
+    import struct
+    mac = lambda m: bytes.fromhex(m.replace(":", ""))     # noqa: E731
+    return (struct.pack(">HHBBH", hwtype, ptype, hwlen, plen, op) +
+            mac(sha) + socket.inet_aton(spa) + mac(tha) + socket.inet_aton(tpa))
+
+
+def a_arp_formato(pl):
+    """ARP fora do formato Ethernet/IPv4, ou com origem de grupo: nada de
+    resposta, e o MAC de grupo nao entra na tabela (patch 0009; achado pelo
+    fuzzing)."""
+    casos = [("protocolo 0x0803", dict(ptype=0x0803)),
+             ("hwtype 6", dict(hwtype=6)),
+             ("hwlen 8", dict(hwlen=8)),
+             ("plen 16", dict(plen=16)),
+             ("origem broadcast", dict(sha="ff:ff:ff:ff:ff:ff")),
+             ("origem multicast", dict(sha="01:00:5e:00:00:01"))]
+    for nome, k in casos:
+        q = Ether(src=MAC_PC, dst="ff:ff:ff:ff:ff:ff", type=0x0806) / Raw(arp_cru(**k))
+        if pl.entra(q):
+            return "respondeu ARP com " + nome
+    # a resposta ARP com origem broadcast nao pode ensinar a tabela
+    pl.entra(Ether(src=MAC_PC, dst=MAC_HSM, type=0x0806) /
+             Raw(arp_cru(op=2, sha="ff:ff:ff:ff:ff:ff", tha=MAC_HSM)))
+    r = pl.entra(eth() / ip() / ICMP(type=8, id=9, seq=9))
+    if not r or (ICMP in r[0] and r[0].dst != MAC_PC):
+        return "a tabela ARP aprendeu um MAC de grupo: %r" % r
+
+
 CASOS = [t_arp, t_arp_aprende, t_ping, t_ping_soma_errada, t_descartes, t_tcp_outra_porta,
          t_tcp_eco, t_tcp_retransmissao, t_tcp_mss_do_cliente,
          t_segunda_conexao]
 ATAQUES = [a_ip_comprimento_menor, a_ip_comprimento_maior, a_tcp_deslocamento,
            a_tcp_dados_com_opcoes, a_tcp_opcao_laco, a_tcp_mss_zero, a_tcp_sem_mss,
            a_tcp_urgente, a_icmp_curto, a_tcp_isn, a_tcp_rst_cego,
-           a_tcp_ack_invalido]
+           a_tcp_ack_invalido, a_arp_formato]
 
 
 def roda(pl, caso):

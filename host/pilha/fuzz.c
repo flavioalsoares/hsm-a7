@@ -28,7 +28,7 @@
  *   - quadro de saida fora de 14..1514 bytes, ou com o comprimento IP maior
  *     que o quadro;
  *   - VAZAMENTO: antes de cada quadro, o resto de uip_buf (depois do que
- *     chegou) recebe um padrao secreto de 16 bytes, sorteado no inicio. Se 8
+ *     chegou) recebe um padrao secreto de 16 bytes, sorteado a cada sessao. Se 8
  *     bytes seguidos dele aparecem num quadro de saida, e nao estao na
  *     entrada, a pilha mandou para fora bytes que nao recebeu neste quadro.
  *     Foi o defeito do patch 0001.
@@ -92,6 +92,13 @@ static int tem_segredo(const uint8_t *b, uint32_t n)
         }
         if (n >= 8u && memmem(b, n, janela, 8) != NULL &&
             (g_dados_n < 8u || memmem(g_dados, g_dados_n, janela, 8) == NULL)) {
+            if (getenv("FUZZ_MOSTRA") != NULL) {
+                fprintf(stderr, "janela:");
+                for (uint32_t k = 0; k < 8u; k++) {
+                    fprintf(stderr, "%02x", janela[k]);
+                }
+                fprintf(stderr, "\n");
+            }
             return 1;
         }
     }
@@ -100,6 +107,15 @@ static int tem_segredo(const uint8_t *b, uint32_t n)
 
 int eth_envia(const uint8_t *buf, uint32_t len)
 {
+    /* FUZZ_MOSTRA=1: mostra cada quadro de saida (para analisar um achado
+     * com host/fuzz_pilha.py --repro) */
+    if (getenv("FUZZ_MOSTRA") != NULL) {
+        fprintf(stderr, "saida %u:", (unsigned)len);
+        for (uint32_t i = 0; i < len; i++) {
+            fprintf(stderr, "%02x", buf[i]);
+        }
+        fprintf(stderr, "\n");
+    }
     if ((len < ETH_QUADRO_MIN) || (len > ETH_QUADRO_MAX)) {
         fprintf(stderr, "DEFEITO: quadro de saida com %u bytes\n", (unsigned)len);
         abort();
@@ -199,20 +215,20 @@ static const rede_cfg_t CFG = {
     1500
 };
 
-int LLVMFuzzerInitialize(int *argc, char ***argv)
-{
-    (void)argc; (void)argv;
-    if (getrandom(g_segredo, sizeof g_segredo, 0) != (ssize_t)sizeof g_segredo) {
-        abort();
-    }
-    return 0;
-}
 
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
 {
     size_t i = 0;
     int quadros = 0;
 
+    /* Segredo novo a cada sessao: o libFuzzer aprende os bytes que o
+     * harness compara, e com um segredo fixo ele acaba montando uma resposta
+     * que o contem (aconteceu: um eco ICMP cujo campo de soma, recalculado
+     * pela pilha, fechava 8 bytes do padrao). Um vazamento de verdade
+     * aparece com qualquer segredo. */
+    if (getrandom(g_segredo, sizeof g_segredo, 0) != (ssize_t)sizeof g_segredo) {
+        abort();
+    }
     g_dados = d;
     g_dados_n = n;
     g_ms = 0;
