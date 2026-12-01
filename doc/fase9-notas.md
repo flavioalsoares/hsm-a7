@@ -200,7 +200,7 @@ publicadas nela nunca receberam correção (CISA, ICSA-20-343-01: "uIP is EOL").
 |---|---|
 | `fw/include/uip-conf.h` | Configuração: uma conexão, uma porta, buffer de 1514 bytes (MSS 1460), sem UDP, sem remontagem de fragmentos, sem dados urgentes, sem log |
 | `fw/src/rede.c` | Liga a uIP ao driver do MAC: lê o quadro, envia a resposta, roda os temporizadores, e guarda a fila de saída até a confirmação (a uIP não guarda cópia do que enviou: quem retransmite é a aplicação) |
-| `fw/src/relogio.c` | `clock_time()` da uIP, em ms, do CLINT |
+| `fw/src/rede_neorv32.c` | O que a pilha pede da plataforma: `clock_time()` em ms, do CLINT, e bytes aleatórios, do DRBG |
 | `fw/src/rede_eco.c` | Serviço de eco na porta 1500, só no firmware de teste |
 | `scripts/uip-prep.sh` | Copia a uIP para `build/uip/` e aplica `patches/uip/` |
 
@@ -220,6 +220,9 @@ cada correção é um arquivo em `patches/uip/`, aplicado numa cópia.
 | `0003-tcp-opcoes` | O contador das opções TCP tinha 8 bits: uma opção de comprimento 255 o fazia dar a volta, e o laço não terminava. MSS 0 era aceito. Sem opção MSS, o MSS da conexão ficava sem valor (0 numa tabela nova): a conexão abria e nunca enviava dados | CVE-2020-13988; o MSS sem valor, achado aqui |
 | `0004-tcp-urgente` | O ponteiro urgente era subtraído do tamanho dos dados sem conferência: os dados saíam do buffer | CVE-2020-17437 |
 | `0005-icmp-soma` | A soma do ICMP não era conferida, e a mensagem curta era respondida | RFC 1122, 3.2.2 |
+| `0006-tcp-isn` | O número de sequência inicial era um contador: sem o relógio andar, todas as conexões começavam em `00000000`. Agora vem do DRBG a cada conexão; sem aleatório, a conexão não abre | RFC 6528 |
+| `0007-tcp-rst` | Qualquer RST com as portas certas derrubava a conexão. Agora só o RST com o número exato; dentro da janela, ACK de desafio; fora, descarte | RFC 5961, 3.2 |
+| `0008-tcp-ack` | Os dados eram aceitos com qualquer número de confirmação. Agora a confirmação tem de estar entre o que foi confirmado e o que foi enviado; senão, descarte e ACK | RFC 5961, 5.2 |
 
 Fontes das CVEs: o relatório AMNESIA:33 (Forescout, 2020), tabela 3, e o
 alerta da CISA ICSA-20-343-01.
@@ -230,15 +233,8 @@ comprimento IP inflado devolveria os últimos 14 bytes do quadro anterior, que
 pode ser a resposta dada a outro host. O teste no PC prova isso: sem o patch,
 o eco traz os bytes da conexão TCP anterior.
 
-### Limitações conhecidas, para a 9.5
+### Limitações conhecidas
 
-Não são defeitos de memória, e ficam registradas em vez de corrigidas agora:
-
-- **Número de sequência inicial previsível.** A uIP soma 1 a cada 500 ms. Com
-  ele, quem não vê o tráfego consegue adivinhar números de sequência (RFC
-  6528). Na bancada, quem está na rede vê o tráfego de qualquer forma.
-- **RST aceito sem conferir o número de sequência.** Qualquer RST com as portas
-  certas derruba a conexão (RFC 5961).
 - **ARP sem autenticação.** É do protocolo, não da pilha.
 - **Uma conexão por vez.** A segunda recebe silêncio até a primeira fechar.
 
@@ -274,8 +270,8 @@ No `hsmtool`: `net-set --ip 10.10.10.20 --mascara /24 --gateway 10.10.10.1
 
 | Teste | Onde | O que prova |
 |---|---|---|
-| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **19 de 19** |
-| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **9** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 5 respostas erradas). Um caso que passa sem o patch não testa nada |
+| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **22 de 22** |
+| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **12** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 8 respostas erradas). Um caso que passa sem o patch não testa nada |
 | `scripts/pilha_tap.py` | PC, com `sudo` | A mesma pilha contra o TCP do Linux, por uma interface tap: ping, eco de até 64 KB, 50 conexões seguidas, porta recusada |
 | `host/pilha/test_redecfg.c` | PC, pelo `test_pilha.py` | As regras do `NET_SET` (18 casos) e as duas cópias: gravação na que não está em uso, cópia corrompida, volta à de fábrica |
 | `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5`. E a D5 pela CPU: `NET_READ` de fábrica, dez `NET_SET` impossíveis recusados, um gravado que só vale depois do boot, `ZEROIZE`, religar, o IP e a porta novos respondem e os velhos não, os onze `NET_SET` no log |

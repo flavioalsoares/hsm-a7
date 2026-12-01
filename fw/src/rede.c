@@ -10,13 +10,15 @@
  *   - le um quadro do MAC para uip_buf e o entrega a uIP (IPv4 ou ARP);
  *   - envia o que a uIP deixou em uip_buf;
  *   - roda os temporizadores (retransmissao a cada 500 ms, ARP a cada 10 s);
+ *   - da a uIP o numero de sequencia inicial de cada conexao, aleatorio;
  *   - atende a porta: entrega ao servico os bytes que chegaram e guarda a
  *     fila de saida ate a confirmacao. A uIP nao guarda copia do que enviou:
  *     na retransmissao, quem envia de novo e a aplicacao, isto e, este
  *     arquivo, a partir de g_fila.
  *
  * Este arquivo nao usa nada do NEORV32: o mesmo codigo roda no teste do PC
- * (host/pilha/), com outro eth_recebe(), eth_envia() e clock_time().
+ * (host/pilha/), com outro eth_recebe(), eth_envia(), clock_time() e
+ * rede_aleatorio().
  */
 #include <stdint.h>
 #include <string.h>
@@ -162,6 +164,15 @@ void rede_fecha(void)
 int rede_conectado(void)
 {
     return g_aberta ? 1 : 0;
+}
+
+/* Chamada pela uIP (UIP_CONF_ISS, patch 0006) a cada SYN que vai abrir
+ * conexao: o numero de sequencia inicial. Previsivel, ele deixa quem nao ve
+ * o trafego injetar segmentos (RFC 6528). Sem aleatorio, devolve erro, e a
+ * uIP descarta o SYN: melhor nao abrir do que abrir previsivel. */
+int rede_iss(u8_t iss[4])
+{
+    return rede_aleatorio(iss, 4u);
 }
 
 /* Chamada pela uIP (UIP_APPCALL) a cada evento da conexao. */

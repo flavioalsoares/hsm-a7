@@ -1,0 +1,56 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-11-30 23:23:31.206500148 -0300
++++ b/uip.c	2026-11-30 23:23:31.209317522 -0300
+@@ -192,6 +192,7 @@
+ u8_t uip_acc32[4];
+ static u8_t c;
+ static u16_t tmp16;
++static unsigned long tmp32_hsm;   /* hsm-a7, patches 0007 e 0008 */
+ 
+ /* Structures and definitions. */
+ #define TCP_FIN 0x01
+@@ -678,12 +679,23 @@
+   uip_conn->rcv_nxt[3] = uip_acc32[3];
+ }
+ /*---------------------------------------------------------------------------*/
++/* hsm-a7, patch 0007: numero de 32 bits, para comparar numeros de
++   sequencia em aritmetica modular. */
++typedef unsigned long u32_hsm;
++
+ /* hsm-a7, patch 0003: leitura das opcoes TCP, num lugar so (havia duas
+    copias). O original somava o comprimento de cada opcao num contador de
+    8 bits: um comprimento grande dava a volta e o laco nao terminava
+    (CVE-2020-13988). E aceitava MSS 0. Aqui: opcao com comprimento menor que
+    2, ou que passa do fim das opcoes, encerra a leitura; MSS 0 e ignorado
+    (fica o padrao de 536). */
++static u32_hsm
++be32_hsm(const u8_t *p)
++{
++  return ((u32_hsm)p[0] << 24) | ((u32_hsm)p[1] << 16) |
++         ((u32_hsm)p[2] << 8) | (u32_hsm)p[3];
++}
++
+ static void
+ le_opcoes_tcp(struct uip_conn *conn)
+ {
+@@ -1447,6 +1459,20 @@
+      sequence number of this reset is wihtin our advertised window
+      before we accept the reset. */
+   if(BUF->flags & TCP_RST) {
++    /* hsm-a7, patch 0007: o original aceitava qualquer RST com as portas
++       certas (o comentario acima ja dizia), e quem nao ve o trafego
++       derrubava a conexao. Agora, como manda a RFC 5961 (3.2): RST com o
++       numero exato derruba; dentro da janela, mas nao exato, recebe um ACK
++       de desafio (o dono legitimo responde com o RST exato); fora da
++       janela, e descartado. */
++    tmp32_hsm = (be32_hsm(BUF->seqno) - be32_hsm(uip_connr->rcv_nxt))
++                & 0xFFFFFFFFUL;
++    if(tmp32_hsm != 0) {
++      if(tmp32_hsm < UIP_RECEIVE_WINDOW) {
++        goto tcp_send_ack;
++      }
++      goto drop;
++    }
+     uip_connr->tcpstateflags = UIP_CLOSED;
+     UIP_LOG("tcp: got reset, aborting connection.");
+     uip_flags = UIP_ABORT;

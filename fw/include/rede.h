@@ -55,7 +55,11 @@ void rede_fecha(void);
 /* 1 com conexao aberta. */
 int rede_conectado(void);
 
-/* Relogio da pilha, em ms (clock_time() da uIP). No firmware vem do CLINT,
- * em fw/src/eth.c; no teste do PC, de quem roda o teste. */
+/* O que a pilha pede da plataforma. No firmware, em fw/src/rede_neorv32.c;
+ * no teste do PC, em host/pilha/pc.c.
+ *   clock_time()      relogio da pilha, em ms (clock.h da uIP)
+ *   rede_aleatorio()  n bytes aleatorios; 0 em sucesso. No firmware, o
+ *                     DRBG. Usado no numero de sequencia inicial do TCP. */
+int rede_aleatorio(uint8_t *b, uint32_t n);
 
 #endif /* REDE_H */

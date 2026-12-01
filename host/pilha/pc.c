@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 
 #include "eth.h"
 #include "rede.h"
@@ -65,6 +66,11 @@ int eth_envia(const uint8_t *buf, uint32_t len)
 void eth_mac_define(const uint8_t mac[6]) { (void)mac; }
 
 clock_time_t clock_time(void) { return g_ms; }
+
+int rede_aleatorio(uint8_t *b, uint32_t n)
+{
+    return (getrandom(b, n, 0) == (ssize_t)n) ? 0 : -1;
+}
 
 static void outro(uint8_t *q, uint16_t n)
 {

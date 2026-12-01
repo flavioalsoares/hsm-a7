@@ -492,12 +492,64 @@ def a_icmp_curto(pl):
         return "respondeu"
 
 
+def a_tcp_isn(pl):
+    """Numero de sequencia inicial: 20 conexoes seguidas, sem o relogio
+    andar. O original repetia o mesmo numero (patch 0006)."""
+    isns = []
+    for k in range(20):
+        c = Conexao(pl, sport=41000 + k)
+        isns.append(c.ack - 1)
+        if pl.entra(c.seg("R")):        # RST exato: libera a conexao
+            return "resposta ao RST do cliente"
+    perto = [(a, b) for a, b in zip(isns, isns[1:])
+             if min((a - b) % 2**32, (b - a) % 2**32) < 1000]
+    if len(set(isns)) != 20 or perto:
+        return "numeros previsiveis: %s" % ", ".join("%08x" % x for x in isns[:6])
+
+
+def a_tcp_rst_cego(pl):
+    """RST com numero de sequencia errado: na janela recebe ACK de desafio,
+    fora dela e ignorado, e a conexao continua; so o exato derruba
+    (RFC 5961; patch 0007)."""
+    c = Conexao(pl)
+    q = c.seg("R")
+    q[TCP].seq = c.seq + 100
+    r = pl.entra(q)
+    if len(r) != 1 or r[0][TCP].flags != "A" or r[0][TCP].ack != c.seq:
+        return "RST na janela: sem ACK de desafio (%r)" % r
+    q = c.seg("R")
+    q[TCP].seq = c.seq + 100000
+    if pl.entra(q):
+        return "respondeu RST fora da janela"
+    if c.confirma(c.envia(b"vivo")) != b"vivo":
+        return "a conexao caiu com RST de numero errado"
+    pl.entra(c.seg("A"))
+    pl.entra(c.seg("R"))
+    r = pl.entra(c.seg("PA", b"morto"))
+    if len(r) != 1 or not (r[0][TCP].flags & 0x04):
+        return "RST exato nao derrubou a conexao: %r" % r
+
+
+def a_tcp_ack_invalido(pl):
+    """Dados com numero de confirmacao que confirma o que nunca foi enviado:
+    descartados, com um ACK de volta (RFC 5961; patch 0008)."""
+    c = Conexao(pl)
+    q = c.seg("PA", b"injetado")
+    q[TCP].ack = c.ack + 5000
+    r = pl.entra(q)
+    if len(r) != 1 or bytes(r[0][TCP].payload) or r[0][TCP].ack != c.seq:
+        return "aceitou dados com ACK invalido: %r" % [bytes(x[TCP].payload) for x in r]
+    if c.confirma(c.envia(b"certo")) != b"certo":
+        return "a conexao nao seguiu depois do ACK invalido"
+
+
 CASOS = [t_arp, t_arp_aprende, t_ping, t_ping_soma_errada, t_descartes, t_tcp_outra_porta,
          t_tcp_eco, t_tcp_retransmissao, t_tcp_mss_do_cliente,
          t_segunda_conexao]
 ATAQUES = [a_ip_comprimento_menor, a_ip_comprimento_maior, a_tcp_deslocamento,
            a_tcp_dados_com_opcoes, a_tcp_opcao_laco, a_tcp_mss_zero, a_tcp_sem_mss,
-           a_tcp_urgente, a_icmp_curto]
+           a_tcp_urgente, a_icmp_curto, a_tcp_isn, a_tcp_rst_cego,
+           a_tcp_ack_invalido]
 
 
 def roda(pl, caso):

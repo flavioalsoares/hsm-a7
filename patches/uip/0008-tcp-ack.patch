@@ -1,0 +1,25 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-11-30 23:23:31.209317522 -0300
++++ b/uip.c	2026-11-30 23:23:31.212219321 -0300
+@@ -1505,6 +1505,21 @@
+     }
+   }
+ 
++  /* hsm-a7, patch 0008: o numero de confirmacao tem de confirmar algo que
++     esta pilha enviou: entre snd_nxt (nada novo) e snd_nxt + len (tudo o
++     que esta pendente). O original aceitava os dados de um segmento com
++     qualquer confirmacao, e quem acertasse o numero de sequencia injetava
++     dados sem ver o trafego. Fora da faixa, o segmento e descartado e a
++     pilha responde com um ACK (RFC 5961, 5.2). */
++  if((BUF->flags & TCP_ACK) &&
++     (uip_connr->tcpstateflags & UIP_TS_MASK) != UIP_SYN_SENT) {
++    tmp32_hsm = (be32_hsm(BUF->ackno) - be32_hsm(uip_connr->snd_nxt))
++                & 0xFFFFFFFFUL;
++    if(tmp32_hsm > uip_connr->len) {
++      goto tcp_send_ack;
++    }
++  }
++
+   /* Next, check if the incoming segment acknowledges any outstanding
+      data. If so, we update the sequence number, reset the length of
+      the outstanding data, calculate RTT estimations, and reset the

@@ -50,4 +50,9 @@ typedef struct {
 void rede_appcall(void);
 #define UIP_APPCALL rede_appcall
 
+/* Numero de sequencia inicial de cada conexao (patch 0006). No HSM vem do
+ * DRBG; sem numero aleatorio, a conexao nao abre. Ver fw/src/rede.c. */
+int rede_iss(u8_t iss[4]);
+#define UIP_CONF_ISS(iss) rede_iss(iss)
+
 #endif
