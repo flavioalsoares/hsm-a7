@@ -308,5 +308,12 @@ Firmware de teste: 81 728 bytes de código (+7,0 KB) e 24 732 de `bss`
 (+3,1 KB), de 32 KB de DMEM. O de produção não chama a pilha, e a imagem
 continua igual byte a byte.
 
-**Falta:** rodar o `tb_eth_tcp` (depois da suíte da 9.2), o
-`scripts/pilha_tap.py` (precisa de `sudo`), e a placa.
+**`tb_eth_tcp`: PASS em 1 h 34** (2026-12-01). Tempos simulados: rede no ar a
+173 ms (o link aparece a 171,6 ms, pela leitura do PHYSR a cada 100 ms); ARP,
+ICMP, conexão, eco de 100 e 1460 bytes, fechamento e reabertura em 18 ms;
+`NET_SET` gravado a 235 ms; depois de religar, IP e porta novos respondendo a
+442 ms.
+
+Firmware de teste para a placa: 83 200 bytes.
+
+**Falta:** o `scripts/pilha_tap.py` (precisa de `sudo`) e a placa.
