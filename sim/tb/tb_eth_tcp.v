@@ -4,7 +4,7 @@
 // da Ethernet e o modelo do PHY (fase 9, etapa 9.3)
 //
 // sim-firmware: HSM_TESTE_ETH=1
-// sim-timeout: 10800
+// sim-timeout: 18000
 //
 // Roda o FIRMWARE DE TESTE (make HSM_TESTE_ETH=1): o boot e o POST de
 // producao, e depois a pilha uIP (fw/src/rede.c, com os patches de
@@ -27,6 +27,11 @@
 //   7. FIN -> FIN; a porta aceita outra conexao
 //   8. o eco 0x88B5 da etapa 9.1 continua
 //   9. o POST passou (D5 apagado)
+//  10. D5, pelo console: NET_READ mostra a de fabrica; NET_SET recusa dez
+//      configuracoes impossiveis; grava 10.10.10.20/24, gateway 10.10.10.1,
+//      porta 1600, que so vale no proximo boot; o ZEROIZE nao a apaga; depois
+//      de religar, a pilha responde no IP e na porta novos, e nao nos velhos;
+//      os onze NET_SET estao no log
 //
 module tb_eth_tcp;
 
@@ -36,6 +41,8 @@ module tb_eth_tcp;
     reg  sys_clk = 1'b0;
     reg  rst_n   = 1'b0;
     reg  uart_rx = 1'b1;
+    reg  btn_a   = 1'b1;
+    reg  btn_b   = 1'b1;
     wire uart_tx;
     wire [4:0] led;
     wire [7:0] seg;
@@ -56,8 +63,8 @@ module tb_eth_tcp;
         .rst_n_i    (rst_n),
         .uart_rxd_i (uart_rx),
         .uart_txd_o (uart_tx),
-        .btn_a_i    (1'b1),
-        .btn_b_i    (1'b1),
+        .btn_a_i    (btn_a),
+        .btn_b_i    (btn_b),
         .led_o      (led),
         .seg_o      (seg),
         .seg_an_o   (seg_an),
@@ -148,7 +155,10 @@ module tb_eth_tcp;
 
     localparam [47:0] MAC_HSM = 48'h02_48_53_4D_00_01;
     localparam [47:0] MAC_PC  = 48'h02_00_00_00_00_AA;
-    localparam [31:0] IP_HSM  = {8'd10, 8'd10, 8'd10, 8'd10};
+    localparam [31:0] IP_FAB  = {8'd10, 8'd10, 8'd10, 8'd10};
+    localparam [31:0] IP_NOVO = {8'd10, 8'd10, 8'd10, 8'd20};
+    reg [31:0] IP_HSM = IP_FAB;     // o IP em vigor; muda na parte 10
+    reg [15:0] PORTA  = 16'd1500;
     localparam [31:0] IP_PC   = {8'd10, 8'd10, 8'd10, 8'd1};
 
     reg [7:0] q [0:2047];
@@ -324,6 +334,160 @@ module tb_eth_tcp;
 
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // Console: frames binarios pela UART, como no tb_persist
+
+    localparam [7:0] CMD_AUDIT_READ = 8'h2D;
+    localparam [7:0] CMD_ZEROIZE    = 8'h2F;
+    localparam [7:0] CMD_NET_SET    = 8'h81;
+    localparam [7:0] CMD_NET_READ   = 8'h82;
+    localparam [7:0] ST_OK          = 8'h00;
+    localparam [7:0] ST_BAD_PARAM   = 8'h11;
+    localparam real  BTN_SETTLE_NS  = 1000000.0;
+
+    reg [7:0] req_pl [0:63];
+    integer   req_plen;
+    reg [7:0] resp [0:299];
+    integer   resp_len;
+    reg [7:0] st;
+
+    function [31:0] crc32_update(input [31:0] crc, input [7:0] b);
+        integer k;
+        reg [31:0] c;
+        begin
+            c = crc ^ {24'd0, b};
+            for (k = 0; k < 8; k = k + 1)
+                c = c[0] ? ((c >> 1) ^ 32'hEDB88320) : (c >> 1);
+            crc32_update = c;
+        end
+    endfunction
+
+    task uart_put(input [7:0] b);
+        integer k;
+        begin
+            uart_rx = 1'b0;  #(BIT_NS);
+            for (k = 0; k < 8; k = k + 1) begin
+                uart_rx = b[k];  #(BIT_NS);
+            end
+            uart_rx = 1'b1;  #(BIT_NS);
+        end
+    endtask
+
+    task comando(input [7:0] opcode);
+        reg [31:0] crc;
+        reg [15:0] len;
+        reg [7:0]  b;
+        integer    k;
+        begin
+            len = req_plen + 1;
+            crc = 32'hFFFFFFFF;
+            crc = crc32_update(crc, len[15:8]);
+            crc = crc32_update(crc, len[7:0]);
+            crc = crc32_update(crc, opcode);
+            for (k = 0; k < req_plen; k = k + 1) crc = crc32_update(crc, req_pl[k]);
+            crc = ~crc;
+            uart_put(len[15:8]); uart_put(len[7:0]); uart_put(opcode);
+            for (k = 0; k < req_plen; k = k + 1) uart_put(req_pl[k]);
+            uart_put(crc[31:24]); uart_put(crc[23:16]);
+            uart_put(crc[15:8]);  uart_put(crc[7:0]);
+
+            uart_get(b); len[15:8] = b;
+            uart_get(b); len[7:0]  = b;
+            crc = 32'hFFFFFFFF;
+            crc = crc32_update(crc, len[15:8]);
+            crc = crc32_update(crc, len[7:0]);
+            resp_len = len;
+            for (k = 0; k < len; k = k + 1) begin
+                uart_get(b);
+                resp[k] = b;
+                crc = crc32_update(crc, b);
+            end
+            crc = ~crc;
+            uart_get(b); if (b != crc[31:24]) falha("CRC da resposta");
+            uart_get(b); if (b != crc[23:16]) falha("CRC da resposta");
+            uart_get(b); if (b != crc[15:8])  falha("CRC da resposta");
+            uart_get(b); if (b != crc[7:0])   falha("CRC da resposta");
+            st = resp[0];
+        end
+    endtask
+
+    // pedido do NET_SET em req_pl
+    task net_pedido(input [31:0] ip, input [31:0] m, input [31:0] gw,
+                    input [15:0] porta);
+        begin
+            {req_pl[0], req_pl[1], req_pl[2], req_pl[3]}     = ip;
+            {req_pl[4], req_pl[5], req_pl[6], req_pl[7]}     = m;
+            {req_pl[8], req_pl[9], req_pl[10], req_pl[11]}   = gw;
+            {req_pl[12], req_pl[13]}                         = porta;
+            req_plen = 14;
+        end
+    endtask
+
+    task net_recusa(input [31:0] ip, input [31:0] m, input [31:0] gw,
+                    input [15:0] porta, input [8*40-1:0] caso);
+        begin
+            net_pedido(ip, m, gw, porta);
+            comando(CMD_NET_SET);
+            if (st !== ST_BAD_PARAM || resp_len != 1) begin
+                $display("[tb_eth_tcp]   NET_SET %0s -> 0x%02h", caso, st);
+                falha("NET_SET aceitou configuracao impossivel");
+            end
+        end
+    endtask
+
+    // NET_READ; confere fonte, vigor e gravada
+    task net_confere(input [7:0] fonte, input [111:0] vigor,
+                     input [111:0] gravada);
+        integer k;
+        reg [111:0] v, g;
+        reg [47:0]  mac;
+        begin
+            req_plen = 0;
+            comando(CMD_NET_READ);
+            for (k = 0; k < 14; k = k + 1) begin
+                v[111 - 8*k -: 8] = resp[2 + k];
+                g[111 - 8*k -: 8] = resp[16 + k];
+            end
+            for (k = 0; k < 6; k = k + 1) mac[47 - 8*k -: 8] = resp[30 + k];
+            if (st !== ST_OK || resp_len != 36) falha("NET_READ");
+            else begin
+                if (resp[1] !== fonte) falha("NET_READ: fonte");
+                if (v !== vigor) begin
+                    $display("[tb_eth_tcp]   vigor %h, esperado %h", v, vigor);
+                    falha("NET_READ: em vigor");
+                end
+                if (g !== gravada) begin
+                    $display("[tb_eth_tcp]   gravada %h, esperado %h", g, gravada);
+                    falha("NET_READ: gravada");
+                end
+                if (mac !== MAC_HSM) falha("NET_READ: MAC");
+            end
+        end
+    endtask
+
+    // ARP: quem tem `alvo`? Devolve em q_len a resposta (0 = nada).
+    task arp_pergunta(input [31:0] alvo);
+        integer k;
+        begin
+            cab_eth(48'hFF_FF_FF_FF_FF_FF, 16'h0806);
+            poe16(14, 16'h0001); poe16(16, 16'h0800);
+            phy.rx_buf[18] = 8'd6; phy.rx_buf[19] = 8'd4;
+            poe16(20, 16'h0001);
+            for (k = 0; k < 6; k = k + 1) begin
+                phy.rx_buf[22 + k] = MAC_PC[47 - 8*k -: 8];
+                phy.rx_buf[32 + k] = 8'h00;
+            end
+            poe32(28, IP_PC);
+            poe32(38, alvo);
+            envia(42);
+            espera_quadro(20000);
+        end
+    endtask
+
+    localparam [111:0] NET_FAB  = {IP_FAB,  32'hFFFFFF00, 32'h0, 16'd1500};
+    localparam [111:0] NET_NOVA = {IP_NOVO, 32'hFFFFFF00,
+                                   8'd10, 8'd10, 8'd10, 8'd1, 16'd1600};
+
     reg [31:0] seq_pc, seq_hsm;
     integer i, n, k;
 
@@ -333,20 +497,20 @@ module tb_eth_tcp;
             seq_pc = 32'd1000;
             phy.rx_buf[54] = 8'd2; phy.rx_buf[55] = 8'd4;   // MSS 1460
             poe16(56, 16'd1460);
-            tcp(sport, 16'd1500, seq_pc, 0, 8'h02, 4, 0);
+            tcp(sport, PORTA, seq_pc, 0, 8'h02, 4, 0);
             espera_quadro(20000);
             if (q_len == 0) falha("sem SYN-ACK");
             else begin
                 confere_ip(8'd6, "SYN-ACK");
                 if (q[47] != 8'h12)                 falha("flags do SYN-ACK");
                 if (q32(42) != seq_pc + 1)          falha("ack do SYN-ACK");
-                if (q16(36) != sport || q16(34) != 16'd1500) falha("portas do SYN-ACK");
+                if (q16(36) != sport || q16(34) != PORTA) falha("portas do SYN-ACK");
                 if (q[46] != 8'h60 || q[54] != 8'd2 || q[55] != 8'd4 ||
                     q16(56) != 16'd1460)            falha("MSS do SYN-ACK");
                 seq_hsm = q32(38) + 1;
             end
             seq_pc = seq_pc + 1;
-            tcp(sport, 16'd1500, seq_pc, seq_hsm, 8'h10, 0, 0);
+            tcp(sport, PORTA, seq_pc, seq_hsm, 8'h10, 0, 0);
             espera_nada(2000, "resposta ao ACK do handshake");
         end
     endtask
@@ -357,7 +521,7 @@ module tb_eth_tcp;
         begin
             for (j = 0; j < n; j = j + 1)
                 phy.rx_buf[54 + j] = (j * 13 + semente) & 8'hFF;
-            tcp(sport, 16'd1500, seq_pc, seq_hsm, 8'h18, 0, n);
+            tcp(sport, PORTA, seq_pc, seq_hsm, 8'h18, 0, n);
             espera_quadro(20000);
             if (q_len == 0) falha("sem eco TCP");
             else begin
@@ -378,13 +542,13 @@ module tb_eth_tcp;
                 seq_hsm = seq_hsm + n;
             end
             seq_pc = seq_pc + n;
-            tcp(sport, 16'd1500, seq_pc, seq_hsm, 8'h10, 0, 0);
+            tcp(sport, PORTA, seq_pc, seq_hsm, 8'h10, 0, 0);
             espera_nada(2000, "resposta ao ACK do eco");
         end
     endtask
 
     initial begin
-        #600_000_000;                   // 600 ms
+        #1_200_000_000;                 // 1,2 s
         $display("[tb_eth_tcp] FAIL -- timeout");
         $finish;
     end
@@ -466,7 +630,7 @@ module tb_eth_tcp;
         end
 
         // 7. FIN do PC: o HSM responde FIN-ACK
-        tcp(16'd40000, 16'd1500, seq_pc, seq_hsm, 8'h11, 0, 0);
+        tcp(16'd40000, PORTA, seq_pc, seq_hsm, 8'h11, 0, 0);
         espera_quadro(20000);
         if (q_len == 0) falha("sem resposta ao FIN");
         else begin
@@ -475,7 +639,7 @@ module tb_eth_tcp;
             seq_hsm = q32(38) + 1;
         end
         seq_pc = seq_pc + 1;
-        tcp(16'd40000, 16'd1500, seq_pc, seq_hsm, 8'h10, 0, 0);
+        tcp(16'd40000, PORTA, seq_pc, seq_hsm, 8'h10, 0, 0);
         espera_nada(2000, "resposta ao ultimo ACK");
         conecta(16'd40002);
         eco_tcp(16'd40002, 10, 9);
@@ -491,6 +655,81 @@ module tb_eth_tcp;
 
         // 9. POST
         if (led[4] === 1'b0) falha("o POST reprovou (D5 aceso)");
+
+        // 10. D5: configuracao de rede pelo console
+        net_confere(8'd0, NET_FAB, NET_FAB);
+        req_plen = 13;
+        comando(CMD_NET_SET);
+        if (st !== ST_BAD_PARAM) falha("NET_SET de 13 bytes");
+        net_recusa(IP_NOVO, 32'hFF00FF00, 0, 16'd1600, "mascara nao contigua");
+        net_recusa(IP_NOVO, 32'hFFFFFFFE, 0, 16'd1600, "mascara /31");
+        net_recusa({8'd10, 8'd10, 8'd10, 8'd0},   32'hFFFFFF00, 0, 16'd1600, "endereco de rede");
+        net_recusa({8'd10, 8'd10, 8'd10, 8'd255}, 32'hFFFFFF00, 0, 16'd1600, "broadcast");
+        net_recusa({8'd127, 8'd0, 8'd0, 8'd5},    32'hFF000000, 0, 16'd1600, "127/8");
+        net_recusa({8'd224, 8'd0, 8'd0, 8'd5},    32'hFFFFFF00, 0, 16'd1600, "multicast");
+        net_recusa(IP_NOVO, 32'hFFFFFF00, {8'd10, 8'd10, 8'd11, 8'd1}, 16'd1600, "gateway fora");
+        net_recusa(IP_NOVO, 32'hFFFFFF00, IP_NOVO, 16'd1600, "gateway = IP");
+        net_recusa(IP_NOVO, 32'hFFFFFF00, 0, 16'd0, "porta 0");
+        net_confere(8'd0, NET_FAB, NET_FAB);
+
+        net_pedido(IP_NOVO, 32'hFFFFFF00, {8'd10, 8'd10, 8'd10, 8'd1}, 16'd1600);
+        comando(CMD_NET_SET);
+        if (st !== ST_OK || resp_len != 1) falha("NET_SET valido recusado");
+        net_confere(8'd0, NET_FAB, NET_NOVA);
+
+        // a gravada nao vale ate o boot
+        arp_pergunta(IP_FAB);
+        if (q_len == 0) falha("o IP de fabrica parou de responder antes do boot");
+        $display("[tb_eth_tcp] NET_SET gravou  (%0.1f ms)", $realtime / 1.0e6);
+
+        // ZEROIZE (dual control) nao apaga a rede
+        btn_a = 1'b0; btn_b = 1'b0; #(BTN_SETTLE_NS);
+        req_plen = 0;
+        comando(CMD_ZEROIZE);
+        if (st !== ST_OK) falha("ZEROIZE");
+        btn_a = 1'b1; btn_b = 1'b1; #(BTN_SETTLE_NS);
+
+        // religa: reset do DUT, a flash fica
+        rst_n = 1'b0;
+        #2000;
+        rst_n = 1'b1;
+        vistos = phy.tx_quadros;
+        espera_linha("[eth] id ok");
+        espera_linha("[eth] dec ok");
+        espera_linha("[eth] link ok");
+        espera_linha("[eth] rede ok");
+        net_confere(8'd1, NET_NOVA, NET_NOVA);
+
+        IP_HSM = IP_NOVO;
+        arp_pergunta(IP_FAB);
+        if (q_len != 0) falha("o IP de fabrica responde depois do boot");
+        arp_pergunta(IP_NOVO);
+        if (q_len == 0 || q32(28) != IP_NOVO) falha("o IP novo nao responde ao ARP");
+
+        tcp(16'd40003, 16'd1500, 32'd500, 0, 8'h02, 0, 0);
+        espera_quadro(20000);
+        if (q_len == 0 || q[47] != 8'h14) falha("a porta 1500 nao recusou depois do boot");
+        PORTA = 16'd1600;
+        conecta(16'd40004);
+        eco_tcp(16'd40004, 20, 5);
+        $display("[tb_eth_tcp] IP e porta novos  (%0.1f ms)", $realtime / 1.0e6);
+
+        // os onze NET_SET no log, antes de executar; so o ultimo aceito
+        {req_pl[0], req_pl[1], req_pl[2], req_pl[3]} = 32'd0;
+        req_plen = 4;
+        comando(CMD_AUDIT_READ);
+        n = 0; k = 0;
+        for (i = 9; i + 16 <= resp_len; i = i + 16)
+            if (resp[i + 4] == CMD_NET_SET) begin
+                n = n + 1;
+                if (resp[i + 7] == ST_OK) k = k + 1;
+            end
+        if (st !== ST_OK || n != 11 || k != 1) begin
+            $display("[tb_eth_tcp]   %0d NET_SET no log, %0d aceitos", n, k);
+            falha("NET_SET no log");
+        end
+
+        if (led[4] === 1'b0) falha("o POST reprovou depois de religar");
 
         if (erros == 0) $display("[tb_eth_tcp] PASS");
         else            $display("[tb_eth_tcp] FAIL -- %0d erro(s)", erros);

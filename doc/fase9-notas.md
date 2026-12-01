@@ -242,6 +242,34 @@ Não são defeitos de memória, e ficam registradas em vez de corrigidas agora:
 - **ARP sem autenticação.** É do protocolo, não da pilha.
 - **Uma conexão por vez.** A segunda recebe silêncio até a primeira fechar.
 
+### A configuração de rede (D5)
+
+Só pelo console, como na categoria: quem muda a rede pela própria rede pode
+se trancar fora ou desviar o tráfego.
+
+| Comando | Opcode | Estados | Log |
+|---|---|---|---|
+| `NET_SET`: IP, máscara, gateway, porta | `0x81` | `UNINITIALIZED`, `OPERATIONAL` | sim, antes, inclusive recusado |
+| `NET_READ`: em vigor, gravada, MAC | `0x82` | todos | não |
+
+No `hsmtool`: `net-set --ip 10.10.10.20 --mascara /24 --gateway 10.10.10.1
+--porta 1600` e `net-show`.
+
+- A gravada vale no **próximo boot**. A pilha não troca de endereço com uma
+  conexão aberta. O `net-show` mostra as duas e avisa quando diferem.
+- `fw/src/redecfg.c` grava num par A/B próprio (`0x402000` e `0x403000`),
+  pela `flash.c`. Cada gravação vai para a cópia que não está em uso; uma
+  cópia corrompida faz valer a anterior; sem cópia válida, vale a de fábrica
+  (`10.10.10.10/24`, sem gateway, porta 1500).
+- O `ZEROIZE` não apaga a rede: não é segredo, como o log.
+- `NET_SET` recusa (`BAD_PARAM`): máscara não contígua, ou fora de /1 a /30; IP
+  em 0/8, 127/8, multicast ou 240/4; IP igual ao endereço de rede ou ao
+  broadcast; gateway fora da sub-rede, igual ao IP, ou rede ou broadcast;
+  porta 0.
+- O MAC é fixo, `02:48:53:4D:00:01`.
+- O firmware de produção carrega a configuração no boot, mas ainda não liga a
+  pilha (etapa 9.4). Firmware de produção: 73 056 bytes (+1 232).
+
 ### Testes
 
 | Teste | Onde | O que prova |
@@ -249,12 +277,12 @@ Não são defeitos de memória, e ficam registradas em vez de corrigidas agora:
 | `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **19 de 19** |
 | `host/test_pilha.py --sem-patch` | PC | A uIP original: os **9** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 5 respostas erradas). Um caso que passa sem o patch não testa nada |
 | `scripts/pilha_tap.py` | PC, com `sudo` | A mesma pilha contra o TCP do Linux, por uma interface tap: ping, eco de até 64 KB, 50 conexões seguidas, porta recusada |
-| `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5` |
+| `host/pilha/test_redecfg.c` | PC, pelo `test_pilha.py` | As regras do `NET_SET` (18 casos) e as duas cópias: gravação na que não está em uso, cópia corrompida, volta à de fábrica |
+| `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5`. E a D5 pela CPU: `NET_READ` de fábrica, dez `NET_SET` impossíveis recusados, um gravado que só vale depois do boot, `ZEROIZE`, religar, o IP e a porta novos respondem e os velhos não, os onze `NET_SET` no log |
 
 Firmware de teste: 81 728 bytes de código (+7,0 KB) e 24 732 de `bss`
 (+3,1 KB), de 32 KB de DMEM. O de produção não chama a pilha, e a imagem
 continua igual byte a byte.
 
 **Falta:** rodar o `tb_eth_tcp` (depois da suíte da 9.2), o
-`scripts/pilha_tap.py` (precisa de `sudo`), os comandos `NET_SET` e `NET_READ`
-(D5), e a placa.
+`scripts/pilha_tap.py` (precisa de `sudo`), e a placa.

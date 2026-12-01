@@ -14,6 +14,7 @@
 #include "cmd.h"
 #include "flash.h"
 #include "persist.h"
+#include "redecfg.h"
 #include "dualctl.h"
 #include "hsm_cfs.h"
 #include "kat.h"
@@ -182,6 +183,14 @@ int main(void)
      * e isso inclui a cerimonia. */
     (void)flash_init();
     log_init();
+
+    /* Fase 9, D5: a configuracao de rede da flash, ou a de fabrica. Nao
+     * depende do POST nem do estado: nao e segredo, e o ZEROIZE nao a
+     * apaga. */
+    {
+        rede_cfg_t rc;
+        (void)redecfg_carrega(&rc);
+    }
 
     unsigned post   = kat_post();
     uint8_t  achou  = 0u;

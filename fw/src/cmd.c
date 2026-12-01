@@ -21,6 +21,7 @@
 #include "cmd_ascii.h"
 #include "audit_log.h"
 #include "persist.h"
+#include "redecfg.h"
 #include "flash.h"
 #include "drbg.h"
 #include "des.h"
@@ -1421,6 +1422,47 @@ static hsm_status_t h_tabela_autoriza(const uint8_t *in, uint16_t in_len,
     return STATUS_OK;
 }
 
+/* NET_SET -- ver o checklist em cmd.h.
+ *
+ * FRONTEIRA: dentro, sem material de chave. */
+static hsm_status_t h_net_set(const uint8_t *in, uint16_t in_len,
+                              uint8_t *out, uint16_t *out_len)
+{
+    (void)out;
+    *out_len = 0u;
+    if ((in_len != REDECFG_LEN) || (redecfg_valida(in) != 0)) {
+        return STATUS_BAD_PARAM;
+    }
+    if (redecfg_salva(in) != 0) {
+        return STATUS_STORE_FAIL;
+    }
+    return STATUS_OK;
+}
+
+/* NET_READ -- ver o checklist em cmd.h.
+ *
+ * FRONTEIRA: dentro, sem material de chave. */
+static hsm_status_t h_net_read(const uint8_t *in, uint16_t in_len,
+                               uint8_t *out, uint16_t *out_len)
+{
+    rede_cfg_t c;
+    uint32_t   i;
+
+    (void)in;
+    *out_len = 0u;
+    if (in_len != 0u) {
+        return STATUS_BAD_PARAM;
+    }
+    out[0] = (uint8_t)redecfg_vigor(&c);
+    redecfg_serializa(&c, &out[1]);
+    redecfg_gravada(&out[1u + REDECFG_LEN]);
+    for (i = 0u; i < 6u; i++) {
+        out[1u + 2u * REDECFG_LEN + i] = c.mac[i];
+    }
+    *out_len = (uint16_t)(1u + 2u * REDECFG_LEN + 6u);
+    return STATUS_OK;
+}
+
 /* AUDIT_READ -- ver o checklist em cmd.h. */
 static hsm_status_t h_audit_read(const uint8_t *in, uint16_t in_len,
                                  uint8_t *out, uint16_t *out_len)
@@ -1559,6 +1601,10 @@ static const cmd_entry_t g_cmds[] = {
     /* Fase 8, etapa 8.5. Autoriza uma tabela de decimalizacao; dual control
      * dentro do handler -- ver cmd.h. */
     { CMD_TABELA_AUTORIZA, ST_OPER, h_tabela_autoriza, L },
+
+    /* Fase 9, D5. Configuracao de rede, so pelo console -- ver cmd.h. */
+    { CMD_NET_SET,    ST_UNINIT | ST_OPER,     h_net_set, L },
+    { CMD_NET_READ,   ST_NORMAL | ST_TAMPERED, h_net_read, I },
 };
 
 #undef L

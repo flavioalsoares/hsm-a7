@@ -515,8 +515,23 @@ def main():
     ap.add_argument("--sem-patch", action="store_true")
     a = ap.parse_args()
 
-    pl = Pilha(a.sem_patch)
     falhas = 0
+    if not a.sem_patch:
+        # a configuracao de rede (D5), antes da pilha
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "t")
+            subprocess.run(
+                ["gcc", "-Wall", "-Wextra", "-Werror",
+                 "-fsanitize=address,undefined",
+                 "-I", os.path.join(RAIZ, "fw/include"),
+                 os.path.join(RAIZ, "host/pilha/test_redecfg.c"),
+                 os.path.join(RAIZ, "fw/src/redecfg.c"), "-o", exe],
+                check=True)
+            r = subprocess.run([exe], capture_output=True, text=True)
+            print("%-26s %s" % ("redecfg", "ok" if r.returncode == 0
+                                else "FALHA: " + r.stdout.strip()))
+            falhas += r.returncode != 0
+    pl = Pilha(a.sem_patch)
     try:
         if not a.sem_patch:
             for caso in CASOS + ATAQUES:

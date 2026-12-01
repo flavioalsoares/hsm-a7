@@ -17,8 +17,9 @@
  *   3. programa o MAC e espera o link, ate 500 ms       "[eth] link ok"
  *
  *   4. liga a pilha TCP/IP (fw/src/rede.c, etapa 9.3) com a configuracao
- *      de fabrica (10.10.10.10/24, porta 1500) e o servico de eco
- *      (fw/src/rede_eco.c)                              "[eth] rede ok"
+ *      em vigor (a gravada pelo NET_SET, ou a de fabrica: 10.10.10.10/24,
+ *      porta 1500) e o servico de eco (fw/src/rede_eco.c)
+ *                                                       "[eth] rede ok"
  *
  * eth_teste_poll(), a cada volta do laco principal, roda a pilha: responde
  * ARP e ping, e devolve pela conexao TCP cada byte que chega na porta 1500.
@@ -35,17 +36,13 @@
 #include "eth_teste.h"
 #include "rede.h"
 #include "rede_eco.h"
+#include "redecfg.h"
 
 static const uint8_t g_mac[6] = { 0x02u, 0x48u, 0x53u, 0x4Du, 0x00u, 0x01u };
 
-/* Configuracao de fabrica (PLANO.md, fase 9, D5). */
-static const rede_cfg_t g_cfg = {
-    { 0x02u, 0x48u, 0x53u, 0x4Du, 0x00u, 0x01u },
-    { 10u, 10u, 10u, 10u },
-    { 255u, 255u, 255u, 0u },
-    { 0u, 0u, 0u, 0u },
-    1500u
-};
+/* A configuracao de rede em vigor: a da flash, gravada pelo NET_SET, ou a
+ * de fabrica (fw/src/redecfg.c). */
+static rede_cfg_t g_cfg;
 
 static rede_servico_t g_srv;
 
@@ -121,6 +118,7 @@ void eth_teste_inicio(void)
     }
     linha("[eth] link ok");
 
+    (void)redecfg_vigor(&g_cfg);
     g_srv = rede_eco;
     g_srv.outro_quadro = eco_l2;
     rede_inicio(&g_cfg, &g_srv);
