@@ -187,7 +187,9 @@ vez, **sem `FAIL`**. `tb_pin0` e `tb_cvv` passaram dos 14 400 s sem falha, no
 último passo (as recusas): aprovados pela regra de timeout sem `FAIL`. Os dois
 já passam de 4 h mesmo sem outra carga na máquina.
 Em 2026-12-02 o `sim-timeout` dos dois subiu para 18 000 s (decisão do
-usuário), para o último passo rodar.
+usuário), para o último passo rodar. Rodados juntos, com a produção 0.9.0:
+`tb_pin0` PASS em 4 h 12 (15 137 s) e `tb_cvv` PASS em 4 h 26 (15 943 s),
+com todos os passos, as recusas inclusive.
 
 **Falta:** a placa, com o firmware de teste.
 
