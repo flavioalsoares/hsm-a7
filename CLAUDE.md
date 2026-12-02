@@ -1090,7 +1090,9 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
 - **9.2** MAC no SoC pelo XBUS: suíte completa sem `FAIL` (2026-12-01). Timing
   +0,400 ns, BRAM 44,5 de 50 (`doc/timing_fase9_2.txt`).
 - **9.3** pilha uIP com 9 patches, `NET_SET`/`NET_READ` (`0x81`/`0x82`):
-  provada no PC, por fuzzing e no `tb_eth_tcp`; falta a placa.
+  provada no PC, por fuzzing, no `tb_eth_tcp` e ✅ na placa em 2026-12-02
+  (`ping`, eco TCP até 64 KB, 50 conexões, regressão com eco em paralelo).
+  Falta o `scripts/pilha_tap.py` (`sudo`).
 - **9.4** (ASCII pela rede) e **9.5** (robustez): não começadas.
 
 ⚠ **O XBUS leva ao MAC e só a ele** (`rtl/soc/xbus_dec.v`): uma janela de 8 KB,
@@ -1118,6 +1120,10 @@ bancada é `10.10.10.1` na `enp3s0`.
 ⚠ **O PHY real leva de 2 a 3 s para dar link; o modelo da simulação, ~140 ms.**
 Espera calibrada na simulação fica curta na placa. Ver `doc/bancada.md`,
 "Ethernet".
+
+⚠ **Comando longo para a rede**: o laço principal atende um comando por vez, e
+um `R0` (até 44 s) segura a pilha junto. Na placa, o eco em paralelo à
+regressão estourou o prazo 11 vezes em 3 018, sem resposta errada.
 
 ⚠ **A pilha divide a CPU e a DMEM com as chaves**: risco aceito pelo usuário
 (2026-11-30). Separar exige outro processador ou PMP

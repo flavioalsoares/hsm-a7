@@ -793,8 +793,8 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
-| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); falta a placa |
-| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | em andamento: pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing) e no `tb_eth_tcp`; falta a placa |
+| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
+| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); falta o `pilha_tap.py`, que precisa de `sudo` |
 | 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
 

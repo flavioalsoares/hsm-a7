@@ -321,4 +321,42 @@ ICMP, conexão, eco de 100 e 1460 bytes, fechamento e reabertura em 18 ms;
 
 Firmware de teste para a placa: 83 200 bytes.
 
-**Falta:** o `scripts/pilha_tap.py` (precisa de `sudo`) e a placa.
+### Resultado na placa (2026-12-02)
+
+✅ **A pilha funciona na placa.** Firmware de teste gravado na flash
+(`hsmtool build`: CONFERE, 83 232 bytes), cabo direto à `enp3s0` do PC
+(`10.10.10.1/24`). Bitstream com timing +0,400 ns, 0 critical warnings, os
+mesmos recursos da 9.2.
+
+| Prova | Resultado |
+|---|---|
+| UART no boot | `[eth] id ok`, `dec ok`, `link ok`, `rede ok` |
+| `ping 10.10.10.10` | 3 de 3, cerca de 0,3 ms; o ARP resolve `02:48:53:4d:00:01` |
+| Eco TCP na porta 1500 | 1, 100, 1460, 1461, 5000 e 65 536 bytes aleatórios, todos certos; 65 536 bytes em 135 ms |
+| 50 conexões seguidas, 64 bytes cada | 50 de 50, em 2,1 s |
+| Porta 23 | recusada com RST |
+| `regressao.py` com eco TCP em paralelo | **PASS**, 22 passos em 459 s; o eco, 3 007 de 3 018 certos e nenhum errado |
+
+**A primeira gravação não deu link.** O firmware esperava o link por 500 ms,
+calibrados na simulação, onde o modelo do PHY dá link em cerca de 140 ms. O
+PHY real leva de 2 a 3 s, porque anuncia 1000 Mbit/s e renegocia em 100. A
+UART mostrou `[eth] link FALHA`, e a pilha não ligava: o `ping` dava
+`Destination Host Unreachable`. Correção em `fw/src/eth_teste.c` (commit
+`3f4aed0`): espera até 5 s, e liga a pilha mesmo sem link. `tb_eth_tcp` e
+`tb_eth_soc` passaram de novo com ela.
+
+**Duas observações, as duas da arquitetura, e não defeitos:**
+
+- **Comando longo para a rede.** As 11 falhas do eco em paralelo foram
+  prazos de 5 s estourados, e nenhuma resposta veio errada. O laço principal
+  atende um comando por vez, e um `R0` (de 13 a 44 s) ou um `E0` segura o
+  laço inteiro, a pilha inclusive. Na 9.4, com os comandos ASCII pela rede,
+  o mesmo vale para um cliente esperando a resposta de outro.
+- **Reconexão imediata depois de uma sessão muito curta.** Uma conexão
+  aberta menos de 50 ms depois do fim de uma sessão de 1 ou 2 bytes leva
+  cerca de 1 s para abrir. Com 10 bytes ou mais, ou com 50 ms de espera,
+  abre em 1 ms. A uIP tem uma conexão só, que ainda está fechando, e o
+  primeiro SYN fica sem resposta; o Linux o repete depois de 1 s. Medido
+  três vezes, sempre igual. Nenhum dado se perde.
+
+**Falta:** o `scripts/pilha_tap.py` (precisa de `sudo`, num terminal comum).
