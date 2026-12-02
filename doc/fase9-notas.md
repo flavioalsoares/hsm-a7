@@ -383,4 +383,11 @@ dela leu parte de uma resposta do `P0`: o `hsmtool` acusou `LEN invalido`
 (`0x3030`, os caracteres `"00"`) e a regressão reprovou o passo do `P0` com
 `cabecalho trocado`. A segunda rodada, sem acesso concorrente, passou.
 
-**Falta:** o `scripts/pilha_tap.py` (precisa de `sudo`, num terminal comum).
+### `pilha_tap.py` (2026-12-02)
+
+A pilha contra o TCP do Linux, por uma interface tap, no PC: **PASS**. `ping`
+com 5 ecos; eco TCP de 1, 100, 1460, 1461, 5000 e 65 536 bytes (o maior em
+0,04 s); 50 conexões seguidas, 50 de 50; porta 23 recusada. 459 quadros
+entraram e 274 saíram.
+
+✅ **Etapa 9.3 completa.** Próxima: 9.4, os comandos ASCII pela rede.
