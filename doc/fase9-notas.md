@@ -186,6 +186,8 @@ O MAC custa 3 BRAM: as FIFOs de 2 KB e os dois buffers. Sobram 5,5.
 vez, **sem `FAIL`**. `tb_pin0` e `tb_cvv` passaram dos 14 400 s sem falha, no
 último passo (as recusas): aprovados pela regra de timeout sem `FAIL`. Os dois
 já passam de 4 h mesmo sem outra carga na máquina.
+Em 2026-12-02 o `sim-timeout` dos dois subiu para 18 000 s (decisão do
+usuário), para o último passo rodar.
 
 **Falta:** a placa, com o firmware de teste.
 
