@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""Teste da pilha TCP/IP do firmware no PC (fase 9, etapa 9.3).
+
+Compila fw/src/rede.c, fw/src/rede_eco.c e a uIP com os patches de
+patches/uip/ (scripts/uip-prep.sh) para o PC, com AddressSanitizer e
+UndefinedBehaviorSanitizer, e conduz a pilha quadro a quadro
+(host/pilha/pc.c). Os quadros de entrada e as conferencias sao do scapy,
+uma implementacao independente de IPv4, ARP, ICMP e TCP.
+
+  python3 host/test_pilha.py             a pilha do firmware: tudo passa
+  python3 host/test_pilha.py --sem-patch a uIP 1.0 original: os casos do
+                                         AMNESIA:33 e os outros defeitos
+                                         corrigidos TEM de falhar
+
+O --sem-patch existe para provar que cada caso de ataque pega o defeito que
+o patch corrige. Um caso que passa sem o patch nao testa nada.
+
+Nao substitui o tb_eth_tcp (a pilha no NEORV32, pelo MAC simulado) nem o
+teste contra o TCP do Linux (scripts/pilha_tap.py, precisa de sudo).
+Precisa de gcc e do scapy.
+"""
+import argparse
+import os
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from scapy.all import ARP, ICMP, IP, TCP, UDP, Ether, Raw, raw  # noqa: E402
+from scapy.config import conf
+
+conf.verb = 0
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+MAC_HSM = "02:48:53:4d:00:01"
+MAC_PC = "02:00:00:00:00:aa"
+IP_HSM = "10.10.10.10"
+IP_PC = "10.10.10.1"
+PORTA = 1500
+MSS = 1460
+
+
+class Morreu(Exception):
+    pass
+
+
+class Pilha:
+    def __init__(self, sem_patch):
+        self.dir = tempfile.TemporaryDirectory()
+        d = self.dir.name
+        uip = os.path.join(d, "uip")
+        if sem_patch:
+            os.makedirs(uip)
+            for f in ("uip.c", "uip.h", "uipopt.h", "uip_arch.h", "uip_arp.c",
+                      "uip_arp.h", "timer.c", "timer.h", "clock.h"):
+                shutil.copy(os.path.join(RAIZ, "third_party/uip/uip", f), uip)
+        else:
+            subprocess.run([os.path.join(RAIZ, "scripts/uip-prep.sh"), uip],
+                           check=True)
+        exe = os.path.join(d, "pilha")
+        fw = os.path.join(RAIZ, "fw")
+        subprocess.run(
+            ["gcc", "-g", "-O1", "-fsanitize=address,undefined",
+             "-fno-sanitize-recover=all", "-DHSM_TESTE_ETH",
+             "-I", os.path.join(fw, "include"), "-I", uip,
+             os.path.join(RAIZ, "host/pilha/pc.c"),
+             os.path.join(fw, "src/rede.c"), os.path.join(fw, "src/rede_eco.c"),
+             os.path.join(uip, "uip.c"), os.path.join(uip, "uip_arp.c"),
+             os.path.join(uip, "timer.c"), "-o", exe],
+            check=True, stderr=subprocess.DEVNULL)
+        self.exe = exe
+        self.p = None
+        self.ms = 0
+        self.reinicia()
+
+    def reinicia(self, arp=True):
+        if self.p is not None:
+            self.p.kill()
+            self.p.wait()
+        self.p = subprocess.Popen([self.exe], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        self.buf = b""
+        self.ms = 0
+        self.outros = 0
+        if arp:
+            # como o Linux faz antes do primeiro pacote: pergunta o MAC do
+            # HSM, e o HSM aprende o do PC pela pergunta
+            r = self.entra(Ether(src=MAC_PC, dst="ff:ff:ff:ff:ff:ff") /
+                           ARP(op=1, hwsrc=MAC_PC, psrc=IP_PC, pdst=IP_HSM))
+            if len(r) != 1 or ARP not in r[0]:
+                raise Morreu("sem resposta ao ARP inicial")
+
+    def _cmd(self, linha, limite=2.0):
+        try:
+            self.p.stdin.write(linha + "\n")
+            self.p.stdin.flush()
+        except BrokenPipeError:
+            raise Morreu(self._erro())
+        saida = []
+        fim = time.time() + limite
+        while True:
+            resta = fim - time.time()
+            if resta <= 0:
+                raise Morreu("sem resposta em %.1f s (laco infinito?)" % limite)
+            if b"\n" not in self.buf:
+                r, _, _ = select.select([self.p.stdout], [], [], resta)
+                if not r:
+                    continue
+                pedaco = os.read(self.p.stdout.fileno(), 65536)
+                if not pedaco:
+                    raise Morreu(self._erro())
+                self.buf += pedaco
+                continue
+            ln, self.buf = self.buf.split(b"\n", 1)
+            ln = ln.decode().strip()
+            if ln == ".":
+                return saida
+            if ln.startswith("S "):
+                saida.append(Ether(bytes.fromhex(ln[2:])))
+            elif ln.startswith("O "):
+                self.outros += 1
+            else:
+                raise Morreu("linha inesperada: " + ln)
+
+    def _erro(self):
+        self.p.wait(timeout=5)
+        err = self.p.stderr.read()
+        linhas = [x for x in err.splitlines() if "ERROR" in x or "runtime error" in x]
+        return "processo morreu (%d): %s" % (self.p.returncode,
+                                           linhas[0] if linhas else err[-300:])
+
+    def entra(self, quadro):
+        return self._cmd("E " + raw(quadro).hex())
+
+    def entra_bytes(self, b):
+        return self._cmd("E " + b.hex())
+
+    def avanca(self, ms):
+        self.ms += ms
+        self._cmd("T %d" % self.ms)
+        return self._cmd("P")
+
+    def fecha(self):
+        if self.p is not None:
+            self.p.kill()
+            self.p.wait()
+        self.dir.cleanup()
+
+
+def eth():
+    return Ether(src=MAC_PC, dst=MAC_HSM)
+
+
+def ip(**k):
+    return IP(src=IP_PC, dst=IP_HSM, **k)
+
+
+def soma_ok(pkt):
+    """As somas de IP, ICMP e TCP de um quadro que a pilha enviou conferem:
+    o scapy recalcula cada uma e compara com a recebida."""
+    for cam in (IP, ICMP, TCP):
+        e = Ether(raw(pkt))
+        if cam not in e:
+            continue
+        orig = e[cam].chksum
+        e[cam].chksum = None
+        if Ether(raw(e))[cam].chksum != orig:
+            return False
+    return True
+
+
+class Conexao:
+    """Um cliente TCP minimo, para conduzir a pilha passo a passo."""
+
+    def __init__(self, pl, sport=40000, opcoes=None):
+        self.pl = pl
+        self.sport = sport
+        self.seq = 1000
+        self.ack = 0
+        syn = eth() / ip() / TCP(sport=sport, dport=PORTA, flags="S",
+                                 seq=self.seq, window=8192,
+                                 options=opcoes if opcoes is not None
+                                 else [("MSS", 1460)])
+        r = pl.entra(syn)
+        self.synack = r
+        if len(r) != 1 or TCP not in r[0] or r[0][TCP].flags != "SA":
+            raise AssertionError("sem SYN-ACK: %r" % r)
+        self.seq += 1
+        self.ack = r[0][TCP].seq + 1
+        r = pl.entra(self.seg("A"))
+        if r:
+            raise AssertionError("resposta inesperada ao ACK do handshake")
+
+    def seg(self, flags, dados=b"", **k):
+        t = TCP(sport=self.sport, dport=PORTA, flags=flags, seq=self.seq,
+                ack=self.ack, window=8192, **k)
+        return eth() / ip() / t / Raw(dados) if dados else eth() / ip() / t
+
+    def envia(self, dados, flags="PA", **k):
+        r = self.pl.entra(self.seg(flags, dados, **k))
+        self.seq += len(dados)
+        return r
+
+    def confirma(self, quadros):
+        """Confirma os dados recebidos; devolve o que a pilha mandou."""
+        dados = b""
+        for q in quadros:
+            if TCP in q and q[TCP].seq == self.ack:
+                d = bytes(q[TCP].payload)
+                dados += d
+                self.ack += len(d)
+        return dados
+
+
+# ---------------------------------------------------------------------------
+# Casos. Cada um devolve None (passou) ou o texto da falha.
+
+
+def t_arp(pl):
+    r = pl.entra(Ether(src=MAC_PC, dst="ff:ff:ff:ff:ff:ff") /
+                 ARP(op=1, hwsrc=MAC_PC, psrc=IP_PC, pdst=IP_HSM))
+    if len(r) != 1 or ARP not in r[0]:
+        return "sem resposta ARP"
+    a = r[0][ARP]
+    if a.op != 2 or a.hwsrc != MAC_HSM or a.psrc != IP_HSM or a.pdst != IP_PC \
+            or a.hwdst != MAC_PC or r[0].dst != MAC_PC:
+        return "resposta ARP errada: " + a.summary()
+    r = pl.entra(Ether(src=MAC_PC, dst="ff:ff:ff:ff:ff:ff") /
+                 ARP(op=1, hwsrc=MAC_PC, psrc=IP_PC, pdst="10.10.10.2"))
+    if r:
+        return "respondeu ARP de outro IP"
+
+
+def t_arp_aprende(pl):
+    """Sem o MAC do PC na tabela, a resposta vira uma pergunta ARP; depois
+    da resposta ARP, o TCP retransmite e a conexao abre."""
+    syn = eth() / ip() / TCP(sport=40030, dport=PORTA, flags="S", seq=50)
+    r = pl.entra(syn)
+    if len(r) != 1 or ARP not in r[0] or r[0][ARP].op != 1 \
+            or r[0][ARP].pdst != IP_PC or r[0].dst != "ff:ff:ff:ff:ff:ff":
+        return "sem pergunta ARP: %r" % r
+    if pl.entra(Ether(src=MAC_PC, dst=MAC_HSM) /
+                ARP(op=2, hwsrc=MAC_PC, psrc=IP_PC, hwdst=MAC_HSM, pdst=IP_HSM)):
+        return "respondeu a resposta ARP"
+    for _ in range(20):
+        r = pl.avanca(500)
+        if r:
+            break
+    if len(r) != 1 or TCP not in r[0] or r[0][TCP].flags != "SA" \
+            or r[0].dst != MAC_PC:
+        return "SYN-ACK nao foi retransmitido: %r" % r
+
+
+def t_ping(pl):
+    carga = bytes(range(56))
+    r = pl.entra(eth() / ip() / ICMP(type=8, id=0x1234, seq=7) / Raw(carga))
+    if len(r) != 1 or ICMP not in r[0]:
+        return "sem eco ICMP"
+    q = r[0]
+    if q[ICMP].type != 0 or q[ICMP].id != 0x1234 or q[ICMP].seq != 7 \
+            or bytes(q[ICMP].payload) != carga or q[IP].dst != IP_PC \
+            or q[IP].src != IP_HSM or not soma_ok(q):
+        return "eco ICMP errado: " + q.summary()
+
+
+def t_ping_soma_errada(pl):
+    r = pl.entra(eth() / ip() / ICMP(type=8, id=1, seq=1, chksum=0x1234) /
+                 Raw(b"x" * 20))
+    if r:
+        return "respondeu ICMP com soma errada"
+
+
+def t_descartes(pl):
+    casos = [
+        ("UDP", eth() / ip() / UDP(sport=1, dport=1500) / Raw(b"oi")),
+        ("fragmento", eth() / ip(flags="MF", id=9) / ICMP(type=8) / Raw(b"x" * 16)),
+        ("opcoes IP", eth() / IP(src=IP_PC, dst=IP_HSM, options=b"\x01\x01\x01\x00") /
+         ICMP(type=8) / Raw(b"x" * 16)),
+        ("outro IP", eth() / IP(src=IP_PC, dst="10.10.10.11") / ICMP(type=8)),
+        ("ICMP nao eco", eth() / ip() / ICMP(type=13)),
+        ("soma IP errada", eth() / IP(src=IP_PC, dst=IP_HSM, chksum=0x4321) / ICMP(type=8)),
+    ]
+    for nome, q in casos:
+        if pl.entra(q):
+            return "respondeu: " + nome
+    pl.entra(Ether(src=MAC_PC, dst=MAC_HSM, type=0x88B5) / Raw(b"z" * 46))
+    if pl.outros != 1:
+        return "quadro 0x88B5 nao chegou ao servico"
+
+
+def t_tcp_outra_porta(pl):
+    r = pl.entra(eth() / ip() / TCP(sport=40001, dport=23, flags="S", seq=77))
+    if len(r) != 1 or TCP not in r[0] or r[0][TCP].flags != "RA" \
+            or r[0][TCP].ack != 78:
+        return "sem RST para a porta 23"
+
+
+def t_tcp_eco(pl):
+    c = Conexao(pl)
+    sa = c.synack[0][TCP]
+    if dict((o[0], o[1]) for o in sa.options).get("MSS") != MSS:
+        return "SYN-ACK sem MSS %d: %r" % (MSS, sa.options)
+    if not soma_ok(c.synack[0]):
+        return "soma errada no SYN-ACK"
+    r = c.envia(b"abc")
+    if c.confirma(r) != b"abc":
+        return "eco de 3 bytes: %r" % r
+    pl.entra(c.seg("A"))
+    # um segmento cheio
+    d = bytes((i * 7) & 0xff for i in range(MSS))
+    r = c.envia(d)
+    if c.confirma(r) != d:
+        return "eco de %d bytes" % MSS
+    pl.entra(c.seg("A"))
+    # dois segmentos seguidos: o segundo chega com o primeiro eco pendente
+    d1 = b"1" * 1000
+    d2 = b"2" * 1200
+    r1 = c.envia(d1)
+    r2 = c.envia(d2)
+    eco = c.confirma(r1 + r2)
+    for _ in range(4):
+        if eco == d1 + d2:
+            break
+        eco += c.confirma(pl.entra(c.seg("A")))
+    if eco != d1 + d2:
+        return "eco de dois segmentos: %d de %d bytes" % (len(eco), len(d1 + d2))
+    # fechamento
+    r = pl.entra(c.seg("FA"))
+    c.seq += 1
+    if not r or not (r[-1][TCP].flags & 0x01):
+        return "sem FIN depois do FIN do cliente"
+    c.ack += 1
+    if pl.entra(c.seg("A")):
+        return "resposta ao ultimo ACK"
+    # porta livre de novo
+    Conexao(pl, sport=40002)
+
+
+def t_tcp_retransmissao(pl):
+    c = Conexao(pl)
+    r = c.envia(b"perdido")
+    if len(r) != 1 or bytes(r[0][TCP].payload) != b"perdido":
+        return "sem eco"
+    seq = r[0][TCP].seq
+    for _ in range(20):
+        r = pl.avanca(500)
+        if r:
+            break
+    if len(r) != 1 or r[0][TCP].seq != seq or bytes(r[0][TCP].payload) != b"perdido":
+        return "retransmissao errada: %r" % r
+
+
+def t_tcp_mss_do_cliente(pl):
+    c = Conexao(pl, opcoes=[("MSS", 536)])
+    r = c.envia(b"m" * 1400)
+    eco = c.confirma(r)
+    tams = [len(bytes(q[TCP].payload)) for q in r]
+    for _ in range(4):
+        if len(eco) == 1400:
+            break
+        r = pl.entra(c.seg("A"))
+        tams += [len(bytes(q[TCP].payload)) for q in r]
+        eco += c.confirma(r)
+    if eco != b"m" * 1400 or max(tams) > 536:
+        return "segmentos %r com MSS 536" % tams
+
+
+def a_tcp_sem_mss(pl):
+    """SYN sem opcao MSS: vale 536 (RFC 9293). O original deixava o MSS da
+    conexao sem valor, e com 0 nada saia (patch 0003)."""
+    c = Conexao(pl, opcoes=[])
+    r = c.envia(b"n" * 1000)
+    eco = c.confirma(r)
+    tams = [len(bytes(q[TCP].payload)) for q in r]
+    for _ in range(4):
+        if len(eco) == 1000:
+            break
+        r = pl.entra(c.seg("A"))
+        tams += [len(bytes(q[TCP].payload)) for q in r]
+        eco += c.confirma(r)
+    if eco != b"n" * 1000 or not tams or max(tams) > 536:
+        return "segmentos %r sem MSS no SYN" % tams
+
+
+def t_segunda_conexao(pl):
+    Conexao(pl)
+    r = pl.entra(eth() / ip() / TCP(sport=40009, dport=PORTA, flags="S", seq=5))
+    if r:
+        return "segunda conexao recebeu resposta: %r" % r
+
+
+# --- casos de ataque: cada um pega um defeito que um patch corrige ---------
+
+
+def a_ip_comprimento_menor(pl):
+    """IP com comprimento total 10 (menor que o cabecalho): a soma TCP lia
+    64 KB (CVE-2020-13987; patch 0001)."""
+    q = eth() / ip() / TCP(sport=4, dport=PORTA, flags="S")
+    b = bytearray(raw(q))
+    b[16:18] = (10).to_bytes(2, "big")
+    b[24:26] = b"\x00\x00"
+    s = 0
+    for i in range(14, 34, 2):
+        s += (b[i] << 8) | b[i + 1]
+    while s >> 16:
+        s = (s & 0xffff) + (s >> 16)
+    b[24:26] = ((~s) & 0xffff).to_bytes(2, "big")
+    if pl.entra_bytes(bytes(b)):
+        return "respondeu"
+
+
+def a_ip_comprimento_maior(pl):
+    """IP declarando 14 bytes a mais que o quadro: a pilha usava restos de
+    um quadro anterior, e o eco ICMP os devolvia (patch 0001)."""
+    c = Conexao(pl)
+    c.envia(b"S" * 400)                # deixa bytes conhecidos em uip_buf
+    q = eth() / ip() / ICMP(type=8, id=3, seq=3) / Raw(b"p" * 32)
+    b = bytearray(raw(q))
+    n = int.from_bytes(b[16:18], "big") + 14
+    q2 = eth() / IP(raw(q[IP]))
+    q2[IP].len = n
+    q2[IP].chksum = None
+    b2 = raw(q2)[:len(b)]
+    r = pl.entra_bytes(b2)
+    if r:
+        return "respondeu ao ping com %d bytes a mais: %r" % (
+            14, bytes(r[0][ICMP].payload)[-14:])
+
+
+def a_tcp_deslocamento(pl):
+    """Deslocamento de dados TCP maior que o pacote, e menor que 5: o
+    tamanho dos dados dava a volta (patch 0002)."""
+    c = Conexao(pl)
+    for dofs in (15, 2):
+        q = c.seg("PA", b"zz")
+        q[TCP].dataofs = dofs
+        q[TCP].chksum = None
+        if pl.entra(q):
+            return "respondeu com dataofs=%d" % dofs
+    r = c.envia(b"ok")
+    if c.confirma(r) != b"ok":
+        return "conexao nao sobreviveu"
+
+
+def a_tcp_dados_com_opcoes(pl):
+    """Segmento de dados com opcoes TCP: os dados comecam depois delas
+    (patch 0002)."""
+    c = Conexao(pl)
+    r = c.envia(b"dados", options=[("NOP", None), ("NOP", None),
+                                   ("Timestamp", (1, 2))])
+    eco = c.confirma(r)
+    if eco != b"dados":
+        return "eco %r" % eco
+
+
+def a_tcp_opcao_laco(pl):
+    """Opcao TCP de comprimento 255 depois de um NOP: o contador de 8 bits
+    dava a volta e o laco nao terminava (CVE-2020-13988; patch 0003)."""
+    q = eth() / ip() / TCP(sport=40020, dport=PORTA, flags="S", seq=9,
+                           dataofs=6) / Raw(b"\x01\x03\xff\x00")
+    r = pl.entra(q)
+    if len(r) != 1 or r[0][TCP].flags != "SA":
+        return "sem SYN-ACK: %r" % r
+
+
+def a_tcp_mss_zero(pl):
+    """MSS 0 no SYN: a conexao abria e nunca enviava dados (patch 0003)."""
+    c = Conexao(pl, opcoes=[("MSS", 0)])
+    r = c.envia(b"mss")
+    if c.confirma(r) != b"mss":
+        return "sem eco com MSS 0"
+
+
+def a_tcp_urgente(pl):
+    """Ponteiro urgente 0xFFFF com 1 byte de dados: uip_appdata saia do
+    buffer (CVE-2020-17437; patch 0004)."""
+    c = Conexao(pl)
+    r = c.envia(b"U", flags="PAU", urgptr=0xFFFF)
+    if c.confirma(r) != b"U":
+        return "eco %r" % r
+
+
+def a_icmp_curto(pl):
+    """ICMP de 4 bytes (menor que o cabecalho de 8) com soma valida: o
+    original respondia (patch 0005)."""
+    if pl.entra(eth() / IP(src=IP_PC, dst=IP_HSM, proto=1) /
+                Raw(b"\x08\x00\xf7\xff")):
+        return "respondeu"
+
+
+def a_tcp_isn(pl):
+    """Numero de sequencia inicial: 20 conexoes seguidas, sem o relogio
+    andar. O original repetia o mesmo numero (patch 0006)."""
+    isns = []
+    for k in range(20):
+        c = Conexao(pl, sport=41000 + k)
+        isns.append(c.ack - 1)
+        if pl.entra(c.seg("R")):        # RST exato: libera a conexao
+            return "resposta ao RST do cliente"
+    perto = [(a, b) for a, b in zip(isns, isns[1:])
+             if min((a - b) % 2**32, (b - a) % 2**32) < 1000]
+    if len(set(isns)) != 20 or perto:
+        return "numeros previsiveis: %s" % ", ".join("%08x" % x for x in isns[:6])
+
+
+def a_tcp_rst_cego(pl):
+    """RST com numero de sequencia errado: na janela recebe ACK de desafio,
+    fora dela e ignorado, e a conexao continua; so o exato derruba
+    (RFC 5961; patch 0007)."""
+    c = Conexao(pl)
+    q = c.seg("R")
+    q[TCP].seq = c.seq + 100
+    r = pl.entra(q)
+    if len(r) != 1 or r[0][TCP].flags != "A" or r[0][TCP].ack != c.seq:
+        return "RST na janela: sem ACK de desafio (%r)" % r
+    q = c.seg("R")
+    q[TCP].seq = c.seq + 100000
+    if pl.entra(q):
+        return "respondeu RST fora da janela"
+    if c.confirma(c.envia(b"vivo")) != b"vivo":
+        return "a conexao caiu com RST de numero errado"
+    pl.entra(c.seg("A"))
+    pl.entra(c.seg("R"))
+    r = pl.entra(c.seg("PA", b"morto"))
+    if len(r) != 1 or not (r[0][TCP].flags & 0x04):
+        return "RST exato nao derrubou a conexao: %r" % r
+
+
+def a_tcp_ack_invalido(pl):
+    """Dados com numero de confirmacao que confirma o que nunca foi enviado:
+    descartados, com um ACK de volta (RFC 5961; patch 0008)."""
+    c = Conexao(pl)
+    q = c.seg("PA", b"injetado")
+    q[TCP].ack = c.ack + 5000
+    r = pl.entra(q)
+    if len(r) != 1 or bytes(r[0][TCP].payload) or r[0][TCP].ack != c.seq:
+        return "aceitou dados com ACK invalido: %r" % [bytes(x[TCP].payload) for x in r]
+    if c.confirma(c.envia(b"certo")) != b"certo":
+        return "a conexao nao seguiu depois do ACK invalido"
+
+
+def arp_cru(hwtype=1, ptype=0x0800, hwlen=6, plen=4, op=1, sha=MAC_PC,
+            spa=IP_PC, tha="00:00:00:00:00:00", tpa=IP_HSM):
+    """ARP montado byte a byte. O scapy codifica os enderecos conforme o
+    ptype, e com um ptype desconhecido o IP de destino sairia trocado."""
+    import socket
+    import struct
+    mac = lambda m: bytes.fromhex(m.replace(":", ""))     # noqa: E731
+    return (struct.pack(">HHBBH", hwtype, ptype, hwlen, plen, op) +
+            mac(sha) + socket.inet_aton(spa) + mac(tha) + socket.inet_aton(tpa))
+
+
+def a_arp_formato(pl):
+    """ARP fora do formato Ethernet/IPv4, ou com origem de grupo: nada de
+    resposta, e o MAC de grupo nao entra na tabela (patch 0009; achado pelo
+    fuzzing)."""
+    casos = [("protocolo 0x0803", dict(ptype=0x0803)),
+             ("hwtype 6", dict(hwtype=6)),
+             ("hwlen 8", dict(hwlen=8)),
+             ("plen 16", dict(plen=16)),
+             ("origem broadcast", dict(sha="ff:ff:ff:ff:ff:ff")),
+             ("origem multicast", dict(sha="01:00:5e:00:00:01"))]
+    for nome, k in casos:
+        q = Ether(src=MAC_PC, dst="ff:ff:ff:ff:ff:ff", type=0x0806) / Raw(arp_cru(**k))
+        if pl.entra(q):
+            return "respondeu ARP com " + nome
+    # a resposta ARP com origem broadcast nao pode ensinar a tabela
+    pl.entra(Ether(src=MAC_PC, dst=MAC_HSM, type=0x0806) /
+             Raw(arp_cru(op=2, sha="ff:ff:ff:ff:ff:ff", tha=MAC_HSM)))
+    r = pl.entra(eth() / ip() / ICMP(type=8, id=9, seq=9))
+    if not r or (ICMP in r[0] and r[0].dst != MAC_PC):
+        return "a tabela ARP aprendeu um MAC de grupo: %r" % r
+
+
+CASOS = [t_arp, t_arp_aprende, t_ping, t_ping_soma_errada, t_descartes, t_tcp_outra_porta,
+         t_tcp_eco, t_tcp_retransmissao, t_tcp_mss_do_cliente,
+         t_segunda_conexao]
+ATAQUES = [a_ip_comprimento_menor, a_ip_comprimento_maior, a_tcp_deslocamento,
+           a_tcp_dados_com_opcoes, a_tcp_opcao_laco, a_tcp_mss_zero, a_tcp_sem_mss,
+           a_tcp_urgente, a_icmp_curto, a_tcp_isn, a_tcp_rst_cego,
+           a_tcp_ack_invalido, a_arp_formato]
+
+
+def roda(pl, caso):
+    try:
+        pl.reinicia(arp=caso not in (t_arp, t_arp_aprende))
+        return caso(pl)
+    except Morreu as e:
+        return str(e)
+    except AssertionError as e:
+        return "falhou: %s" % e
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--sem-patch", action="store_true")
+    a = ap.parse_args()
+
+    falhas = 0
+    if not a.sem_patch:
+        # a configuracao de rede (D5), antes da pilha
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "t")
+            subprocess.run(
+                ["gcc", "-Wall", "-Wextra", "-Werror",
+                 "-fsanitize=address,undefined",
+                 "-I", os.path.join(RAIZ, "fw/include"),
+                 os.path.join(RAIZ, "host/pilha/test_redecfg.c"),
+                 os.path.join(RAIZ, "fw/src/redecfg.c"), "-o", exe],
+                check=True)
+            r = subprocess.run([exe], capture_output=True, text=True)
+            print("%-26s %s" % ("redecfg", "ok" if r.returncode == 0
+                                else "FALHA: " + r.stdout.strip()))
+            falhas += r.returncode != 0
+    pl = Pilha(a.sem_patch)
+    try:
+        if not a.sem_patch:
+            for caso in CASOS + ATAQUES:
+                f = roda(pl, caso)
+                print("%-26s %s" % (caso.__name__, "ok" if f is None else "FALHA: " + f))
+                falhas += f is not None
+            print("%d casos, %d falhas" % (len(CASOS + ATAQUES), falhas))
+        else:
+            # sem os patches, os ataques TEM de falhar
+            for caso in ATAQUES:
+                f = roda(pl, caso)
+                print("%-26s %s" % (caso.__name__,
+                                    "pegou: " + f if f else "NAO PEGOU"))
+                falhas += f is None
+            print("%d ataques, %d nao pegaram o defeito sem o patch"
+                  % (len(ATAQUES), falhas))
+    finally:
+        pl.fecha()
+    return 1 if falhas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

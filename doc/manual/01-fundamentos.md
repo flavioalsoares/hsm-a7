@@ -92,6 +92,7 @@ contra uma escada de adversários, e cada degrau custa mais caro de defender.
 
 | Adversário | Capacidade | Defesa correspondente |
 |---|---|---|
+| **Máquina na mesma rede** | Manda qualquer pacote à porta do HSM, sem passar pela API | Pilha de rede mínima e conferida; rede isolada; configuração de rede só pelo console |
 | **Aplicação comprometida** | Chama a API à vontade | Máquina de estados, atributos de chave, limites de uso |
 | **Administrador do host** | Root na máquina, vê todo o tráfego do canal | Chaves nunca no host; autorização física no próprio módulo |
 | **Insider com acesso físico** | Toca no equipamento, opera o painel | Dual control, split knowledge, log de auditoria |
@@ -105,16 +106,18 @@ contra uma escada de adversários, e cada degrau custa mais caro de defender.
 <line class="ln" x1="30" y1="225" x2="30" y2="15" marker-end="url(#seta)"/>
 <text x="345" y="264" text-anchor="middle" class="ts">capacidade do adversário</text>
 <text x="18" y="120" class="ts" transform="rotate(-90 18 120)" text-anchor="middle">custo da defesa</text>
-<rect class="cxa" x="40"  y="190" width="118" height="35"/><text x="99" y="212" text-anchor="middle" class="ts">aplicação</text>
-<rect class="cxa" x="163" y="160" width="118" height="65"/><text x="222" y="182" text-anchor="middle" class="ts">admin. do host</text>
-<rect class="cx"  x="286" y="125" width="118" height="100"/><text x="345" y="147" text-anchor="middle" class="ts">insider</text>
-<rect class="cxd" x="409" y="85"  width="118" height="140"/><text x="468" y="107" text-anchor="middle" class="ts">aparelho na mão</text>
-<rect class="cxd" x="532" y="35"  width="118" height="190"/><text x="591" y="57" text-anchor="middle" class="ts">laboratório</text>
-<text x="99"  y="240" text-anchor="middle" class="ts">API</text>
-<text x="222" y="240" text-anchor="middle" class="ts">root</text>
-<text x="345" y="240" text-anchor="middle" class="ts">acesso físico</text>
-<text x="468" y="240" text-anchor="middle" class="ts">bancada</text>
-<text x="591" y="240" text-anchor="middle" class="ts">FIB, microssonda</text>
+<rect class="cxa" x="40"  y="200" width="98" height="25"/><text x="89" y="217" text-anchor="middle" class="ts">rede</text>
+<rect class="cxa" x="143" y="185" width="98" height="40"/><text x="192" y="202" text-anchor="middle" class="ts">aplicação</text>
+<rect class="cxa" x="246" y="160" width="98" height="65"/><text x="295" y="177" text-anchor="middle" class="ts">admin. do host</text>
+<rect class="cx"  x="349" y="125" width="98" height="100"/><text x="398" y="142" text-anchor="middle" class="ts">insider</text>
+<rect class="cxd" x="452" y="85"  width="98" height="140"/><text x="501" y="102" text-anchor="middle" class="ts">aparelho na mão</text>
+<rect class="cxd" x="555" y="35"  width="98" height="190"/><text x="604" y="52" text-anchor="middle" class="ts">laboratório</text>
+<text x="89"  y="240" text-anchor="middle" class="ts">pacotes</text>
+<text x="192" y="240" text-anchor="middle" class="ts">API</text>
+<text x="295" y="240" text-anchor="middle" class="ts">root</text>
+<text x="398" y="240" text-anchor="middle" class="ts">acesso físico</text>
+<text x="501" y="240" text-anchor="middle" class="ts">bancada</text>
+<text x="604" y="240" text-anchor="middle" class="ts">FIB, microssonda</text>
 </svg>
 <figcaption>Figura 2.1 — A escada de adversários. Cada degrau custa mais caro de defender; o objetivo é tornar o ataque mais caro que o valor protegido.</figcaption>
 </figure>

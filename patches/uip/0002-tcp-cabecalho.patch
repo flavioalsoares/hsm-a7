@@ -1,0 +1,32 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-12-01 00:07:33.383459170 -0300
++++ b/uip.c	2026-12-01 00:07:33.460736658 -0300
+@@ -1184,6 +1184,17 @@
+   UIP_STAT(++uip_stat.tcp.recv);
+ 
+   /* Start of TCP input header processing code. */
++
++  /* hsm-a7, patch 0002: o cabecalho TCP tem de caber no pacote, e o campo
++     de deslocamento de dados tem de valer pelo menos 5 (20 bytes). Sem
++     isto, o comprimento dos dados (uip_len - c - UIP_IPH_LEN, mais abaixo)
++     dava a volta para baixo e a aplicacao recebia ate 64 KB alem do
++     buffer (mesma classe da CVE-2020-13987). */
++  if(uip_len < UIP_IPTCPH_LEN ||
++     (BUF->tcpoffset >> 4) < 5 ||
++     ((BUF->tcpoffset >> 4) << 2) > uip_len - UIP_IPH_LEN) {
++    goto drop;
++  }
+   
+   if(uip_tcpchksum() != 0xffff) {   /* Compute and check the TCP
+ 				       checksum. */
+@@ -1410,6 +1421,10 @@
+      calculated by subtracing the length of the TCP header (in
+      c) and the length of the IP header (20 bytes). */
+   uip_len = uip_len - c - UIP_IPH_LEN;
++  /* hsm-a7, patch 0002: os dados comecam depois das opcoes TCP, e nao
++     sempre 20 bytes depois do cabecalho IP. uip_sappdata, onde a resposta
++     e montada, continua no lugar fixo. */
++  uip_appdata = &uip_buf[UIP_LLH_LEN + UIP_IPH_LEN + c];
+ 
+   /* First, check if the sequence number of the incoming packet is
+      what we're expecting next. If not, we send out an ACK with the

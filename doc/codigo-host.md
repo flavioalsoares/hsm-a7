@@ -98,6 +98,7 @@ dicionário `handlers` dentro de `main()`. Os grupos:
 | Uso de chave | `encrypt`, `decrypt`, `mac`, `mac-verify` | `0x27`–`0x2A` |
 | Fase 4 | `audit` | `0x2D` |
 | Fase 6 | `env` | `0x2E` |
+| Fase 9 | `net-set`, `net-show` | `0x81`, `0x82` |
 | Destruição | `zeroize` | `0x2F` |
 | Bancada | `keycycle`, `raw` | vários |
 | Sem placa | `selftest`, `kcv` | nenhum |
@@ -123,6 +124,11 @@ Pontos que valem uma leitura no código:
   que começou e não terminou. Os registros de boot (`BOOT`) mostram se o
   POST passou, se a flash respondeu e se o registro persistente foi
   restaurado.
+- **`net-set`** monta os 14 bytes (`net_empacota()`) e só confere a forma:
+  a regra de quais endereços são possíveis é do firmware (`redecfg_valida()`).
+  Ele mostra o `net-show` em seguida, e o `net-show` avisa quando a
+  configuração gravada difere da que está em vigor, porque a nova só vale no
+  próximo boot.
 - **`bench`** é o critério de aceitação da fase 1: 10 000 pings, nenhum erro,
   nenhum acima de 50 ms.
 
@@ -195,7 +201,23 @@ python3 host/test_cmac_tdes.py      # CMAC-TDES, vetores do NIST
 python3 host/test_dukpt.py          # DUKPT TDES e AES, valores publicados
 python3 host/test_retail_mac.py     # retail MAC e 3DES-CBC, duas fontes e o NIST
 python3 host/test_emv.py            # ARQC e ARPC, duas fontes
+python3 host/test_pilha.py          # pilha TCP/IP do firmware, contra o scapy
+python3 host/test_pilha.py --sem-patch   # a uIP original: os ataques TEM de pegar
+python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
 ```
+
+- **`test_pilha.py`** compila `fw/src/rede.c`, `rede_eco.c`, `redecfg.c` e a
+  uIP com os patches para o PC (`host/pilha/pc.c`), com AddressSanitizer e
+  UBSan, e conduz a pilha quadro a quadro. O `scapy` monta os quadros e
+  confere as respostas. Também roda `host/pilha/test_redecfg.c`, as regras
+  do `NET_SET`. Com `--sem-patch`, os casos de ataque têm de falhar: um caso
+  que passa sem o patch não testa nada.
+- **`fuzz_pilha.py`** compila `host/pilha/fuzz.c` com o libFuzzer. Cada
+  entrada é uma sessão de vários quadros. Corpus em `build/fuzz_pilha/corpus`,
+  achados em `build/fuzz_pilha/achados/`. Defeito achado vira patch em
+  `patches/uip/` e caso fixo no `test_pilha.py`.
+- **`scripts/pilha_tap.py`** (com `sudo`) liga a mesma pilha a uma interface
+  tap e a confere contra o TCP do Linux.
 
 - **`test_hsmtool.py`** liga o cliente a um **pty** e põe do outro lado um
   `FakeDevice`, um dispositivo mínimo em Python que responde certo ou com

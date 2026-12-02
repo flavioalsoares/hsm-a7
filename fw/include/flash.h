@@ -19,6 +19,8 @@
  *   0x000000  bitstream                 intocavel
  *   0x400000  registro persistente, A   4 KB   (fw/src/persist.c)
  *   0x401000  registro persistente, B   4 KB
+ *   0x402000  configuracao de rede, A   4 KB   (fw/src/redecfg.c, fase 9)
+ *   0x403000  configuracao de rede, B   4 KB
  *   0x410000  log de auditoria          64 KB  (fw/src/audit_log.c)
  */
 #ifndef FLASH_H

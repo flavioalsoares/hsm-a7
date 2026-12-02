@@ -14,8 +14,8 @@
 #define VERSAO_H
 
 #define HSM_VERSAO_MAJOR  0u
-#define HSM_VERSAO_MINOR  8u    /* fase 8 */
-#define HSM_VERSAO_PATCH  13u   /* etapas 8.1 a 8.10, PKCS#8 e IMEM de 128 KB */
+#define HSM_VERSAO_MINOR  9u    /* fase 9 */
+#define HSM_VERSAO_PATCH  0u    /* etapa 9.3: configuracao de rede (NET_SET, NET_READ) */
 
 /* A memoria de codigo: comeca no endereco 0 e tem 128 KB. Tem de casar com
  * __neorv32_rom_size no Makefile e com IMEM_SIZE no wrapper. */

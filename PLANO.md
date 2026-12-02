@@ -109,13 +109,16 @@ os componentes passam pelo host.
 
 *Ideias registradas em 2026-11-25, a pedido do usuário; não implementadas:*
 
-- *Porta host em Ethernet, com TCP/IP na placa (o PHY RTL8211EG está na
-  daughterboard, sem uso). Fecharia este desvio: host na rede, console sozinho
-  na UART. O limite é a BRAM. Candidata mais forte a uma fase 9. Análise em
-  `doc/ideia-ethernet.md`.*
+- *Porta host em Ethernet, com TCP/IP na placa. Fecharia este desvio: host
+  na rede, console sozinho na UART. **Virou a fase 9** (2026-11-30), abaixo.
+  Análise em `doc/ideia-ethernet.md`.*
 - *Cartão EMV de teste num Java Card, com o leitor PC/SC do usuário, para o
   ARQC de ponta a ponta num chip de verdade. Depende da 8.10. Análise em
   `doc/ideia-cartao-emv.md`.*
+- *A pilha TCP/IP fora da memória das chaves: um segundo processador só para
+  a rede, ou a proteção de memória (PMP) da CPU. Registrada em 2026-11-30;
+  neste hardware não vale a pena, por decisão do usuário (faltam de 1 a 2
+  BRAM, e custa semanas). Análise em `doc/ideia-processador-rede.md`.*
 
 ⚠ **Limite de fidelidade, e ele é deliberado.** Mnemônicos, códigos de erro
 e esquemas de LMK de fabricante **não** entram — nem de memória, nem de
@@ -166,23 +169,30 @@ exatamente o comportamento do HSM comercial cuja bateria descarregou.
 ## 1. Arquitetura alvo
 
 ```
-                    ┌───────────────── FPGA ─────────────────┐
-   host (PC)        │                                        │
-   ┌────────┐  UART │  ┌──────────┐      ┌────────────────┐  │
-   │hsmtool │◄─────►│  │ NEORV32  │◄────►│ AES-256 (CFS)  │  │
-   │  .py   │ 115k2 │  │  RV32IMC │      │ SHA-256        │  │
-   └────────┘       │  │          │      │ TRNG           │  │
-   ┌────────┐       │  └────┬─────┘      └────────────────┘  │
-   │libhsm  │       │       │                                │
-   │  .so   │       │  ┌────▼──────────────────────────────┐ │
-   └────────┘       │  │ Key store  (BRAM — NUNCA DDR3)    │ │
-                    │  │ LMK + 16 slots + estado           │ │
-                    │  └───────────────────────────────────┘ │
-                    │       │                                │
-                    │  ┌────▼─────┐  ┌─────────┐  ┌────────┐ │
-                    │  │SPI flash │  │ 2 botões│  │ 7-seg  │ │
-                    │  │blobs+log │  │dual ctrl│  │ estado │ │
-                    └──┴──────────┴──┴─────────┴──┴────────┴─┘
+                    ┌───────────────────── FPGA ───────────────────────┐
+                    │                                                  │
+  console (PC)      │                                                  │
+  ┌─────────┐ UART  │  ┌──────────┐     ┌───────────────────────────┐  │
+  │ hsmtool │◄─────►│  │ NEORV32  │◄───►│ CFS: AES-256, SHA-256,    │  │
+  │   .py   │ 115k2 │  │ RV32IMC  │     │ TRNG, Montgomery (RSA,    │  │
+  └─────────┘   ▲   │  │ IMEM ROM │     │ ECC), DNA, XADC           │  │
+  host (PC)     │   │  └─┬──────┬─┘     └───────────────────────────┘  │
+  ┌─────────┐   │   │    │      │ XBUS                                 │
+  │ hsmhost ├─ponte │    │    ┌─▼──────────┐  ┌──────────────┐         │
+  │   .py   │ TCP→  │    │    │ decodif.:  ├─►│ MAC Ethernet │◄────────┼── PHY ── rede
+  └─────────┘       │    │    │ uma janela │  │ (fase 9)     │         │
+                    │    │    └────────────┘  └──────────────┘         │
+                    │  ┌─▼────────────────────────────────────┐        │
+                    │  │ key store (BRAM, NUNCA DDR3)         │        │
+                    │  │ LMK, 16 slots, slot efêmero, estado  │        │
+                    │  └─┬────────────────────────────────────┘        │
+                    │  ┌─▼────────────┐ ┌──────────┐ ┌────────┐        │
+                    │  │ SPI flash    │ │ 2 botões │ │ 7-seg  │        │
+                    │  │ ≥ 4 MB: LMK, │ │ dual     │ │ estado │        │
+                    │  │ slots, rede, │ │ control  │ └────────┘        │
+                    │  │ log          │ └──────────┘                   │
+                    │  └──────────────┘          DDR3: sem ligação     │
+                    └──────────────────────────────────────────────────┘
 ```
 
 **Decisões e o porquê:**
@@ -201,6 +211,9 @@ exatamente o comportamento do HSM comercial cuja bateria descarregou.
   `doc/fase4-notas.md`.
 - **UART antes de Ethernet.** Canal simples, observável com analisador lógico —
   o que permite *provar* que material de chave em claro nunca cruza a fronteira.
+  A Ethernet entrou na fase 9, pelo XBUS e só para o MAC, atrás de um
+  decodificador de uma janela, sem DMA e sem busca de instrução. A DDR3
+  continua sem ligação.
 
 ### Fronteira criptográfica
 
@@ -780,8 +793,8 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
-| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01 (36 PASS, 2 cortados por tempo sem FAIL); falta a placa |
-| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | |
+| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
+| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
 | 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
 
@@ -811,22 +824,25 @@ observável, e é só dele que a inspiração vem.
 hsm-a7/
 ├── PLANO.md                  este arquivo
 ├── constraints/
-│   └── qmtech_a35t.xdc       pinos (core board verificado; daughterboard TODO)
+│   ├── qmtech_a35t.xdc       pinos, verificados em hardware
+│   └── eth.xdc               pinos do PHY Ethernet (fase 9)
 ├── rtl/
-│   ├── top/hsm_top.v         toplevel
-│   ├── soc/                  NEORV32 + wrappers de periférico
-│   └── crypto/               aes, sha256, trng (cores externos + CFS)
-├── sim/tb/                   testbenches (KAT em simulação)
-├── fw/
-│   ├── src/                  main, cmd, keystore, tr31, kat, drbg
-│   └── include/
-├── host/
-│   ├── hsmtool.py            CLI
-│   ├── tr31.py               implementação independente (cross-check)
-│   └── audit.py              verificação de vazamento na UART
-├── scripts/build.tcl         build não-interativo da Vivado
-├── vectors/                  KAT: CAVP, FIPS 180-4, RFC 4231
-└── doc/                      relatórios de utilização e notas
+│   ├── top/hsm_top.v         toplevel: a lista de portas da fronteira
+│   ├── soc/                  NEORV32, clock e reset, debounce, xbus_dec
+│   ├── crypto/               CFS: AES, SHA, TRNG, Montgomery, XADC
+│   ├── eth/                  registradores do MAC, MDIO, partida do PHY
+│   ├── diag/                 bitstreams de diagnóstico sem CPU
+│   └── puf/                  o experimento de RO-PUF
+├── sim/tb/, sim/models/      testbenches; modelos da flash e do PHY
+├── fw/src/, fw/include/      firmware: comandos, key store, cripto, rede
+├── host/                     hsmtool (console), hsmhost (host), ponte,
+│                             as segundas implementações em Python e os
+│                             testes no PC, inclusive os da pilha TCP/IP
+├── patches/                  patches de terceiros: sha256, uip
+├── third_party/              NEORV32, AES, SHA, verilog-ethernet, uIP: iguais ao upstream
+├── scripts/                  sim, build, gravação, vetores, PDF
+├── vectors/                  vetores de teste, com procedência e hash
+└── doc/                      manual, notas de fase, bancada, relatórios
 ```
 
 ## 8. Ordem de trabalho

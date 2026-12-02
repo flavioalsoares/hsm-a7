@@ -20,19 +20,23 @@ arquitetura, ameaças, ataques históricos e certificação. A Parte V descreve
 **a plataforma do equipamento** e liga cada peça ao conceito correspondente.
 A Parte VI descreve **as funções que cada fase acrescentou**: primitivas e
 autoteste, hierarquia de chaves, armazenamento e log, API de host, resposta
-a violação e criptografia assimétrica. A Parte VII trata do domínio para o
-qual o projeto aponta: **criptografia de pagamento** — PIN blocks, tradução
+a violação, criptografia assimétrica e a porta Ethernet. A Parte VII trata
+do domínio para o qual o projeto aponta: **criptografia de pagamento** — PIN blocks, tradução
 de PIN, verificação por PVV e 3624, DUKPT, e o DES e o 3DES que a rede de
 pagamento ainda usa. A Parte VIII descreve **como o equipamento é testado**:
 o que cada tipo de teste prova, o que não prova, e a matemática que sustenta
 cada conclusão.
 
 O equipamento tem AES-256, SHA-256, HMAC, CMAC, TRNG com health tests da
-SP 800-90B, CTR_DRBG, RSA-2048 e ECDSA P-256, todos conferidos contra vetores em
-autoteste, no boot ou antes do primeiro uso. Tem também key store, cerimônia de LMK com dual
-control, key blocks X9.143, zeroização com prova, armazenamento persistente,
-log de auditoria, porta host ASCII e resposta a violação. O histórico da
-construção e as medidas ficam nas notas de fase, fora deste manual.
+SP 800-90B, CTR_DRBG, RSA-2048, ECDSA P-256 e 3DES, todos conferidos contra
+vetores em autoteste, no boot ou antes do primeiro uso. Tem também key store,
+cerimônia de LMK com dual control, key blocks X9.143, zeroização com prova,
+armazenamento persistente, log de auditoria, porta host ASCII, resposta a
+violação e as funções de pagamento da Parte VII: tradução e verificação de
+PIN, CVV, DUKPT, MAC de pagamento e ARQC. Desde a fase 9, tem também uma
+porta Ethernet com pilha TCP/IP, que ainda não leva os comandos da porta
+host. O histórico da construção e as medidas ficam nas notas de fase, fora
+deste manual.
 
 Quem quer só entender o assunto pode parar na Parte IV — ou seguir para a
 VII, se o interesse for pagamento. Quem quer reproduzir o trabalho começa na

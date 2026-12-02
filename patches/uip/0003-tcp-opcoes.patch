@@ -1,0 +1,141 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-12-01 00:07:33.460736658 -0300
++++ b/uip.c	2026-12-01 00:07:33.464682428 -0300
+@@ -190,7 +190,7 @@
+ 
+ /* Temporary variables. */
+ u8_t uip_acc32[4];
+-static u8_t c, opt;
++static u8_t c;
+ static u16_t tmp16;
+ 
+ /* Structures and definitions. */
+@@ -678,6 +678,46 @@
+   uip_conn->rcv_nxt[3] = uip_acc32[3];
+ }
+ /*---------------------------------------------------------------------------*/
++/* hsm-a7, patch 0003: leitura das opcoes TCP, num lugar so (havia duas
++   copias). O original somava o comprimento de cada opcao num contador de
++   8 bits: um comprimento grande dava a volta e o laco nao terminava
++   (CVE-2020-13988). E aceitava MSS 0. Aqui: opcao com comprimento menor que
++   2, ou que passa do fim das opcoes, encerra a leitura; MSS 0 e ignorado
++   (fica o padrao de 536). */
++static void
++le_opcoes_tcp(struct uip_conn *conn)
++{
++  u16_t i, fim, l, mss;
++  u8_t *o = &uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN];
++
++  fim = (u16_t)(((BUF->tcpoffset >> 4) - 5) << 2);
++  i = 0;
++  while(i < fim) {
++    if(o[i] == TCP_OPT_END) {
++      break;
++    }
++    if(o[i] == TCP_OPT_NOOP) {
++      ++i;
++      continue;
++    }
++    if(i + 1 >= fim) {
++      break;
++    }
++    l = o[i + 1];
++    if(l < 2 || l > fim - i) {
++      break;
++    }
++    if(o[i] == TCP_OPT_MSS && l == TCP_OPT_MSS_LEN) {
++      mss = ((u16_t)o[i + 2] << 8) | (u16_t)o[i + 3];
++      if(mss != 0) {
++        conn->initialmss = conn->mss = mss > UIP_TCP_MSS? UIP_TCP_MSS: mss;
++      }
++      break;
++    }
++    i += l;
++  }
++}
++/*---------------------------------------------------------------------------*/
+ void
+ uip_process(u8_t flag)
+ {
+@@ -1344,37 +1384,15 @@
+   uip_connr->rcv_nxt[0] = BUF->seqno[0];
+   uip_add_rcv_nxt(1);
+ 
++  /* hsm-a7, patch 0003: sem opcao MSS no SYN, o MSS e 536 (RFC 9293,
++     3.7.1). O original nao inicializava: a conexao ficava com 0, ou com o
++     valor da conexao anterior no mesmo lugar da tabela, e com 0 nunca
++     enviava dados. */
++  uip_connr->initialmss = uip_connr->mss = 536;
++
+   /* Parse the TCP MSS option, if present. */
+   if((BUF->tcpoffset & 0xf0) > 0x50) {
+-    for(c = 0; c < ((BUF->tcpoffset >> 4) - 5) << 2 ;) {
+-      opt = uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + c];
+-      if(opt == TCP_OPT_END) {
+-	/* End of options. */
+-	break;
+-      } else if(opt == TCP_OPT_NOOP) {
+-	++c;
+-	/* NOP option. */
+-      } else if(opt == TCP_OPT_MSS &&
+-		uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c] == TCP_OPT_MSS_LEN) {
+-	/* An MSS option with the right option length. */
+-	tmp16 = ((u16_t)uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 2 + c] << 8) |
+-	  (u16_t)uip_buf[UIP_IPTCPH_LEN + UIP_LLH_LEN + 3 + c];
+-	uip_connr->initialmss = uip_connr->mss =
+-	  tmp16 > UIP_TCP_MSS? UIP_TCP_MSS: tmp16;
+-	
+-	/* And we are done processing options. */
+-	break;
+-      } else {
+-	/* All other options have a length field, so that we easily
+-	   can skip past them. */
+-	if(uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c] == 0) {
+-	  /* If the length field is zero, the options are malformed
+-	     and we don't process them further. */
+-	  break;
+-	}
+-	c += uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c];
+-      }
+-    }
++    le_opcoes_tcp(uip_connr);
+   }
+   
+   /* Our response will be a SYNACK. */
+@@ -1519,35 +1537,7 @@
+ 
+       /* Parse the TCP MSS option, if present. */
+       if((BUF->tcpoffset & 0xf0) > 0x50) {
+-	for(c = 0; c < ((BUF->tcpoffset >> 4) - 5) << 2 ;) {
+-	  opt = uip_buf[UIP_IPTCPH_LEN + UIP_LLH_LEN + c];
+-	  if(opt == TCP_OPT_END) {
+-	    /* End of options. */
+-	    break;
+-	  } else if(opt == TCP_OPT_NOOP) {
+-	    ++c;
+-	    /* NOP option. */
+-	  } else if(opt == TCP_OPT_MSS &&
+-		    uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c] == TCP_OPT_MSS_LEN) {
+-	    /* An MSS option with the right option length. */
+-	    tmp16 = (uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 2 + c] << 8) |
+-	      uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 3 + c];
+-	    uip_connr->initialmss =
+-	      uip_connr->mss = tmp16 > UIP_TCP_MSS? UIP_TCP_MSS: tmp16;
+-
+-	    /* And we are done processing options. */
+-	    break;
+-	  } else {
+-	    /* All other options have a length field, so that we easily
+-	       can skip past them. */
+-	    if(uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c] == 0) {
+-	      /* If the length field is zero, the options are malformed
+-		 and we don't process them further. */
+-	      break;
+-	    }
+-	    c += uip_buf[UIP_TCPIP_HLEN + UIP_LLH_LEN + 1 + c];
+-	  }
+-	}
++	le_opcoes_tcp(uip_connr);
+       }
+       uip_connr->tcpstateflags = UIP_ESTABLISHED;
+       uip_connr->rcv_nxt[0] = BUF->seqno[0];

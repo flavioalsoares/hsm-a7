@@ -97,7 +97,9 @@ compile_neorv32() {
         fw_desatualizado=1
     else
         local src
-        for src in "$ROOT"/fw/src/*.c "$ROOT"/fw/include/*.h "$ROOT"/fw/Makefile; do
+        # a uIP (fase 9) entra pelos patches e pelo script que os aplica
+        for src in "$ROOT"/fw/src/*.c "$ROOT"/fw/include/*.h "$ROOT"/fw/Makefile \
+                   "$ROOT"/patches/uip/*.patch "$ROOT"/scripts/uip-prep.sh; do
             [ -f "$src" ] || continue
             if [ "$src" -nt "$fw_image" ]; then
                 fw_desatualizado=1

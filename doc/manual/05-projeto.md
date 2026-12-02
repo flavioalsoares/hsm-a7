@@ -21,7 +21,7 @@ lidar com clock e reset como questões de segurança e não de infraestrutura.
 | Recursos | 20.800 LUTs, 41.600 flip-flops, 50 BRAMs, 90 DSP48E1 |
 | Clock | 50 MHz no pino N11 → 100 MHz por MMCM |
 | Processador | NEORV32 (RISC-V RV32IMC), submódulo fixado em v1.13.3 |
-| Canal | UART 115200 8N1 pelo CP2102 do core board |
+| Canais | UART 115200 8N1 pelo CP2102 do core board; Ethernet 100 Mbit/s pelo PHY da daughterboard (fase 9) |
 | Flash | MT25QL128, 16 MB, a mesma que guarda o bitstream |
 
 O orçamento de fabric é apertado de propósito: AES, SHA, key store e
@@ -86,7 +86,8 @@ equipamento e um produto também é conteúdo.
 | `BOOT_MODE_SELECT=2` | Autenticidade de firmware / secure boot |
 | IMEM como ROM | Integridade do código em execução |
 | `tb_soc_silent` | Higiene de canal lateral |
-| `hsmtool.py` | O cliente da API — futuro PKCS#11 |
+| `hsmtool.py` | O cliente do console |
+| `xbus_dec.v` + MAC Ethernet | Porta de rede atrás de um decodificador: sem DMA, sem execução (seção 32) |
 | Teste de 10.000 pings | Requisito de confiabilidade operacional |
 
 
@@ -108,7 +109,7 @@ equipamento e um produto também é conteúdo.
 <text x="365" y="160" text-anchor="middle" class="ts">state.c: estados (24.7)</text>
 <text x="365" y="174" text-anchor="middle" class="ts">wipe.c (24.8)</text>
 <text x="365" y="188" text-anchor="middle" class="ts">IMEM em ROM (24.10)</text>
-<text x="365" y="206" text-anchor="middle" class="ts">UART · GPIO · SPI</text>
+<text x="365" y="206" text-anchor="middle" class="ts">UART · GPIO · SPI · XBUS</text>
 <line class="ln" x1="100" y1="117" x2="288" y2="117" marker-end="url(#seta)"/>
 <line class="ln" x1="288" y1="127" x2="100" y2="127" marker-end="url(#seta)"/>
 <line class="ln" x1="250" y1="187" x2="288" y2="187" marker-end="url(#seta)"/>
@@ -120,6 +121,10 @@ equipamento e um produto também é conteúdo.
 <line class="ln" x1="365" y1="220" x2="365" y2="238" marker-end="url(#seta)"/>
 <rect class="cx" x="580" y="190" width="95" height="44"/><text x="627" y="208" text-anchor="middle" class="tb">flash</text><text x="627" y="224" text-anchor="middle" class="ts">SPI</text>
 <line class="ln" x1="440" y1="205" x2="578" y2="210" marker-end="url(#seta)"/>
+<rect class="cx" x="460" y="156" width="85" height="40"/><text x="502" y="173" text-anchor="middle" class="tb">MAC</text><text x="502" y="188" text-anchor="middle" class="ts">XBUS (32.2)</text>
+<line class="ln" x1="440" y1="176" x2="458" y2="176" marker-end="url(#seta)"/>
+<rect class="cxa" x="580" y="136" width="95" height="40"/><text x="627" y="153" text-anchor="middle" class="tb">rede</text><text x="627" y="168" text-anchor="middle" class="ts">PHY, Ethernet</text>
+<line class="ln" x1="545" y1="170" x2="578" y2="160" marker-end="url(#seta)"/>
 </svg>
 <figcaption>Figura 24.1 — A plataforma, peça por peça. O número entre parênteses é a subseção que explica cada peça.</figcaption>
 </figure>
@@ -227,7 +232,7 @@ o laboratório examina.
 |---|---|
 | `OCD_EN` | Debugger dá leitura e escrita irrestritas de memória por JTAG. Com a LMK em BRAM, **é** extração de chave sem passar pela API. O generic mais importante do arquivo. |
 | `ICACHE`/`DCACHE` | Inúteis (BRAM já responde em 1 ciclo) e nocivas: tempo dependente do dado é canal lateral (seção 16.2). |
-| `XBUS`/`SMC` | Sem barramento externo, não há caminho físico até a DDR3. A regra vira estrutura. |
+| `SMC` | Sem controlador de memória externa, não há caminho físico até a DDR3. A regra vira estrutura. |
 | `IO_TRACER` | Buffer de rastreamento de execução é observabilidade indesejada. |
 | `Zkne`/`Zknd`/`Zknh` | AES e SHA vão para o fabric via CFS: construí-los é o objetivo do projeto. |
 
@@ -239,6 +244,12 @@ processador**, e não precisa. Duas coisas diferentes com o mesmo nome.
 Ligados: RV32IMC (`RISCV_ISA_C` + `_M`), contadores base, barrel shifter
 (código criptográfico é pesado em deslocamento), IMEM de 128 KB, DMEM de 32 KB,
 UART0 com FIFO de 64, temporizador, GPIO de 8 bits e o SPI da flash.
+
+Ligado com condição: o **XBUS**, o barramento externo, desligado até a fase
+8. Na fase 9 ele passou a levar ao MAC Ethernet, e só a ele: um decodificador
+(`rtl/soc/xbus_dec.v`) responde a uma janela de 8 KB e devolve erro em
+qualquer outro endereço e em toda busca de instrução (seção 32.2). A DDR3
+continua sem ligação.
 
 **Um HSM real tem a mais:** PMP (proteção de memória física) para separar
 privilégio dentro do firmware, de modo que um bug no parser não alcance a
@@ -257,9 +268,13 @@ Aqui a lista é curta e verificável:
 | `uart_rxd_i` / `uart_txd_o` | ambas | comandos e respostas |
 | `btn_a_i` / `btn_b_i` | entra | autorização física |
 | `led_o`, `seg_o`, `seg_an_o` | sai | estado |
+| `eth_*` (MII e MDIO) | ambas | quadros Ethernet, e a gerência do PHY (fase 9) |
+| `flash_*` | ambas | a flash: bitstream e região segura (fase 4) |
 
-E só. Não existe porta de dados além da UART, e o que passa por ela é
-definido pela tabela de comandos.
+E só. As portas de dados são a UART e, desde a fase 9, a Ethernet. O que
+passa pela UART é definido pela tabela de comandos. O que passa pela
+Ethernet é decidido pela pilha TCP/IP, que hoje só roda no firmware de teste
+da rede (seção 32).
 
 O toplevel também absorve, num ponto só, as duas inversões da placa — LEDs e
 botões são ativos em nível baixo. Parece cosmético e não é: **um LED de
@@ -634,9 +649,11 @@ porta TCP.
 A ponte recusa mensagem que não comece por um caractere entre `'0'` e `'~'`.
 Assim, nenhum comando de console chega pela rede.
 
-A placa filha tem uma porta Ethernet, sem uso. O projeto escolheu a UART
-primeiro: é um canal simples, que um analisador lógico observa inteiro. Com
-ele se prova que nenhuma chave em claro sai pela fronteira.
+O projeto escolheu a UART primeiro: é um canal simples, que um analisador
+lógico observa inteiro. Com ele se prova que nenhuma chave em claro sai pela
+fronteira. A porta Ethernet da placa filha entrou na fase 9 (seção 32): o MAC
+e a pilha TCP/IP já existem, mas os comandos ASCII ainda chegam pela ponte e
+pela UART, como nesta figura.
 
 #### Quem fala com o HSM
 
@@ -1381,6 +1398,10 @@ recomeça:
 3. `dualctl_poll()` olha os botões e rearma o dual control quando os dois
    estão soltos.
 4. `painel_atualiza()` escreve o estado e o ponto decimal no display.
+
+No firmware de teste da rede (seção 32) há um quinto passo, `rede_poll()`:
+ele trata o quadro Ethernet que estiver no buffer do MAC e roda os
+temporizadores do TCP. O firmware de produção não o tem.
 
 
 <figure class="fig">

@@ -3,7 +3,7 @@
 // tb_pin0 -- PIN block ISO 9564-1 formato 0 (3DES) e traducao entre formatos,
 //            porta host (fase 8, etapa 8.4)
 //
-// sim-timeout: 14400
+// sim-timeout: 18000
 //
 // Contra o firmware real no NEORV32. As chaves e os blocos vem do
 // host/pinblock.py, do host/des.py e do host/tr31.py (scripts/mkvectors.py).

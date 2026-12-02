@@ -312,8 +312,9 @@ dirigir o CCLK — os pinos de configuração são dedicados e não recebem
 
 *Lido em 2026-11-30 do esquemático da daughterboard
 (`DB-FPGA-XC7A35T-DDR3-V03.pdf`, U6) e conferido no Vivado (banco e função de
-cada pino). **Ainda não verificado em hardware**: a etapa 9.1 faz isso, com
-um bitstream de diagnóstico sem CPU.* XDC: `constraints/eth.xdc`.
+cada pino). ✅ **Verificado em hardware em 2026-11-30** (etapa 9.1), com o
+bitstream de diagnóstico sem CPU: link a 100 Mbit/s e 100 de 100 ecos de 60 a
+1514 bytes.* XDC: `constraints/eth.xdc`.
 
 O datasheet do PHY não está em `doc/datasheets/`: a cópia que circula está
 marcada como confidencial do fabricante. Foi lida a Rev. 1.4 (Track ID

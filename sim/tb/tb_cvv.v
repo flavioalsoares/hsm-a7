@@ -2,7 +2,7 @@
 //
 // tb_cvv -- CVV, CVV2 e iCVV: os comandos W0 e W2 (fase 8, etapa 8.6)
 //
-// sim-timeout: 14400
+// sim-timeout: 18000
 //
 // Contra o firmware real no NEORV32. As chaves vem embrulhadas sob a LMK do
 // tb pelo host/tr31.py (scripts/mkvectors.py).

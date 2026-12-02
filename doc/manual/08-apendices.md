@@ -2,12 +2,19 @@
 
 ## A. Glossário
 
+**AddressSanitizer** — detector de erro de memória que o compilador põe no
+programa: para a execução no primeiro acesso fora de um buffer. Usado nos
+testes da pilha TCP/IP no PC. Seção 43.13.
+
 **AES-128** — o AES com chave de 16 bytes. O coprocessador só faz AES-256;
 o AES-128 existe aqui como motor em C, só para o DUKPT AES: a BDK, a IK e as
 chaves da transação. Seção 37.3.
 
 **APT** — *Adaptive Proportion Test*. Teste de saúde de fonte de entropia
 (SP 800-90B) que dispara quando um valor domina uma janela de amostras.
+
+**ARP** — *Address Resolution Protocol*. Acha o endereço Ethernet de um
+endereço IP, por um pedido em broadcast. Não tem autenticação. Seção 32.3.
 
 **ARQC / ARPC** — *Authorization Request / Response Cryptogram*. O ARQC são
 8 bytes que o chip do cartão calcula sobre os dados da transação, com a
@@ -73,6 +80,10 @@ Seção 36.
 para dígitos decimais, para formar um PIN. A tabela que faz esse mapeamento
 foi a origem do ataque de Bond e Zieliński (seções 15.2 e 35.3).
 
+**DMA** — *Direct Memory Access*. Um periférico que lê e escreve a memória
+sem passar pela CPU. O MAC Ethernet deste equipamento não tem DMA, de
+propósito: ele não alcança a memória das chaves. Seção 32.2.
+
 **DRBG** — *Deterministic Random Bit Generator*. Gerador determinístico
 semeado por entropia física, especificado na SP 800-90A.
 
@@ -111,6 +122,10 @@ também em formatos legados. Não limita o uso da chave. Seção 8.
 **Fronteira criptográfica** — o limite físico e lógico dentro do qual
 material de chave em claro existe. Ver seção 5.
 
+**Fuzzing** — teste que gera e muta entradas aos milhões, observa o caminho
+que cada uma percorre no código, e acusa quando o programa quebra. Seção
+43.13.
+
 **Glitch** — pulso de clock, ou de tensão, fora do normal, que faz o
 circuito errar uma operação. É a forma mais comum de injeção de falha.
 Aqui, só num bitstream de ataque separado. Seções 17.3 e 29.
@@ -140,6 +155,10 @@ emissor: pedido de autorização, resposta, estorno. O HSM não a lê: a
 aplicação tira da mensagem os campos de que a conta precisa e monta o
 comando do HSM. Seção 24.14.
 
+**ISN** — *Initial Sequence Number*. O número com que o TCP começa a
+contar os bytes de uma conexão. Tem de ser imprevisível (RFC 6528); aqui vem
+do DRBG. Seção 32.4.
+
 **KAT** — *Known Answer Test*. Vetor de teste com entrada e saída conhecidas,
 usado nos autotestes.
 
@@ -163,6 +182,13 @@ rederiva a chave usada. Tem 10 bytes no DUKPT TDES e 12 no AES. Seção 37.
 
 **LMK** — *Local Master Key*. A chave mestra do módulo, no topo da
 hierarquia. Nunca sai, nem embrulhada.
+
+**MAC (Ethernet)** — *Media Access Controller*. O bloco que monta e
+desmonta os quadros Ethernet e confere o FCS. Não confundir com o MAC de
+autenticação de mensagem (CMAC, HMAC, retail MAC). Seção 32.1.
+
+**MII** — *Media Independent Interface*. A ligação entre o MAC e o PHY: 4 bits
+por ciclo, a 25 MHz, para 100 Mbit/s. Seção 32.1.
 
 **Miller-Rabin** — teste probabilístico de primalidade. Cada rodada deixa
 passar um número composto com chance de no máximo 1/4, e várias rodadas com
@@ -196,6 +222,9 @@ corrompida; a cifra não o usa. Seção 39.3.
 **PCI** — *Payment Card Industry*. O conselho das bandeiras que escreve as
 normas de segurança de pagamento, entre elas a PCI PTS HSM (o equipamento) e
 a PCI PIN (a operação). Seção 20.
+
+**PHY** — o chip que liga o MAC Ethernet ao cabo: converte o sinal
+elétrico em bits e negocia a velocidade com a outra ponta. Seção 32.1.
 
 **PIN block** — formato que combina PIN e número da conta para transporte.
 Os formatos da ISO 9564 e suas fraquezas estão na seção 33; os ataques
@@ -260,6 +289,9 @@ de pagamento, porque é um oráculo por construção. Seção 34.
 **TRNG** — gerador de números aleatórios verdadeiro, baseado em fenômeno
 físico.
 
+**uIP** — pilha TCP/IP pequena, para microcontroladores, que o equipamento
+usa com nove patches próprios. O autor não a mantém mais. Seção 32.3.
+
 **Variante (de chave)** — chave obtida de outra por XOR com uma constante
 fixa, uma constante para cada uso. No DUKPT TDES, a chave da transação dá
 assim a chave de PIN, a de MAC e a de dados. Seções 37.2 e 37.4.
@@ -267,6 +299,9 @@ assim a chave de PIN, a de MAC e a de dados. Seções 37.2 e 37.4.
 **XADC** — o conversor analógico-digital do FPGA Xilinx, com sensores
 internos de temperatura e de tensão. Aqui, é o monitor de ambiente: limites
 do datasheet e alarme retido pelo circuito. Seção 29.
+
+**XBUS** — o barramento externo do NEORV32. Desligado até a fase 8; desde a
+fase 9 leva ao MAC Ethernet, e só a ele, por um decodificador. Seção 32.2.
 
 **Zeroização** — destruição de material de chave de forma verificável. Ver
 seção 12.
@@ -493,6 +528,22 @@ em 32 caracteres, que é o bloco que os comandos `V0` e `V2` da porta host
 pedem. O bloco vale só com a chave `V1` daquele KCV. A seção 35.4 explica por
 que a tabela precisa de autorização, e por que o KCV entra.
 
+### Comandos da Fase 9 — configuração de rede
+
+| Opcode | Nome | Pedido | Resposta | Estados |
+|---|---|---|---|---|
+| `0x81` | `NET_SET` | IP (4) ‖ máscara (4) ‖ gateway (4) ‖ porta (2) | vazia | `UNINITIALIZED`, `OPERATIONAL` |
+| `0x82` | `NET_READ` | vazio | fonte (1) ‖ em vigor (14) ‖ gravada (14) ‖ MAC (6) | todos |
+
+Os campos vão em *big-endian*, a ordem da rede. Gateway `0.0.0.0` quer dizer
+"sem gateway". `fonte` é 1 quando a configuração em vigor veio da flash, e 0
+quando é a de fábrica. A gravada vale no próximo boot.
+
+O `NET_SET` responde `BAD_PARAM` a valores impossíveis (seção 32.5), não pede
+dual control e entra no log antes de executar, inclusive quando é recusado.
+O `NET_READ` não entra no log, como os demais comandos de leitura. Não há
+comando de rede pela rede.
+
 ### Porta host — command set ASCII (Fase 5)
 
 Tudo acima é o **console**. A porta **host** usa a mesma UART com mensagens
@@ -695,12 +746,19 @@ em `doc/pinout.md`.
 | LEDs D1–D5 | R6, T5, R7, T7, R8 | verificados; **ativos baixos**; todos vermelhos |
 | 7 segmentos | T10, K13, P11, R11, R10, N9, K12, P9 | `a`…`g`, `dp`; **acende com 0** |
 | Dígitos (varredura) | T9, P10, T8 | 3 dígitos; **habilita com 1** |
+| Ethernet, recepção (MII) | RXCLK F5, RXD F4 E1 F2 E5, RXDV F3, RXER B1 | verificado em hardware (fase 9) |
+| Ethernet, transmissão (MII) | TXCLK A4, TXD C3 D4 A3 B4, TXEN C2, TXER C7 | verificado em hardware; A4 **não é pino de clock** |
+| Ethernet, gerência e reset | MDC G4, MDIO G5, PHYRSTB C4 | verificado em hardware |
 
 **Armadilha registrada:** com o gravador ligado existem **duas** portas
 seriais. O adaptador JTAG usado é um FT232H que também cria `/dev/ttyUSB*`, e
 costuma enumerar **antes** da placa. Escolher a porta por ordem alfabética
 acerta o cabo de gravação, e o sintoma é um timeout sem explicação. A
 ferramenta de host escolhe por identificador USB por causa disso.
+
+O PHY Ethernet fica na daughterboard, e todos os pinos dele estão no banco
+35, em 3,3 V. O clock de transmissão chega num pino comum, e não num pino de
+clock: a 25 MHz há folga para isso.
 
 **Nenhuma pendência de pinagem.** As três que existiam — cores dos LEDs,
 polaridade do display e ordem física dos botões — foram fechadas por medida
@@ -727,6 +785,7 @@ git clone --recurse-submodules <url>
 
 sudo apt install -y gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
 sudo apt install -y python3-serial openfpgaloader
+sudo apt install -y python3-scapy clang     # só para os testes da pilha TCP/IP
 ```
 
 Vivado 2026.1 (o `xsim` também é usado na simulação, por causa das primitivas
@@ -1377,7 +1436,31 @@ flash em seguida, e o dispositivo volta ao estado em que estava. Só o
 `zeroize` apaga de vez: ele limpa a LMK e as chaves da flash e mantém o log,
 que é o registro de quem zeroizou.
 
-### E.9 O que ainda não existe
+### E.9 A configuração de rede *(fase 9)*
+
+A configuração de rede muda só pelo console. Ela não pede os botões.
+
+```bash
+python3 host/hsmtool.py net-show
+#   em vigor : 10.10.10.10/24  gateway nenhum  porta 1500  (de fabrica)
+#   gravada  : 10.10.10.10/24  gateway nenhum  porta 1500
+#   MAC      : 02:48:53:4D:00:01
+
+python3 host/hsmtool.py net-set --ip 10.10.10.20 --mascara /24 --porta 1600
+#   gravada; vale no proximo boot
+#   em vigor : 10.10.10.10/24  gateway nenhum  porta 1500  (de fabrica)
+#   gravada  : 10.10.10.20/24  gateway nenhum  porta 1600  <- vale no proximo boot
+```
+
+A configuração nova vale depois do próximo boot: aperte o SW1, ou desligue e
+ligue a placa. Um valor impossível volta como `STATUS_BAD_PARAM`, e a
+configuração gravada não muda. O `zeroize` não apaga a configuração de rede.
+
+Hoje, só o firmware de teste da rede liga a pilha TCP/IP. Com ele, o
+equipamento responde ao `ping` e devolve, na porta TCP configurada, cada byte
+que recebe. O PHY leva de 2 a 3 segundos para negociar o link depois do boot.
+
+### E.10 O que ainda não existe
 
 Honestidade sobre o estado do projeto, para que ninguém procure um comando
 que não foi escrito:
@@ -1399,6 +1482,11 @@ que não foi escrito:
 - **`hsmtool keycycle` precisa da LMK em claro**, o que um HSM de verdade
   nunca permitiria. Serve para as duas implementações do formato de key
   block se conferirem; é bancada, não operação.
+- **Os comandos ASCII não chegam pela rede.** A porta Ethernet e a pilha
+  TCP/IP existem (seção 32), mas a porta host continua na ponte e na UART
+  (seção 24.14). Console e host ainda dividem a porta física.
+- **A rede não tem controle de acesso.** Qualquer máquina da sub-rede abre
+  uma conexão; não há lista de clientes permitidos nem TLS.
 
 ## F. Os programas
 
@@ -1479,6 +1567,8 @@ Os valores de chave, de mensagem e de MAC entram em hexadecimal. Um
 | `build` | o SHA-256 da memória de código, comparado com `fw/elf.bin`: `CONFERE` diz que o firmware gravado é o que foi compilado |
 | `post` | roda o autoteste de novo e mostra cada teste. Reprovar leva a `TAMPERED`, como no boot |
 | `env` | temperatura, tensões e alarmes de ambiente |
+| `net-show` | a configuração de rede em vigor e a gravada, e o endereço Ethernet |
+| `net-set --ip IP [--mascara M] [--gateway G] [--porta P]` | grava a configuração de rede, que vale no próximo boot. `--mascara` aceita `/24` ou `255.255.255.0` (padrão `/24`); `--gateway`, padrão nenhum; `--porta`, padrão 1500 |
 | `sha256 [HEX]` | o SHA-256 de uma mensagem, calculado no coprocessador |
 | `random [-n N] [-o ARQ]` | N bytes do gerador aleatório (padrão 32). `-o` grava num arquivo |
 | `bench [-n N] [--limit MS]` | N pings (padrão 10 000), com o limite por ping (padrão 50 ms): o teste de aceitação da fase 1 |
@@ -1642,6 +1732,12 @@ C com o `gcc` do PC.
 | `test_pinblock.py`, `test_pinverif.py`, `test_cvv.py` | PIN block, verificação de PIN, CVV |
 | `test_dukpt.py` | o DUKPT TDES e AES |
 | `test_emv.py` | o ARQC e o ARPC |
+| `test_pilha.py [--sem-patch]` | a pilha TCP/IP do firmware, quadro a quadro, contra o `scapy`, e as regras do `NET_SET`. `--sem-patch` roda a uIP original, e os casos de ataque têm de falhar. Precisa do `scapy` |
+| `fuzz_pilha.py [-t S] [--sem-patch] [--repro ARQ]` | o fuzzing da pilha por S segundos (padrão 600). `--repro` roda uma entrada achada. Precisa do `clang` |
+
+Um programa da pilha precisa de root, e por isso não roda sozinho:
+`sudo python3 scripts/pilha_tap.py` liga a pilha a uma interface virtual do
+Linux e a confere contra o TCP do sistema. Nenhuma placa participa.
 
 ### F.6 Construir, simular e gravar
 
@@ -1653,6 +1749,9 @@ C com o `gcc` do PC.
 | `./scripts/program.sh [flash]` | grava o bitstream: sem argumento, na RAM de configuração; com `flash`, na flash SPI, que é o modo certo nesta placa | `BIT` (padrão `build/hsm_top.bit`), `CABLE` (padrão `digilent_hs2`), `CABLE_FREQ` (padrão 1 MHz) |
 | `python3 scripts/mkkat.py` | gera `fw/include/kat_vectors.h` a partir de `vectors/` | |
 | `./scripts/fetch-vectors.sh [--check]` | baixa os vetores das fontes e confere o hash. `--check` só confere o que já está no repositório | |
+| `make -C fw HSM_TESTE_ETH=1 image` | o firmware de teste da rede: a pilha TCP/IP e o eco na porta 1500. Não é o de produção | |
+| `vivado -mode batch -source scripts/build-eth-diag.tcl` | o bitstream de diagnóstico da Ethernet, sem CPU: ecoa quadros e escreve o estado na UART | |
+| `sudo python3 scripts/eth_diag.py IF [-n N]` | manda N quadros (padrão 100) pela placa de rede IF do PC e confere o eco do diagnóstico ou do firmware de teste | |
 | `./scripts/mkpdf.sh` | gera este manual em PDF | |
 | `python3 scripts/entstat.py ARQ` | estatística simples sobre bytes do `random`. Não valida o gerador | |
 
@@ -1704,6 +1803,11 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
   da autorização
 - **ISO/IEC 9797-1** — os MACs de cifra de bloco; o algoritmo 3 é o *retail
   MAC* (seção 39.10), a mesma conta do CVV
+- **RFC 791, 793, 826 e 792** — IPv4, TCP, ARP e ICMP; **RFC 1122** — o que
+  uma máquina da rede tem de conferir em cada camada
+- **RFC 6528** — o número de sequência inicial do TCP, imprevisível;
+  **RFC 5961** — as defesas do TCP contra RST e dados injetados por quem
+  está fora da conexão
 
 ### Ataques
 
@@ -1734,6 +1838,13 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 - Bleichenbacher, D. — falsificação de assinaturas RSA com `e = 3` contra
   verificadores que interpretam o enchimento (2006); registro público:
   CVE-2006-4339
+- Bellovin, S. — *Defending Against Sequence Number Attacks*, RFC 1948
+  (1996) — a previsão do número de sequência do TCP, e por que ele tem de
+  ser aleatório
+- dos Santos, D., Dashevskyi, S., Wetzels, J. e Amri, A. — *AMNESIA:33: How
+  TCP/IP Stacks Breed Critical Vulnerabilities in IoT, OT and IT Devices*,
+  Forescout (2020) — as falhas da uIP e de outras três pilhas embarcadas;
+  alerta da CISA ICSA-20-343-01
 
 ### Aritmética
 
@@ -1753,13 +1864,17 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 - **NEORV32** — processador RISC-V em VHDL, `github.com/stnolting/neorv32`
 - **secworks/aes** e **secworks/sha256** — cores criptográficos para a Fase 2
 - **openFPGALoader** — gravação por JTAG
+- **verilog-ethernet** — o MAC Ethernet MII, `github.com/alexforencich/verilog-ethernet`
+- **uIP 1.0** — a pilha TCP/IP, com os patches de `patches/uip/`
+- **scapy** e **libFuzzer** — os testes da pilha
 
 ---
 
 ::: {.fecho}
 
-*Este documento acompanha o repositório `hsm-a7`. A Parte V reflete o estado
-ao fim da Fase 1, validada em hardware. As Partes I a IV são independentes do
-projeto e valem por si.*
+*Este documento acompanha o repositório `hsm-a7`. As Partes V a VIII
+descrevem o equipamento como ele é hoje: fases 1 a 8 fechadas e validadas em
+hardware, e a fase 9 (a porta Ethernet) em andamento. As Partes I a IV são
+independentes do projeto e valem por si.*
 
 :::

@@ -14,12 +14,21 @@
  *      fora da janela do MAC tomam excecao de acesso, e um salto para
  *      dentro do buffer de recepcao toma excecao de busca de instrucao
  *                                                       "[eth] dec ok"
- *   3. programa o MAC e espera o link, ate 500 ms       "[eth] link ok"
+ *   3. programa o MAC e espera o link, ate 5 s          "[eth] link ok"
+ *      O PHY real leva de 2 a 3 s para negociar (o modelo da simulacao,
+ *      cerca de 140 ms). Sem link no prazo, avisa "[eth] link FALHA" e
+ *      liga a pilha mesmo assim: o link que subir depois ainda serve.
  *
- * eth_teste_poll(), a cada volta do laco principal: o quadro com EtherType
- * 0x88B5 volta com destino = origem recebida e origem = o MAC daqui, o mesmo
- * do bitstream de diagnostico da etapa 9.1 (o scripts/eth_diag.py serve aos
- * dois). Os outros quadros sao descartados.
+ *   4. liga a pilha TCP/IP (fw/src/rede.c, etapa 9.3) com a configuracao
+ *      em vigor (a gravada pelo NET_SET, ou a de fabrica: 10.10.10.10/24,
+ *      porta 1500) e o servico de eco (fw/src/rede_eco.c)
+ *                                                       "[eth] rede ok"
+ *
+ * eth_teste_poll(), a cada volta do laco principal, roda a pilha: responde
+ * ARP e ping, e devolve pela conexao TCP cada byte que chega na porta 1500.
+ * O quadro com EtherType 0x88B5 volta com destino = origem recebida e
+ * origem = o MAC daqui, o mesmo do bitstream de diagnostico da etapa 9.1 (o
+ * scripts/eth_diag.py serve aos dois). Os outros quadros sao descartados.
  */
 #ifdef HSM_TESTE_ETH
 
@@ -28,10 +37,17 @@
 
 #include "eth.h"
 #include "eth_teste.h"
+#include "rede.h"
+#include "rede_eco.h"
+#include "redecfg.h"
 
 static const uint8_t g_mac[6] = { 0x02u, 0x48u, 0x53u, 0x4Du, 0x00u, 0x01u };
 
-static uint8_t g_quadro[ETH_QUADRO_MAX];
+/* A configuracao de rede em vigor: a da flash, gravada pelo NET_SET, ou a
+ * de fabrica (fw/src/redecfg.c). */
+static rede_cfg_t g_cfg;
+
+static rede_servico_t g_srv;
 
 static volatile uint32_t g_exc_load, g_exc_store, g_exc_busca;
 
@@ -51,6 +67,24 @@ static void linha(const char *s)
 {
     neorv32_uart0_puts(s);
     neorv32_uart0_puts("\r\n");
+}
+
+/* O eco da etapa 9.1: so o EtherType 0x88B5. rede.c ja tirou da frente os
+ * quadros IPv4 e ARP. */
+static void eco_l2(uint8_t *q, uint16_t n)
+{
+    uint32_t i;
+    uint8_t t;
+
+    if ((q[12] != 0x88u) || (q[13] != 0xB5u)) {
+        return;
+    }
+    for (i = 0; i < 6u; i++) {
+        t = q[6u + i];
+        q[i]      = t;
+        q[6u + i] = g_mac[i];
+    }
+    (void)eth_envia(q, (uint32_t)n);
 }
 
 void eth_teste_inicio(void)
@@ -77,36 +111,26 @@ void eth_teste_inicio(void)
     eth_mac_define(g_mac);
 
     fim = neorv32_clint_time_get() +
-          (uint64_t)neorv32_sysinfo_get_clk() / 2u;          /* 500 ms */
+          (uint64_t)neorv32_sysinfo_get_clk() * 5u;          /* 5 s */
     while ((eth_estado() & (ETH_EST_LINK | ETH_EST_100)) !=
            (ETH_EST_LINK | ETH_EST_100)) {
         if (neorv32_clint_time_get() > fim) {
-            linha("[eth] link FALHA");
-            return;
+            break;
         }
     }
-    linha("[eth] link ok");
+    linha(((eth_estado() & (ETH_EST_LINK | ETH_EST_100)) ==
+           (ETH_EST_LINK | ETH_EST_100)) ? "[eth] link ok" : "[eth] link FALHA");
+
+    (void)redecfg_vigor(&g_cfg);
+    g_srv = rede_eco;
+    g_srv.outro_quadro = eco_l2;
+    rede_inicio(&g_cfg, &g_srv);
+    linha("[eth] rede ok");
 }
 
 void eth_teste_poll(void)
 {
-    int n;
-    uint32_t i;
-    uint8_t t;
-
-    n = eth_recebe(g_quadro, sizeof(g_quadro));
-    if (n <= 0) {
-        return;
-    }
-    if ((g_quadro[12] != 0x88u) || (g_quadro[13] != 0xB5u)) {
-        return;
-    }
-    for (i = 0; i < 6u; i++) {
-        t = g_quadro[6u + i];
-        g_quadro[i]      = t;
-        g_quadro[6u + i] = g_mac[i];
-    }
-    (void)eth_envia(g_quadro, (uint32_t)n);
+    rede_poll();
 }
 
 #endif /* HSM_TESTE_ETH */

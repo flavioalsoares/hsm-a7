@@ -97,7 +97,7 @@ handler, resultado no log. Nenhum comando de cerimônia está nela.
 
 | Arquivo | O que faz |
 |---|---|
-| `main.c` | boot: UART, CFS presente, POST, flash, log, restauração; o laço principal; o painel de 7 segmentos (2 bits de estado + 1 de dual control pelo GPIO) |
+| `main.c` | boot: UART, CFS presente, POST, flash, log, restauração, configuração de rede; o laço principal; o painel de 7 segmentos (2 bits de estado + 1 de dual control pelo GPIO). Com `HSM_TESTE_ETH`, chama `eth_teste_inicio()` antes do laço e `eth_teste_poll()` dentro dele |
 | `cmd.c` / `cmd.h` | o protocolo de frames do **console**, a tabela de comandos e todos os handlers. `cmd.h` tem o formato de cada comando e o checklist de segurança dele |
 | `cmd_ascii.c` / `cmd_ascii.h` | **fase 5**: a porta **host**, command set ASCII. Parser por cursor, tabela própria, e a chave de cada comando no slot efêmero |
 | `state.c` | a máquina de estados `UNINITIALIZED → AUTHORIZED → OPERATIONAL`, mais `TAMPERED`, que é **absorvente**: de lá não se sai por software |
@@ -153,6 +153,22 @@ handler, resultado no log. Nenhum comando de cerimônia está nela.
 | `emv.c` | ARQC e ARPC do EMV (etapa 8.10), sem política: a MK do cartão pela Opção A (`emv_mk_opcao_a()`), a chave de sessão comum (`emv_csk()`), o criptograma pelo retail MAC (`emv_criptograma()`), o ARPC pelos métodos 1 e 2 (`emv_arpc1()`, `emv_arpc2()`) e o autoteste `emv_selftest()`, que roda no KAT do 3DES. Não há função que gere ARQC para um chip. Usa o motor de `des.c` e o `mac_tdes.c`, e compila no PC (`host/test_emv.py`). Só `keystore.c` o chama: `keystore_emv_arqc()` confere o ARQC e gera o ARPC, com tudo calculado duas vezes, e `keystore_emv_mk()` embrulha a MK do cartão sob a KEK. A IMK é uso `E0`, modo `X`, 3DES duplo. Os comandos são o `A0` e o `A2`, em `cmd_ascii.c` |
 | `aes128.c` | AES-128 em software (FIPS 197), etapa 8.8b, só para o DUKPT AES: o coprocessador faz só AES-256. Caixas S calculadas da definição por um script. `aes128_ctx_comum()` é o único contexto (176 bytes), apagado depois de cada uso. O key store só aceita chave AES-128 como BDK (uso `B0`, modo `X`), e calcula o KCV dela com este motor. Conferido no PC contra os 568 vetores ECB de 128 bits do CAVP (`host/test_dukpt.py`) |
 | `cvv.c` | as contas do CVV que não têm chave: a montagem dos 16 bytes de entrada (PAN, validade, código de serviço) e a extração dos 3 dígitos, por máscara, como a do PVV. A cifra fica em `keystore.c` (`keystore_cvv()`), que exige uso `C0`, 3DES duplo, e confere o modo |
+
+### Fase 9: rede
+
+| Arquivo | O que faz |
+|---|---|
+| `eth.c` | driver do MAC Ethernet, pelo XBUS em `0xF0000000`. Copia cada quadro com load e store: o MAC não tem DMA. `eth_envia()` espera a transmissão anterior com limite (`TX_ESPERA_MAX`), e não trava sem link. Só o firmware de teste o chama; o ligador o descarta da produção |
+| `rede.c` | liga a uIP ao driver: lê o quadro, entrega à pilha, envia a resposta e roda os temporizadores (`rede_inicio()`, `rede_poll()`). Guarda a fila de saída até a confirmação, porque a uIP não guarda cópia do que enviou: quem retransmite é a aplicação |
+| `rede_neorv32.c` | o que a pilha pede da plataforma: `clock_time()` em ms, do CLINT, e bytes aleatórios do DRBG (`rede_aleatorio()`), para o número de sequência inicial do TCP |
+| `rede_eco.c` | o serviço de eco na porta TCP, só no firmware de teste |
+| `redecfg.c` | a configuração de rede (D5): par A/B próprio em `0x402000` e `0x403000`, pela `flash.c`; `redecfg_valida()` tem as regras do `NET_SET`; `redecfg_vigor()` dá a configuração carregada no boot. O `ZEROIZE` não a apaga. O firmware de produção a carrega no boot, mas não liga a pilha |
+| `eth_teste.c` | o firmware de teste da rede (`make HSM_TESTE_ETH=1`): confere o ID do MAC e o decodificador pela CPU (exceção de leitura, de escrita e de busca), espera o link até 5 s e liga a pilha com o eco, mesmo sem link |
+| `fw/include/uip-conf.h` | a configuração da uIP: uma conexão, uma porta, buffer de 1514 bytes, sem UDP, sem remontagem de fragmentos |
+
+A uIP fica em `third_party/uip`, igual ao upstream. `scripts/uip-prep.sh`
+copia para `build/uip/` e aplica os nove patches de `patches/uip/`. O
+firmware compila a cópia, nunca o submódulo.
 
 ### Fase 7: assimétrico
 

@@ -1081,6 +1081,56 @@ espelho, a BRAM está em **41,5 de 50** e o timing em +0,280 ns.
 ⚠ **A extração do CVV repete a do PVV** (`cvv_extrai()` e `pinv_pvv_extrai()`), de
 propósito: generalizar mudaria código validado. Corrigir uma exige olhar a outra.
 
+## Fase 9 — porta Ethernet (em andamento, branch `ethernet`)
+
+Tudo em `doc/fase9-notas.md`; teoria no manual, seção 32; plano e decisões D1–D5
+no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
+
+- **9.1** PHY e diagnóstico sem CPU (`eth_diag.bit`): validada na placa.
+- **9.2** MAC no SoC pelo XBUS: suíte completa sem `FAIL` (2026-12-01). Timing
+  +0,400 ns, BRAM 44,5 de 50 (`doc/timing_fase9_2.txt`).
+- **9.3** pilha uIP com 9 patches, `NET_SET`/`NET_READ` (`0x81`/`0x82`):
+  provada no PC, por fuzzing, no `tb_eth_tcp` e ✅ na placa em 2026-12-02
+  (`ping`, eco TCP até 64 KB, 50 conexões, regressão com eco em paralelo).
+  Produção `0.9.0` na placa (2026-12-02): `hsmtool build` CONFERE,
+  `regressao.py` com 22 passos em 482 s. `scripts/pilha_tap.py`: PASS.
+  ✅ Etapa completa.
+- **9.4** (ASCII pela rede) e **9.5** (robustez): não começadas.
+
+⚠ **O XBUS leva ao MAC e só a ele** (`rtl/soc/xbus_dec.v`): uma janela de 8 KB,
+erro fora dela e em toda busca de instrução. O MAC não tem DMA: a CPU copia
+cada quadro. Não afrouxar nenhuma das três: são o que impede a rede de alcançar
+a DMEM ou de executar código. A DDR3 continua sem ligação.
+
+⚠ **`third_party/uip` fica igual ao upstream.** Os patches estão em
+`patches/uip/` e `scripts/uip-prep.sh` os aplica em `build/uip/`. Defeito novo
+na pilha: patch novo, mais um caso em `host/test_pilha.py` que **falhe** com
+`--sem-patch`. Mexeu na pilha: rode `host/test_pilha.py` e
+`host/test_pilha.py --sem-patch` (2 s cada) antes de simular.
+
+⚠ **A pilha só roda no firmware de teste** (`make -C fw HSM_TESTE_ETH=1
+image`). O de produção carrega a configuração de rede no boot e não liga a
+pilha. `sim.sh` escolhe a variante pela diretiva `sim-firmware:` e restaura a
+produção depois: antes de um build de teste para a placa, gere a imagem de
+teste de novo.
+
+⚠ **Configuração de rede só pelo console**, e vale no próximo boot. Par A/B em
+`0x402000`/`0x403000`; o `ZEROIZE` não a apaga. Não criar comando de rede pela
+rede. Padrão: `10.10.10.10/24`, porta 1500, MAC `02:48:53:4D:00:01`; o PC de
+bancada é `10.10.10.1` na `enp3s0`.
+
+⚠ **O PHY real leva de 2 a 3 s para dar link; o modelo da simulação, ~140 ms.**
+Espera calibrada na simulação fica curta na placa. Ver `doc/bancada.md`,
+"Ethernet".
+
+⚠ **Comando longo para a rede**: o laço principal atende um comando por vez, e
+um `R0` (até 44 s) segura a pilha junto. Na placa, o eco em paralelo à
+regressão estourou o prazo 11 vezes em 3 018, sem resposta errada.
+
+⚠ **A pilha divide a CPU e a DMEM com as chaves**: risco aceito pelo usuário
+(2026-11-30). Separar exige outro processador ou PMP
+(`doc/ideia-processador-rede.md`).
+
 ## Bancada — leia `doc/bancada.md` antes de depurar hardware
 
 **Grave na flash, não na SRAM:**

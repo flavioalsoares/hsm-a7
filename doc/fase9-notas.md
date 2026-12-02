@@ -201,4 +201,209 @@ Os passos que não rodaram passaram nas rodadas anteriores (fase 8), e o
 não toca em nada disso. A lentidão veio de carga extra na madrugada: o fuzzing
 da pilha (etapa 9.3) rodou em paralelo até as 02:08.
 
-**Falta:** a placa, com o firmware de teste.
+Em 2026-12-02 o `sim-timeout` dos dois subiu para 18 000 s (decisão do
+usuário), para o último passo rodar. Rodados juntos, com a produção 0.9.0:
+`tb_pin0` PASS em 4 h 12 (15 137 s) e `tb_cvv` PASS em 4 h 26 (15 943 s),
+com todos os passos, as recusas inclusive.
+
+Na placa, a 9.2 passou junto com a 9.3, com o firmware de teste, em
+2026-12-02 (ver "Resultado na placa").
+
+## Etapa 9.3 — a pilha TCP/IP
+
+*Começada em 2026-11-30, no branch `ethernet-9.3`.* Decisão D2: uIP, uma
+conexão TCP por vez, IP fixo, porta 1500. Decisão D5: a configuração de rede
+vem do console (ainda não implementada).
+
+### A pilha
+
+A uIP 1.0 entrou como submódulo em `third_party/uip`, fixada na tag `uip-1-0`
+(commit `a49def7`). É fim de linha: o autor não a mantém, e as falhas
+publicadas nela nunca receberam correção (CISA, ICSA-20-343-01: "uIP is EOL").
+
+| Arquivo | O que faz |
+|---|---|
+| `fw/include/uip-conf.h` | Configuração: uma conexão, uma porta, buffer de 1514 bytes (MSS 1460), sem UDP, sem remontagem de fragmentos, sem dados urgentes, sem log |
+| `fw/src/rede.c` | Liga a uIP ao driver do MAC: lê o quadro, envia a resposta, roda os temporizadores, e guarda a fila de saída até a confirmação (a uIP não guarda cópia do que enviou: quem retransmite é a aplicação) |
+| `fw/src/rede_neorv32.c` | O que a pilha pede da plataforma: `clock_time()` em ms, do CLINT, e bytes aleatórios, do DRBG |
+| `fw/src/rede_eco.c` | Serviço de eco na porta 1500, só no firmware de teste |
+| `scripts/uip-prep.sh` | Copia a uIP para `build/uip/` e aplica `patches/uip/` |
+
+Sem UDP, o cliente DNS da uIP não entra no binário, e quatro falhas do
+AMNESIA:33 ficam de fora (CVE-2020-17439, 17440, 24334, 24335). Sem remontagem
+de fragmentos, fica de fora a CVE-2020-17438.
+
+### Os patches
+
+Mesmo princípio do RTL de terceiros: `third_party/` fica igual ao upstream, e
+cada correção é um arquivo em `patches/uip/`, aplicado numa cópia.
+
+| Patch | Defeito | Origem |
+|---|---|---|
+| `0001-ip-comprimento` | O comprimento IP era comparado com o quadro **inteiro**, cabeçalho Ethernet incluído: podia passar em até 14 bytes, e a pilha usava o resto de um quadro anterior. O eco ICMP devolvia esses bytes. E um comprimento menor que 20 fazia a soma TCP ler 64 KB | CVE-2020-13987 (a leitura); o vazamento de 14 bytes foi achado aqui |
+| `0002-tcp-cabecalho` | O deslocamento de dados TCP não era conferido: menor que 5 ou maior que o pacote, o tamanho dos dados dava a volta. E os dados eram lidos sempre 20 bytes depois do cabeçalho IP, mesmo com opções TCP | mesma classe da CVE-2020-13987; o das opções, achado aqui |
+| `0003-tcp-opcoes` | O contador das opções TCP tinha 8 bits: uma opção de comprimento 255 o fazia dar a volta, e o laço não terminava. MSS 0 era aceito. Sem opção MSS, o MSS da conexão ficava sem valor (0 numa tabela nova): a conexão abria e nunca enviava dados | CVE-2020-13988; o MSS sem valor, achado aqui |
+| `0004-tcp-urgente` | O ponteiro urgente era subtraído do tamanho dos dados sem conferência: os dados saíam do buffer | CVE-2020-17437 |
+| `0005-icmp-soma` | A soma do ICMP não era conferida, e a mensagem curta era respondida | RFC 1122, 3.2.2 |
+| `0006-tcp-isn` | O número de sequência inicial era um contador: sem o relógio andar, todas as conexões começavam em `00000000`. Agora vem do DRBG a cada conexão; sem aleatório, a conexão não abre | RFC 6528 |
+| `0007-tcp-rst` | Qualquer RST com as portas certas derrubava a conexão. Agora só o RST com o número exato; dentro da janela, ACK de desafio; fora, descarte | RFC 5961, 3.2 |
+| `0008-tcp-ack` | Os dados eram aceitos com qualquer número de confirmação. Agora a confirmação tem de estar entre o que foi confirmado e o que foi enviado; senão, descarte e ACK | RFC 5961, 5.2 |
+| `0009-arp-formato` | O ARP não tinha o formato conferido: um pedido com tipo de protocolo `0x0803` era respondido. E um MAC de grupo (broadcast, multicast) como origem entrava na tabela. Agora: só Ethernet/IPv4, comprimentos 6 e 4, origem unicast | achado pelo fuzzing |
+
+Fontes das CVEs: o relatório AMNESIA:33 (Forescout, 2020), tabela 3, e o
+alerta da CISA ICSA-20-343-01.
+
+⚠ **O vazamento do `0001` mostra por que importa.** Na etapa 9.4 o que passa
+por `uip_buf` são as respostas da porta host. Sem o patch, um ping com o
+comprimento IP inflado devolveria os últimos 14 bytes do quadro anterior, que
+pode ser a resposta dada a outro host. O teste no PC prova isso: sem o patch,
+o eco traz os bytes da conexão TCP anterior.
+
+### O fuzzing
+
+Duas lições do primeiro dia, as duas sobre o instrumento:
+
+- **O libFuzzer aprende o que o harness compara.** Ele intercepta as
+  comparações e guarda os operandos. Com um padrão secreto fixo, ele o pôs na
+  entrada em menos de um segundo; depois, em 19 milhões de sessões, montou um
+  ping cuja resposta, com o tipo e a soma trocados pela pilha, formava 8 bytes
+  do padrão. Dois falsos positivos. O padrão passou a ser sorteado a cada
+  sessão: o que o fuzzer aprende numa não vale na seguinte, e um vazamento de
+  verdade aparece com qualquer padrão.
+- **O falso positivo achou um defeito real.** O ARP da segunda entrada tinha
+  o tipo de protocolo `0x0803`, e a pilha o respondeu: patch `0009`. O fuzzer
+  não tem como julgar se uma resposta é certa; quem julga é quem lê o achado.
+
+Duas rodadas de 2 horas com os nove patches (2026-12-01): **53,9 e 46,5
+milhões de sessões, nenhum defeito**. A cobertura ficou em 308 arestas nas
+duas: a segunda rodada partiu do corpus da primeira e não achou caminho novo.
+
+### Limitações conhecidas
+
+- **A pilha divide a CPU e a DMEM com as chaves.** Risco aceito por decisão do
+  usuário (2026-11-30). A pilha não chama o key store, e a busca de instrução
+  fora da ROM é bloqueada, mas um defeito de memória que os patches e o
+  fuzzing não acharam alcança a DMEM inteira. Separar exige um segundo
+  processador ou a proteção de memória (PMP) da CPU; neste hardware faltam de
+  1 a 2 BRAM para o primeiro, e os dois custam semanas. Análise em
+  `doc/ideia-processador-rede.md`.
+- **ARP sem autenticação.** É do protocolo, não da pilha.
+- **Uma conexão por vez.** A segunda recebe silêncio até a primeira fechar.
+
+### A configuração de rede (D5)
+
+Só pelo console, como na categoria: quem muda a rede pela própria rede pode
+se trancar fora ou desviar o tráfego.
+
+| Comando | Opcode | Estados | Log |
+|---|---|---|---|
+| `NET_SET`: IP, máscara, gateway, porta | `0x81` | `UNINITIALIZED`, `OPERATIONAL` | sim, antes, inclusive recusado |
+| `NET_READ`: em vigor, gravada, MAC | `0x82` | todos | não |
+
+No `hsmtool`: `net-set --ip 10.10.10.20 --mascara /24 --gateway 10.10.10.1
+--porta 1600` e `net-show`.
+
+- A gravada vale no **próximo boot**. A pilha não troca de endereço com uma
+  conexão aberta. O `net-show` mostra as duas e avisa quando diferem.
+- `fw/src/redecfg.c` grava num par A/B próprio (`0x402000` e `0x403000`),
+  pela `flash.c`. Cada gravação vai para a cópia que não está em uso; uma
+  cópia corrompida faz valer a anterior; sem cópia válida, vale a de fábrica
+  (`10.10.10.10/24`, sem gateway, porta 1500).
+- O `ZEROIZE` não apaga a rede: não é segredo, como o log.
+- `NET_SET` recusa (`BAD_PARAM`): máscara não contígua, ou fora de /1 a /30; IP
+  em 0/8, 127/8, multicast ou 240/4; IP igual ao endereço de rede ou ao
+  broadcast; gateway fora da sub-rede, igual ao IP, ou rede ou broadcast;
+  porta 0.
+- O MAC é fixo, `02:48:53:4D:00:01`.
+- O firmware de produção carrega a configuração no boot, mas ainda não liga a
+  pilha (etapa 9.4). Firmware de produção: 73 056 bytes (+1 232).
+
+### Testes
+
+| Teste | Onde | O que prova |
+|---|---|---|
+| `host/test_pilha.py` | PC, 2 s | A pilha do firmware compilada para o PC com AddressSanitizer, conduzida quadro a quadro contra o scapy: ARP, ping, descartes, RST, eco TCP, retransmissão, MSS do cliente, segunda conexão, e um caso para cada patch. **23 de 23** |
+| `host/test_pilha.py --sem-patch` | PC | A uIP original: os **13** casos de ataque pegam o defeito (2 estouros de memória vistos pelo AddressSanitizer, 1 laço infinito, 1 vazamento, 9 respostas erradas). Um caso que passa sem o patch não testa nada |
+| `host/fuzz_pilha.py` | PC, libFuzzer | A mesma pilha com AddressSanitizer e UBSan, contra milhões de sessões geradas e mutadas. O harness corrige as somas (para a mutação chegar ao TCP) e fixa o número de sequência inicial (para o handshake fechar). Defeito: o que os sanitizers pegam, laço infinito, quadro de saída malformado, e vazamento (um padrão secreto, sorteado a cada sessão, no resto de `uip_buf`). Com `--sem-patch`, a uIP original cai em cerca de mil sessões |
+| `scripts/pilha_tap.py` | PC, com `sudo` | A mesma pilha contra o TCP do Linux, por uma interface tap: ping, eco de até 64 KB, 50 conexões seguidas, porta recusada |
+| `host/pilha/test_redecfg.c` | PC, pelo `test_pilha.py` | As regras do `NET_SET` (18 casos) e as duas cópias: gravação na que não está em uso, cópia corrompida, volta à de fábrica |
+| `tb_eth_tcp` | xsim | A pilha no NEORV32, pelo MAC: ARP, ICMP, conexão com MSS 1460, eco de 100 e 1460 bytes, RST, FIN, reabertura, eco `0x88B5`. E a D5 pela CPU: `NET_READ` de fábrica, dez `NET_SET` impossíveis recusados, um gravado que só vale depois do boot, `ZEROIZE`, religar, o IP e a porta novos respondem e os velhos não, os onze `NET_SET` no log |
+
+Firmware de teste: 81 728 bytes de código (+7,0 KB) e 24 732 de `bss`
+(+3,1 KB), de 32 KB de DMEM. O de produção não chama a pilha, e a imagem
+continua igual byte a byte.
+
+**`tb_eth_tcp`: PASS em 1 h 34** (2026-12-01). Tempos simulados: rede no ar a
+173 ms (o link aparece a 171,6 ms, pela leitura do PHYSR a cada 100 ms); ARP,
+ICMP, conexão, eco de 100 e 1460 bytes, fechamento e reabertura em 18 ms;
+`NET_SET` gravado a 235 ms; depois de religar, IP e porta novos respondendo a
+442 ms.
+
+Firmware de teste para a placa: 83 200 bytes.
+
+### Resultado na placa (2026-12-02)
+
+✅ **A pilha funciona na placa.** Firmware de teste gravado na flash
+(`hsmtool build`: CONFERE, 83 232 bytes), cabo direto à `enp3s0` do PC
+(`10.10.10.1/24`). Bitstream com timing +0,400 ns, 0 critical warnings, os
+mesmos recursos da 9.2.
+
+| Prova | Resultado |
+|---|---|
+| UART no boot | `[eth] id ok`, `dec ok`, `link ok`, `rede ok` |
+| `ping 10.10.10.10` | 3 de 3, cerca de 0,3 ms; o ARP resolve `02:48:53:4d:00:01` |
+| Eco TCP na porta 1500 | 1, 100, 1460, 1461, 5000 e 65 536 bytes aleatórios, todos certos; 65 536 bytes em 135 ms |
+| 50 conexões seguidas, 64 bytes cada | 50 de 50, em 2,1 s |
+| Porta 23 | recusada com RST |
+| `regressao.py` com eco TCP em paralelo | **PASS**, 22 passos em 459 s; o eco, 3 007 de 3 018 certos e nenhum errado |
+
+**A primeira gravação não deu link.** O firmware esperava o link por 500 ms,
+calibrados na simulação, onde o modelo do PHY dá link em cerca de 140 ms. O
+PHY real leva de 2 a 3 s, porque anuncia 1000 Mbit/s e renegocia em 100. A
+UART mostrou `[eth] link FALHA`, e a pilha não ligava: o `ping` dava
+`Destination Host Unreachable`. Correção em `fw/src/eth_teste.c` (commit
+`3f4aed0`): espera até 5 s, e liga a pilha mesmo sem link. `tb_eth_tcp` e
+`tb_eth_soc` passaram de novo com ela.
+
+**Duas observações, as duas da arquitetura, e não defeitos:**
+
+- **Comando longo para a rede.** As 11 falhas do eco em paralelo foram
+  prazos de 5 s estourados, e nenhuma resposta veio errada. O laço principal
+  atende um comando por vez, e um `R0` (de 13 a 44 s) ou um `E0` segura o
+  laço inteiro, a pilha inclusive. Na 9.4, com os comandos ASCII pela rede,
+  o mesmo vale para um cliente esperando a resposta de outro.
+- **Reconexão imediata depois de uma sessão muito curta.** Uma conexão
+  aberta menos de 50 ms depois do fim de uma sessão de 1 ou 2 bytes leva
+  cerca de 1 s para abrir. Com 10 bytes ou mais, ou com 50 ms de espera,
+  abre em 1 ms. A uIP tem uma conexão só, que ainda está fechando, e o
+  primeiro SYN fica sem resposta; o Linux o repete depois de 1 s. Medido
+  três vezes, sempre igual. Nenhum dado se perde.
+
+### Produção 0.9.0 na placa (2026-12-02)
+
+A placa voltou ao firmware de produção, agora o da 9.3, com `NET_SET` e
+`NET_READ`. A versão passou a `0.9.0` (decisão do usuário). A produção carrega
+a configuração de rede no boot e não liga a pilha: `ping` e porta 1500 não
+respondem, como devem até a 9.4.
+
+| Passo | Resultado |
+|---|---|
+| Simulação com a imagem de produção | `tb_soc_silent` 7 min, `tb_uart_frame` 25 min, `tb_persist` 55 min: PASS |
+| Bitstream | timing +0,400 ns, WHS 0,041 ns, 0 critical warnings |
+| `hsmtool build` | CONFERE, v0.9.0, 73 052 bytes, SHA-256 `8b567935…` |
+| `net-show` | configuração de fábrica, em vigor e gravada |
+| `regressao.py` | 22 passos em 482 s: PASS |
+
+⚠ **Não usar a serial com a regressão rodando.** Um `net-show` dado no meio
+dela leu parte de uma resposta do `P0`: o `hsmtool` acusou `LEN invalido`
+(`0x3030`, os caracteres `"00"`) e a regressão reprovou o passo do `P0` com
+`cabecalho trocado`. A segunda rodada, sem acesso concorrente, passou.
+
+### `pilha_tap.py` (2026-12-02)
+
+A pilha contra o TCP do Linux, por uma interface tap, no PC: **PASS**. `ping`
+com 5 ecos; eco TCP de 1, 100, 1460, 1461, 5000 e 65 536 bytes (o maior em
+0,04 s); 50 conexões seguidas, 50 de 50; porta 23 recusada. 459 quadros
+entraram e 274 saíram.
+
+✅ **Etapa 9.3 completa.** Próxima: 9.4, os comandos ASCII pela rede.

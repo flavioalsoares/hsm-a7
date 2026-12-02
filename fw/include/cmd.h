@@ -390,6 +390,49 @@
 #define CMD_TABELA_AUTORIZA     0x80u
 #define CMD_TABELA_LEN          16u
 
+/* NET_SET -- grava a configuracao de rede. Fase 9, D5.
+ *
+ *   pedido    ip(4) || mascara(4) || gateway(4) || porta(2)   big-endian
+ *   resposta  vazia
+ *
+ * Vale no PROXIMO boot: a pilha nao troca de endereco com uma conexao
+ * aberta. NET_READ mostra as duas, a que vale e a gravada. Valores
+ * impossiveis sao BAD_PARAM (regras em redecfg.h); gateway 0.0.0.0 e "sem
+ * gateway". A gravacao fica num par A/B proprio da flash (0x402000), e o
+ * ZEROIZE nao a apaga: nao e segredo, como o log.
+ *
+ * Por que so pelo console: quem muda a rede pela propria rede pode se
+ * trancar fora ou desviar o trafego. E a pratica da categoria.
+ *
+ * Checklist:
+ *   estados      UNINITIALIZED e OPERATIONAL. Em TAMPERED nao: o
+ *                dispositivo violado so responde ao que diz por que.
+ *                AUTHORIZED e o meio da cerimonia; nao e hora.
+ *   dual control nao. E administracao, nao cerimonia.
+ *   vazamento    nada: nao toca chave, e a resposta e vazia.
+ *   exportability nao se aplica.
+ *   log          sim, antes, inclusive recusado.
+ *
+ * ⚠ Opcode fora de 0x30..0x7E, a faixa do ASCII. */
+#define CMD_NET_SET             0x81u
+
+/* NET_READ -- le a configuracao de rede. Fase 9, D5.
+ *
+ *   pedido    vazio
+ *   resposta  fonte(1) || vigor(14) || gravada(14) || mac(6)
+ *
+ * fonte: 1 se a que vale veio da flash, 0 se e a de fabrica. vigor: a
+ * carregada no boot. gravada: a que vale no proximo boot. Mesmo formato de
+ * 14 bytes do NET_SET.
+ *
+ * Checklist:
+ *   estados      TODOS, TAMPERED inclusive, como o ENV_READ.
+ *   dual control nao. Ler nao muda nada.
+ *   vazamento    nada que a rede ja nao mostre.
+ *   exportability nao se aplica.
+ *   log          nao, como os demais comandos de leitura. */
+#define CMD_NET_READ            0x82u
+
 
 void         cmd_init(void);
 void         cmd_poll(void);

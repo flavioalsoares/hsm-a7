@@ -834,6 +834,76 @@ aberta pela LMK de desenvolvimento, calcula o ARQC em Python, e o HSM confere
 e devolve o ARPC. Ele também leva ao equipamento os casos das duas fontes que
 trazem o ATC.
 
+### 43.13 A pilha TCP/IP
+
+Os testes das seções anteriores conferem uma conta contra um valor conhecido.
+Uma pilha TCP/IP não tem um valor certo para conferir: ela tem de responder
+certo ao que é legítimo, e não fazer nada de errado com o resto. "O resto" é
+qualquer sequência de bytes que alguém da rede quiser mandar. Por isso ela é
+testada de três formas, cada uma mais longe do caso previsto.
+
+<figure class="fig">
+<svg viewBox="0 0 680 200" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxv" x="10" y="30" width="200" height="110"/><text x="110" y="52" text-anchor="middle" class="tb">casos escritos</text><text x="110" y="72" text-anchor="middle" class="ts">um quadro por vez, contra</text><text x="110" y="86" text-anchor="middle" class="ts">uma pilha de referência</text><text x="110" y="106" text-anchor="middle" class="ts">um caso por patch, que tem</text><text x="110" y="120" text-anchor="middle" class="ts">de falhar sem o patch</text>
+<rect class="cxa" x="240" y="30" width="200" height="110"/><text x="340" y="52" text-anchor="middle" class="tb">fuzzing</text><text x="340" y="72" text-anchor="middle" class="ts">milhões de sessões geradas</text><text x="340" y="86" text-anchor="middle" class="ts">e mutadas, com detectores</text><text x="340" y="100" text-anchor="middle" class="ts">de erro de memória</text><text x="340" y="120" text-anchor="middle" class="ts">o caso que ninguém previu</text>
+<rect class="cx" x="470" y="30" width="200" height="110"/><text x="570" y="52" text-anchor="middle" class="tb">no circuito</text><text x="570" y="72" text-anchor="middle" class="ts">a pilha no NEORV32, pelo</text><text x="570" y="86" text-anchor="middle" class="ts">MAC, contra um modelo do PHY</text><text x="570" y="106" text-anchor="middle" class="ts">o firmware real, com o</text><text x="570" y="120" text-anchor="middle" class="ts">driver e os tempos</text>
+<line class="ln" x1="210" y1="85" x2="238" y2="85" marker-end="url(#seta)"/>
+<line class="ln" x1="440" y1="85" x2="468" y2="85" marker-end="url(#seta)"/>
+<text x="110" y="165" text-anchor="middle" class="ts">no PC, 2 s</text>
+<text x="340" y="165" text-anchor="middle" class="ts">no PC, horas</text>
+<text x="570" y="165" text-anchor="middle" class="ts">simulação, 1 h 34</text>
+<text x="340" y="190" text-anchor="middle" class="ts">o mesmo código C da pilha nos três lugares</text>
+</svg>
+<figcaption>Figura 43.13 — As três formas de testar a pilha. Da esquerda para a direita, cada uma vai mais longe do caso previsto, ou mais perto do hardware.</figcaption>
+</figure>
+
+**Os casos escritos.** A pilha do firmware é compilada para o PC, com o
+*AddressSanitizer*, um detector que para o programa no primeiro acesso fora
+de um buffer. Um programa monta quadros com o `scapy`, uma biblioteca de
+pacotes de rede, e confere cada resposta: ARP, `ping`, conexão TCP, eco,
+retransmissão, fechamento. E um caso de ataque para cada patch da seção
+32.4.
+
+Um caso de ataque só prova alguma coisa se falhar sem o patch. Por isso o
+mesmo programa roda também contra a uIP original, e os 13 casos de ataque
+têm de pegar o defeito lá: estouro de memória, laço sem fim, vazamento de
+bytes ou resposta errada. **Um teste que passa com o defeito presente não
+testa nada.** É um teste de mutação: estragar o código de propósito e exigir
+que o teste perceba.
+
+**O fuzzing.** Um *fuzzer* gera entradas, observa quais caminhos do código
+cada uma percorre, e muta as que acharam caminho novo. O projeto usa o
+libFuzzer, com o AddressSanitizer e o detector de comportamento indefinido do
+C. Cada entrada é uma sessão inteira: vários quadros seguidos, para o fuzzer
+chegar ao TCP depois do ARP e da conexão.
+
+Um fuzzer acha defeito quando o programa quebra. Um vazamento não quebra nada:
+os bytes errados saem numa resposta bem formada. Para o fuzzer ver
+vazamentos, o teste enche o buffer da pilha com um padrão secreto antes de
+cada sessão, e acusa defeito se o padrão aparecer numa resposta.
+
+Esse detector ensinou uma coisa sobre o instrumento. O libFuzzer observa as
+comparações que o programa faz, e tenta pôr na entrada os valores que vê
+comparados. Com um padrão fixo, ele aprendeu o padrão em menos de um segundo,
+e o mandou de volta dentro de um `ping`: a pilha o devolveu, e o teste acusou
+um vazamento que não existia. O padrão passou a ser sorteado a cada sessão.
+Um vazamento de verdade aparece com qualquer padrão; o que o fuzzer decora
+numa sessão não vale na seguinte.
+
+Um dos falsos positivos achou um defeito real: um pedido ARP com um tipo de
+protocolo errado, que a pilha respondia. É o patch `0009`. **O fuzzer não
+julga se uma resposta está certa.** Quem julga é quem lê o achado.
+
+Com os nove patches, duas rodadas de 2 horas somaram cerca de 100 milhões de
+sessões, sem defeito. A uIP original, sem os patches, cai em cerca de mil.
+
+**No circuito.** O `tb_eth_tcp` roda a pilha no NEORV32, com o driver e o
+MAC reais, contra um modelo do PHY escrito do datasheet. O testbench faz o
+papel do computador do outro lado: ARP, `ping`, conexão, eco de 100 e 1460
+bytes, RST, fechamento e reabertura. Ele confere também a configuração de
+rede pelo console: `NET_SET` impossíveis recusados, um válido que só vale
+depois do boot, o `ZEROIZE` que não a apaga, e os registros no log.
+
 ## 44. Testes do gerador aleatório
 
 Não existe KAT para aleatoriedade. Um gerador que devolve sempre a mesma
@@ -1239,6 +1309,11 @@ dentro.
   segundos de tempo real, e horas de simulação por segundo. É provada por
   partes na simulação, e inteira na placa.
 - **O invólucro.** A placa é aberta, e não há detecção de abertura.
+- **A pilha TCP/IP contra quem já está na conexão.** O fuzzing e os casos
+  escritos cobrem a pilha sozinha. Nenhum teste prova que um defeito de
+  memória dela não alcança as chaves: as duas dividem a DMEM (seção 32.6).
+- **A pilha contra a variedade de sistemas reais.** Os testes a conferem
+  contra o `scapy` e contra o TCP do Linux, e não contra outros sistemas.
 
 Um teste que falta e está escrito aqui é uma decisão. Um teste que falta e
 ninguém sabe que falta é um defeito esperando.

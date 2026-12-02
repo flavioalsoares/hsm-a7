@@ -77,6 +77,10 @@ def main(argv=None):
         ("POST", tool + ["post"], 60, ["POST: OK"]),
         ("sensores, antes", tool + ["env"], 20,
          ["agora       : nada", "retido      : nada"]),
+        # So leitura: gravar mudaria a rede da placa a cada regressao. O
+        # NET_SET e provado no tb_eth_tcp.
+        ("configuracao de rede (NET_READ)", tool + ["net-show"], 20,
+         ["em vigor", "MAC      : 02:48:53:4D:00:01"]),
         ("porta host", host + ["diag"], 20, ["OPERATIONAL"]),
         ("chaves simetricas (K0 K2 K4 K6 C0 C2 M0 M2)",
          host + ["confere", "--lmk", a.lmk, "-n", n(50, 5)], 900,
