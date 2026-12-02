@@ -22,8 +22,10 @@
 
 #include <stdint.h>
 
-/* Fila de saida: dois segmentos cheios. */
-#define REDE_TX_MAX 2920u
+/* Fila de saida. Cabe uma resposta inteira da porta host (etapa 9.4): o
+ * LEN de 2 bytes e ate CMD_MAX_PAYLOAD (3072) bytes. fw/src/porta_host.c
+ * confere isso na compilacao. */
+#define REDE_TX_MAX 3076u
 
 typedef struct {
     uint8_t  mac[6];
@@ -40,6 +42,10 @@ typedef struct {
     /* Quadro que nao e IPv4 nem ARP. NULL = descartar. Existe para o eco
      * 0x88B5 do firmware de teste (fw/src/eth_teste.c). */
     void (*outro_quadro)(uint8_t *quadro, uint16_t n);
+    /* 1 = o servico nao aceita dados agora: a pilha anuncia janela zero e
+     * o outro lado espera. NULL = sempre aceita. Existe para a porta host
+     * (etapa 9.4), que atende um pedido por vez. */
+    int (*ocupado)(void);
 } rede_servico_t;
 
 void rede_inicio(const rede_cfg_t *cfg, const rede_servico_t *srv);
@@ -54,6 +60,13 @@ void rede_fecha(void);
 
 /* 1 com conexao aberta. */
 int rede_conectado(void);
+
+/* Bytes na fila de saida: os que ainda nao sairam e os que esperam a
+ * confirmacao. 0 = tudo confirmado. */
+uint16_t rede_fila_n(void);
+
+/* O IP do outro lado da conexao aberta (0.0.0.0 sem conexao). */
+void rede_remoto(uint8_t ip[4]);
 
 /* O que a pilha pede da plataforma. No firmware, em fw/src/rede_neorv32.c;
  * no teste do PC, em host/pilha/pc.c.

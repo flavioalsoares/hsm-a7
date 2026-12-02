@@ -166,6 +166,21 @@ int rede_conectado(void)
     return g_aberta ? 1 : 0;
 }
 
+uint16_t rede_fila_n(void)
+{
+    return g_fila_n;
+}
+
+void rede_remoto(uint8_t ip[4])
+{
+    uint32_t i;
+    const uint8_t *r = (const uint8_t *)uip_conns[0].ripaddr;
+
+    for (i = 0u; i < 4u; i++) {
+        ip[i] = g_aberta ? r[i] : 0u;
+    }
+}
+
 /* Chamada pela uIP (UIP_CONF_ISS, patch 0006) a cada SYN que vai abrir
  * conexao: o numero de sequencia inicial. Previsivel, ele deixa quem nao ve
  * o trafego injetar segmentos (RFC 6528). Sem aleatorio, devolve erro, e a
@@ -209,9 +224,11 @@ void rede_appcall(void)
         g_srv->recebeu((const uint8_t *)uip_appdata, uip_datalen());
     }
 
-    /* Controle de fluxo: sem espaco para um segmento cheio na fila, a pilha
-     * para de aceitar dados; o outro lado retransmite depois. */
-    if ((uint16_t)(REDE_TX_MAX - g_fila_n) < (uint16_t)UIP_TCP_MSS) {
+    /* Controle de fluxo: sem espaco para um segmento cheio na fila, ou com
+     * o servico ocupado, a pilha para de aceitar dados; o outro lado
+     * retransmite depois. */
+    if (((uint16_t)(REDE_TX_MAX - g_fila_n) < (uint16_t)UIP_TCP_MSS) ||
+        ((g_srv != 0) && (g_srv->ocupado != 0) && g_srv->ocupado())) {
         uip_stop();
     } else if (uip_stopped(uip_conn)) {
         uip_restart();

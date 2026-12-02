@@ -35,8 +35,10 @@ Uso:
     hsmhost.py confere --lmk HEX [-n N]     # o Python conferindo o C
     hsmhost.py selftest                     # codec, sem placa
 
-Transporte: pela ponte (--tcp HOST:PORTA, padrao 127.0.0.1:1500, ver
-hsm_ponte.py) ou direto na serial (--serial [--porta PORTA]).
+Transporte: pela Ethernet, direto na placa (--tcp IP:PORTA, padrao
+10.10.10.10:1500, a configuracao de fabrica; etapa 9.4), pela ponte
+(--tcp 127.0.0.1:1500, ver hsm_ponte.py) ou direto na serial (--serial
+[--porta PORTA]).
 """
 
 import argparse
@@ -128,7 +130,7 @@ class Tcp:
         while len(buf) < n:
             c = self.s.recv(n - len(buf))
             if not c:
-                raise ConnectionError("a ponte fechou a conexao")
+                raise ConnectionError("o outro lado fechou a conexao")
             buf += c
         return buf
 
@@ -1837,8 +1839,9 @@ def pin_confere(h, lmk, n):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="porta HOST do HSM (ASCII)")
     tr = ap.add_mutually_exclusive_group()
-    tr.add_argument("--tcp", default="127.0.0.1:1500",
-                    help="ponte TCP (padrao 127.0.0.1:1500)")
+    tr.add_argument("--tcp", default="10.10.10.10:1500",
+                    help="IP:porta da placa (padrao 10.10.10.10:1500, a de "
+                         "fabrica), ou da ponte (127.0.0.1:1500)")
     tr.add_argument("--serial", action="store_true",
                     help="direto na serial, sem a ponte")
     ap.add_argument("--porta", default=None,

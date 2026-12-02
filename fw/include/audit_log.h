@@ -34,7 +34,8 @@
  *   5      estado     estado do dispositivo ANTES do comando
  *   6      argumento  primeiro byte do payload (handle, indice...), ou 0
  *   7      resultado  status devolvido; 0xFF = pendente
- *   8..11  reservado  0
+ *   8..11  extra      0; nos registros de conexao da porta host, o IP
+ *                     do outro lado
  *   12..15 crc32      sobre os bytes 0..6 e 8..11 (o 7 fica de fora,
  *                     porque e escrito depois)
  *
@@ -56,6 +57,12 @@
 #define LOG_CMD_BOOT    0x00u
 #define LOG_CMD_TAMPER  0x0Fu   /* argumento = causa, HSM_ENV_* */
 
+/* Porta host na Ethernet (fase 9, etapa 9.4). O IP do outro lado vai nos
+ * bytes 8..11. Nenhum dos dois e opcode: um pedido 0x0D ou 0x0E pela UART
+ * recebe UNKNOWN_CMD. */
+#define LOG_CMD_TCP_ABRE   0x0Du  /* argumento = 0 */
+#define LOG_CMD_TCP_FECHA  0x0Eu  /* argumento = motivo, PORTA_HOST_* */
+
 /* Acha o fim do log. Chamado no boot, depois de flash_init(). */
 void log_init(void);
 
@@ -63,6 +70,10 @@ void log_init(void);
  * Devolve 0 em sucesso. */
 int log_registra(uint8_t comando, uint8_t estado, uint8_t argumento,
                  uint32_t *seq);
+
+/* O mesmo, com os bytes 8..11 dados. */
+int log_registra_extra(uint8_t comando, uint8_t estado, uint8_t argumento,
+                       const uint8_t extra[4], uint32_t *seq);
 
 /* Programa o resultado de um registro ja gravado. */
 int log_resultado(uint32_t seq, uint8_t resultado);

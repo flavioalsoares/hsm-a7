@@ -1095,7 +1095,22 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
   Produção `0.9.0` na placa (2026-12-02): `hsmtool build` CONFERE,
   `regressao.py` com 22 passos em 482 s. `scripts/pilha_tap.py`: PASS.
   ✅ Etapa completa.
-- **9.4** (ASCII pela rede) e **9.5** (robustez): não começadas.
+- **9.4** ASCII pela rede (`fw/src/porta_host.c`), na produção: `tb_eth_host`
+  PASS, e na placa `porta_rede.py` e `regressao.py --rede` PASS (2026-12-02).
+  Falta o ASCII sair da UART (D4).
+- **9.5** (robustez): não começada.
+
+⚠ **A porta host só aceita ASCII.** Opcode de console, LEN impossível, pedido
+que não termina em 5 s e pedidos seguidos que não cabem fecham a conexão. Abrir
+e fechar entram no log (`0x0D`/`0x0E`, IP nos bytes 8 a 11, motivo no
+argumento). Não afrouxar: a cerimônia e o `NET_SET` são só do console.
+
+⚠ **O prazo de 5 s não se prova na simulação** (5 s simulados = cerca de 30 h):
+`host/test_pilha.py` e `host/porta_rede.py` na placa. Mexeu em
+`porta_host.c`: rode `host/test_pilha.py`.
+
+⚠ **DMEM: sobram cerca de 4,9 KB para a pilha de chamadas** desde a 9.4
+(`bss` de 27 720 bytes). Buffer estático novo grande precisa de conta.
 
 ⚠ **O XBUS leva ao MAC e só a ele** (`rtl/soc/xbus_dec.v`): uma janela de 8 KB,
 erro fora dela e em toda busca de instrução. O MAC não tem DMA: a CPU copia

@@ -162,7 +162,8 @@ handler, resultado no log. Nenhum comando de cerimônia está nela.
 | `rede.c` | liga a uIP ao driver: lê o quadro, entrega à pilha, envia a resposta e roda os temporizadores (`rede_inicio()`, `rede_poll()`). Guarda a fila de saída até a confirmação, porque a uIP não guarda cópia do que enviou: quem retransmite é a aplicação |
 | `rede_neorv32.c` | o que a pilha pede da plataforma: `clock_time()` em ms, do CLINT, e bytes aleatórios do DRBG (`rede_aleatorio()`), para o número de sequência inicial do TCP |
 | `rede_eco.c` | o serviço de eco na porta TCP, só no firmware de teste |
-| `redecfg.c` | a configuração de rede (D5): par A/B próprio em `0x402000` e `0x403000`, pela `flash.c`; `redecfg_valida()` tem as regras do `NET_SET`; `redecfg_vigor()` dá a configuração carregada no boot. O `ZEROIZE` não a apaga. O firmware de produção a carrega no boot, mas não liga a pilha |
+| `porta_host.c` | a porta host (etapa 9.4), na produção: monta o pedido LEN(2) + mensagem a partir dos segmentos, entrega ao `ascii_despacha()` (por `porta_host_executa()`, em `cmd.c`) e põe a resposta inteira na fila. Só ASCII; opcode de console, LEN impossível, prazo de 5 s e excesso fecham a conexão. Abrir e fechar vão para o log com o IP. Não usa nada do NEORV32 |
+| `redecfg.c` | a configuração de rede (D5): par A/B próprio em `0x402000` e `0x403000`, pela `flash.c`; `redecfg_valida()` tem as regras do `NET_SET`; `redecfg_vigor()` dá a configuração carregada no boot. O `ZEROIZE` não a apaga. Na produção, a configuração em vigor liga a porta host (`porta_host.c`) |
 | `eth_teste.c` | o firmware de teste da rede (`make HSM_TESTE_ETH=1`): confere o ID do MAC e o decodificador pela CPU (exceção de leitura, de escrita e de busca), espera o link até 5 s e liga a pilha com o eco, mesmo sem link |
 | `fw/include/uip-conf.h` | a configuração da uIP: uma conexão, uma porta, buffer de 1514 bytes, sem UDP, sem remontagem de fragmentos |
 

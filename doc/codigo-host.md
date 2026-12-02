@@ -211,13 +211,18 @@ python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
   UBSan, e conduz a pilha quadro a quadro. O `scapy` monta os quadros e
   confere as respostas. Também roda `host/pilha/test_redecfg.c`, as regras
   do `NET_SET`. Com `--sem-patch`, os casos de ataque têm de falhar: um caso
-  que passa sem o patch não testa nada.
+  que passa sem o patch não testa nada. Desde a etapa 9.4, roda também a
+  porta host (`fw/src/porta_host.c`) sobre a mesma pilha, com um despachante
+  ASCII de mentira em `pc.c`: 10 casos de enquadramento, recusa, prazo e log.
 - **`fuzz_pilha.py`** compila `host/pilha/fuzz.c` com o libFuzzer. Cada
   entrada é uma sessão de vários quadros. Corpus em `build/fuzz_pilha/corpus`,
   achados em `build/fuzz_pilha/achados/`. Defeito achado vira patch em
   `patches/uip/` e caso fixo no `test_pilha.py`.
 - **`scripts/pilha_tap.py`** (com `sudo`) liga a mesma pilha a uma interface
   tap e a confere contra o TCP do Linux.
+- **`porta_rede.py [--tcp IP:PORTA]`** confere, na placa, o que fecha a
+  conexão da porta host (opcode de console, LEN impossível) e o prazo de 5 s
+  do pedido incompleto, que a simulação não alcança. Leva cerca de 6 s.
 
 - **`test_hsmtool.py`** liga o cliente a um **pty** e põe do outro lado um
   `FakeDevice`, um dispositivo mínimo em Python que responde certo ou com
@@ -441,7 +446,10 @@ e o manda de volta em cada `encrypt`, `mac` etc. Formato e erros:
   contra os 18 casos de terceiros, e os dois entre si em 500 casos ao acaso
   (manual, seção 43.12). Leva cerca de 3 s.
 
-- **`host/regressao.py --lmk LMK [--rapido]`** é a regressão na placa: roda o
+- **`host/regressao.py --lmk LMK [--rapido] [--rede [IP:PORTA]]`** é a
+  regressão na placa. Com `--rede` (etapa 9.4), os comandos ASCII vão pela
+  Ethernet direto à placa, o `porta_rede.py` entra como passo, e o console
+  fica na serial. Roda o
   `ping`, o `post`, os sensores, todos os `confere`, os vetores do CAVP e o
   log, e dá um veredito. Leva cerca de 5 minutos; com `--rapido`, menos de 1.
   Exige a placa em `OPERATIONAL`. Não substitui a simulação: ver "Quanto

@@ -15,6 +15,8 @@
 #include "flash.h"
 #include "persist.h"
 #include "redecfg.h"
+#include "eth.h"
+#include "porta_host.h"
 #include "dualctl.h"
 #include "hsm_cfs.h"
 #include "kat.h"
@@ -270,6 +272,17 @@ int main(void)
 #ifdef HSM_TESTE_ETH
     /* Firmware de TESTE (make HSM_TESTE_ETH=1). Ver fw/src/eth_teste.c. */
     eth_teste_inicio();
+#else
+    /* Fase 9, etapa 9.4: a porta host na Ethernet, com a configuracao em
+     * vigor. Depois do POST e do registro de boot, em qualquer estado: o
+     * despachante ASCII recusa o que o estado nao permite. Nao espera o
+     * link (o PHY real leva de 2 a 3 s): a pilha atende quando ele subir.
+     * Sem o MAC (ID errado), o dispositivo segue so com a UART. */
+    if (eth_presente()) {
+        rede_cfg_t rc;
+        (void)redecfg_vigor(&rc);
+        porta_host_inicio(&rc);
+    }
 #endif
 
     /* Laco principal. Nao ha interrupcao: o caminho de comando e sincrono e
@@ -279,6 +292,8 @@ int main(void)
         cmd_poll();
 #ifdef HSM_TESTE_ETH
         eth_teste_poll();
+#else
+        porta_host_poll();
 #endif
 
         /* Fase 6. Entre comandos: nao ha interrupcao, entao um comando em

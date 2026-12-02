@@ -23,6 +23,7 @@ import argparse
 import os
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ class Morreu(Exception):
 
 
 class Pilha:
-    def __init__(self, sem_patch):
+    def __init__(self, sem_patch, host=False):
         self.dir = tempfile.TemporaryDirectory()
         d = self.dir.name
         uip = os.path.join(d, "uip")
@@ -62,6 +63,11 @@ class Pilha:
                            check=True)
         exe = os.path.join(d, "pilha")
         fw = os.path.join(RAIZ, "fw")
+        extra = []
+        if host:
+            # a porta host da etapa 9.4, com um despachante de mentira
+            extra = ["-DPC_PORTA_HOST", os.path.join(fw, "src/porta_host.c"),
+                     os.path.join(fw, "src/wipe.c")]
         subprocess.run(
             ["gcc", "-g", "-O1", "-fsanitize=address,undefined",
              "-fno-sanitize-recover=all", "-DHSM_TESTE_ETH",
@@ -69,9 +75,11 @@ class Pilha:
              os.path.join(RAIZ, "host/pilha/pc.c"),
              os.path.join(fw, "src/rede.c"), os.path.join(fw, "src/rede_eco.c"),
              os.path.join(uip, "uip.c"), os.path.join(uip, "uip_arp.c"),
-             os.path.join(uip, "timer.c"), "-o", exe],
+             os.path.join(uip, "timer.c")] + extra + ["-o", exe],
             check=True, stderr=subprocess.DEVNULL)
         self.exe = exe
+        self.host = host
+        self.sem_log = False
         self.p = None
         self.ms = 0
         self.reinicia()
@@ -80,12 +88,18 @@ class Pilha:
         if self.p is not None:
             self.p.kill()
             self.p.wait()
+        env = dict(os.environ)
+        env.pop("PH_SEM_LOG", None)
+        if self.sem_log:
+            env["PH_SEM_LOG"] = "1"
         self.p = subprocess.Popen([self.exe], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True)
+                                  stderr=subprocess.PIPE, text=True, env=env)
         self.buf = b""
         self.ms = 0
         self.outros = 0
+        self.pedidos = []     # porta host: o que chegou ao despachante
+        self.log = []         # porta host: ("A"|"F", ip, motivo)
         if arp:
             # como o Linux faz antes do primeiro pacote: pergunta o MAC do
             # HSM, e o HSM aprende o do PC pela pergunta
@@ -123,6 +137,11 @@ class Pilha:
                 saida.append(Ether(bytes.fromhex(ln[2:])))
             elif ln.startswith("O "):
                 self.outros += 1
+            elif ln.startswith("D "):
+                self.pedidos.append(bytes.fromhex(ln[2:]))
+            elif ln.startswith("L "):
+                _, ev, ipx, mot = ln.split()
+                self.log.append((ev, ipx, int(mot)))
             else:
                 raise Morreu("linha inesperada: " + ln)
 
@@ -176,7 +195,7 @@ def soma_ok(pkt):
 class Conexao:
     """Um cliente TCP minimo, para conduzir a pilha passo a passo."""
 
-    def __init__(self, pl, sport=40000, opcoes=None):
+    def __init__(self, pl, sport=40000, opcoes=None, ack_vazio=True):
         self.pl = pl
         self.sport = sport
         self.seq = 1000
@@ -192,7 +211,8 @@ class Conexao:
         self.seq += 1
         self.ack = r[0][TCP].seq + 1
         r = pl.entra(self.seg("A"))
-        if r:
+        self.pos_ack = r
+        if r and ack_vazio:
             raise AssertionError("resposta inesperada ao ACK do handshake")
 
     def seg(self, flags, dados=b"", **k):
@@ -585,6 +605,219 @@ ATAQUES = [a_ip_comprimento_menor, a_ip_comprimento_maior, a_tcp_deslocamento,
            a_tcp_ack_invalido, a_arp_formato]
 
 
+# --- porta host (etapa 9.4): fw/src/porta_host.c, despachante de mentira ---
+
+CMD_MAX_PAYLOAD = 3072
+CMD_MAX_LEN = CMD_MAX_PAYLOAD + 1
+
+
+def h_completa(d):
+    return len(d) >= 2 and len(d) >= 2 + struct.unpack(">H", d[:2])[0]
+
+
+def h_junta(pl, c, r, voltas=12):
+    """Junta o que a porta host devolve ate uma resposta inteira,
+    confirmando cada segmento."""
+    dados = c.confirma(r)
+    for _ in range(voltas):
+        if h_completa(dados):
+            break
+        dados += c.confirma(pl.entra(c.seg("A")))
+    return dados
+
+
+def h_pede(pl, c, msg, partes=None):
+    quadro = struct.pack(">H", len(msg)) + msg
+    r = []
+    for p in (partes or [quadro]):
+        r += c.envia(p)
+    return h_junta(pl, c, r)
+
+
+def h_resp(msg):
+    """A resposta do despachante de mentira (host/pilha/pc.c)."""
+    m = bytearray(msg[:CMD_MAX_PAYLOAD])
+    if len(m) >= 2:
+        m[1] += 1
+    return struct.pack(">H", len(m)) + bytes(m)
+
+
+def h_fechou(pl, c, r, voltas=6):
+    """1 se a pilha fechou esta conexao (FIN ou RST). Com FIN, o cliente
+    fecha tambem, como o Linux faria, e a pilha chega ao fim da conexao."""
+    for _ in range(voltas):
+        for q in r:
+            if TCP in q and q[TCP].dport == c.sport:
+                if q[TCP].flags & 0x04:
+                    return True
+                if q[TCP].flags & 0x01:
+                    c.ack = q[TCP].seq + len(bytes(q[TCP].payload)) + 1
+                    pl.entra(c.seg("FA"))
+                    c.seq += 1
+                    return True
+        r = pl.entra(c.seg("A"))
+    return False
+
+
+def h_eco(pl):
+    c = Conexao(pl)
+    if pl.log != [("A", IP_PC, 0)]:
+        return "abertura fora do log: %r" % pl.log
+    d = h_pede(pl, c, b"D0abc")
+    if d != h_resp(b"D0abc"):
+        return "resposta %r" % d
+    if pl.pedidos != [b"D0abc"]:
+        return "pedidos %r" % pl.pedidos
+    # outro pedido na mesma conexao
+    d = h_pede(pl, c, b"K2" + b"x" * 200)
+    if d != h_resp(b"K2" + b"x" * 200):
+        return "segundo pedido"
+
+
+def h_cortes(pl):
+    """O pedido chega em pedacos: o LEN partido, a mensagem em tres."""
+    c = Conexao(pl)
+    msg = b"C0" + bytes(range(0x30, 0x7e))
+    q = struct.pack(">H", len(msg)) + msg
+    d = h_pede(pl, c, msg, [q[:1], q[1:3], q[3:40], q[40:]])
+    if d != h_resp(msg):
+        return "resposta %r" % d[:20]
+
+
+def h_maiores(pl):
+    """O maior pedido (CMD_MAX_LEN, tres segmentos) e a maior resposta
+    (CMD_MAX_PAYLOAD + 2 bytes, tres segmentos) passam inteiros."""
+    c = Conexao(pl)
+    msg = b"K6" + bytes(0x30 + (i % 70) for i in range(CMD_MAX_LEN - 2))
+    q = struct.pack(">H", len(msg)) + msg
+    d = h_pede(pl, c, msg, [q[i:i + MSS] for i in range(0, len(q), MSS)])
+    if pl.pedidos != [msg]:
+        return "o pedido maximo nao chegou inteiro"
+    if d != h_resp(msg):
+        return "resposta ao pedido maximo: %d bytes" % len(d)
+    d = h_pede(pl, c, b"ZZ")
+    esperado = bytes(ord("A") + (i % 26) for i in range(CMD_MAX_PAYLOAD))
+    if d != struct.pack(">H", CMD_MAX_PAYLOAD) + esperado:
+        return "resposta maxima: %d bytes" % len(d)
+
+
+def h_seguidos(pl):
+    """Dois pedidos no mesmo segmento, sem esperar a resposta: os dois
+    sao atendidos, em ordem."""
+    c = Conexao(pl)
+    a, b = b"M0um", b"M2dois"
+    q = struct.pack(">H", len(a)) + a + struct.pack(">H", len(b)) + b
+    d = h_junta(pl, c, c.envia(q))
+    if not d.startswith(h_resp(a)):
+        return "primeira resposta %r" % d
+    d = d[len(h_resp(a)):]
+    for _ in range(12):
+        if h_completa(d):
+            break
+        d += c.confirma(pl.entra(c.seg("A")))
+    if d != h_resp(b):
+        return "segunda resposta %r" % d
+    if pl.pedidos != [a, b]:
+        return "pedidos %r" % pl.pedidos
+
+
+def h_recusa(pl, quadro, motivo=1):
+    c = Conexao(pl)
+    r = c.envia(quadro)
+    if not h_fechou(pl, c, r):
+        return "a conexao nao fechou"
+    if pl.pedidos:
+        return "chegou ao despachante: %r" % pl.pedidos
+    if ("F", IP_PC, motivo) not in pl.log:
+        return "fechamento fora do log: %r" % pl.log
+
+
+def h_binario(pl):
+    """Um opcode binario de console (0x01, PING; 0x81, NET_SET) nao passa
+    pela rede."""
+    for op in (0x01, 0x20, 0x81):
+        f = h_recusa(pl, struct.pack(">HB", 5, op) + b"\0" * 4)
+        if f:
+            return "opcode 0x%02x: %s" % (op, f)
+        pl.reinicia()
+
+
+def h_len(pl):
+    for n in (0, CMD_MAX_LEN + 1, 0xFFFF):
+        f = h_recusa(pl, struct.pack(">H", n) + b"D0")
+        if f:
+            return "LEN %d: %s" % (n, f)
+        pl.reinicia()
+
+
+def h_excesso(pl):
+    """Mais que um pedido maximo esperando: fecha."""
+    c = Conexao(pl)
+    msg = b"D0" + b"y" * (CMD_MAX_LEN - 2)
+    q = struct.pack(">H", len(msg)) + msg + struct.pack(">H", 4) + b"D0zz"
+    r = []
+    for i in range(0, len(q), MSS):
+        r += c.envia(q[i:i + MSS])
+    # o terceiro segmento termina o primeiro pedido e traz o comeco do
+    # segundo: nao cabe no buffer, e a conexao fecha sem atender nenhum
+    if not h_fechou(pl, c, r):
+        return "a conexao nao fechou"
+    if pl.pedidos or ("F", IP_PC, 1) not in pl.log:
+        return "pedidos %d, log %r" % (len(pl.pedidos), pl.log)
+
+
+def h_prazo(pl):
+    """Pedido comecado que nao termina: fecha depois do prazo."""
+    c = Conexao(pl)
+    r = c.envia(struct.pack(">H", 10) + b"D0a")
+    if h_fechou(pl, c, r, voltas=1):
+        return "fechou antes do prazo"
+    r = pl.avanca(4000)
+    if h_fechou(pl, c, r, voltas=1):
+        return "fechou antes do prazo (4 s)"
+    r = pl.avanca(1500)
+    if not h_fechou(pl, c, r):
+        return "nao fechou depois de 5,5 s"
+    if ("F", IP_PC, 2) not in pl.log or pl.pedidos:
+        return "log %r, pedidos %r" % (pl.log, pl.pedidos)
+
+
+def h_fim(pl):
+    """O cliente fecha: o fechamento entra no log, e outra conexao abre."""
+    c = Conexao(pl)
+    h_pede(pl, c, b"D0")
+    r = pl.entra(c.seg("FA"))
+    c.seq += 1
+    c.ack += 1
+    pl.entra(c.seg("A"))
+    if pl.log != [("A", IP_PC, 0), ("F", IP_PC, 0)]:
+        return "log %r" % pl.log
+    c2 = Conexao(pl, sport=40003)
+    if h_pede(pl, c2, b"D0") != h_resp(b"D0"):
+        return "segunda conexao"
+    if len(pl.log) != 3:
+        return "segunda abertura fora do log"
+
+
+def h_sem_log(pl):
+    """Sem o registro de abertura, a conexao fecha sem atender nada."""
+    pl.sem_log = True
+    try:
+        pl.reinicia()
+        c = Conexao(pl, ack_vazio=False)
+        r = c.pos_ack + c.envia(struct.pack(">H", 2) + b"D0")
+        if not h_fechou(pl, c, r):
+            return "a conexao nao fechou"
+        if pl.pedidos:
+            return "atendeu sem log: %r" % pl.pedidos
+    finally:
+        pl.sem_log = False
+
+
+HOST = [h_eco, h_cortes, h_maiores, h_seguidos, h_binario, h_len, h_excesso,
+        h_prazo, h_fim, h_sem_log]
+
+
 def roda(pl, caso):
     try:
         pl.reinicia(arp=caso not in (t_arp, t_arp_aprende))
@@ -624,6 +857,17 @@ def main():
                 print("%-26s %s" % (caso.__name__, "ok" if f is None else "FALHA: " + f))
                 falhas += f is not None
             print("%d casos, %d falhas" % (len(CASOS + ATAQUES), falhas))
+            # a porta host (etapa 9.4), sobre a mesma pilha
+            ph = Pilha(False, host=True)
+            try:
+                for caso in HOST:
+                    f = roda(ph, caso)
+                    print("%-26s %s" % (caso.__name__,
+                                        "ok" if f is None else "FALHA: " + f))
+                    falhas += f is not None
+            finally:
+                ph.fecha()
+            print("%d casos da porta host" % len(HOST))
         else:
             # sem os patches, os ataques TEM de falhar
             for caso in ATAQUES:

@@ -795,7 +795,7 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
 | 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
 | 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
-| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | |
+| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Falta: o ASCII sair da UART (D4) |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de

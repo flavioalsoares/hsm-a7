@@ -21,6 +21,7 @@
 #include "cmd_ascii.h"
 #include "audit_log.h"
 #include "persist.h"
+#include "porta_host.h"
 #include "redecfg.h"
 #include "flash.h"
 #include "drbg.h"
@@ -1790,6 +1791,42 @@ static void dispatch_ascii(void)
     wipe(g_out, sizeof(g_out));
     wipe(g_rx, sizeof(g_rx));
     rx_reset();
+}
+
+/* ------------------------------------------------------------------ */
+/* Porta host na Ethernet (fase 9, etapa 9.4)                          */
+/* ------------------------------------------------------------------ */
+
+/* O que fw/src/porta_host.c pede da plataforma. O pedido que chega pela
+ * rede vai para o MESMO despachante ASCII da UART, e a resposta usa o mesmo
+ * g_out: o laco e unico, e um pedido termina antes de o outro comecar. */
+uint16_t porta_host_executa(const uint8_t *msg, uint16_t n,
+                            const uint8_t **resp)
+{
+    uint16_t rn = 0u;
+
+    ascii_despacha(msg, n, g_out, (uint16_t)sizeof g_out, &rn);
+    *resp = g_out;
+    return rn;
+}
+
+void porta_host_limpa(void)
+{
+    wipe(g_out, sizeof(g_out));
+}
+
+/* Abrir e fechar a conexao vao para o log com o IP do outro lado. O
+ * resultado e gravado logo: o registro conta o evento, nao um comando. */
+int porta_host_registra(int abriu, const uint8_t ip[4], uint8_t motivo)
+{
+    uint32_t seq;
+    uint8_t  cmd = abriu ? LOG_CMD_TCP_ABRE : LOG_CMD_TCP_FECHA;
+
+    if (log_registra_extra(cmd, (uint8_t)state_get(), abriu ? 0u : motivo,
+                           ip, &seq) != 0) {
+        return -1;
+    }
+    return (log_resultado(seq, 0x00u) == 0) ? 0 : -1;
 }
 
 static void rx_byte(uint8_t b)

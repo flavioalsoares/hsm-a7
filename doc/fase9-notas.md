@@ -407,3 +407,83 @@ com 5 ecos; eco TCP de 1, 100, 1460, 1461, 5000 e 65 536 bytes (o maior em
 entraram e 274 saíram.
 
 ✅ **Etapa 9.3 completa.** Próxima: 9.4, os comandos ASCII pela rede.
+
+## Etapa 9.4 — a porta host na Ethernet
+
+*Começada em 2026-12-02, no branch `ethernet-9.4`.* O firmware de produção
+liga a pilha no boot e atende na porta TCP o mesmo ASCII da UART. O
+`hsmhost.py` conecta direto na placa (`10.10.10.10:1500` por padrão), sem o
+`hsm_ponte.py`. O ASCII continua também na UART até o fim da fase (D4).
+
+### Como funciona
+
+| Arquivo | O que faz |
+|---|---|
+| `fw/src/porta_host.c` | O serviço da porta: monta o pedido (LEN(2) + mensagem, o enquadramento da fase 5) a partir dos segmentos, entrega ao despachante ASCII e põe a resposta inteira na fila de saída. Não usa nada do NEORV32: roda também no PC |
+| `fw/src/cmd.c` | `porta_host_executa()` chama o mesmo `ascii_despacha()` da UART, com o mesmo `g_out`; `porta_host_registra()` grava a conexão no log |
+| `fw/src/rede.c` | Fila de saída de 3076 bytes (cabe a maior resposta inteira), o IP do outro lado, e janela zero quando o serviço está ocupado |
+| `fw/src/main.c` | Na produção, depois do POST e do registro de boot: `porta_host_inicio()` com a configuração em vigor. Não espera o link |
+
+- **Um pedido por vez.** O pedido seguinte só é executado com a resposta
+  anterior confirmada pelo outro lado. Enquanto isso, a pilha anuncia janela
+  zero.
+- **Só o ASCII passa.** Fecham a conexão, sem resposta: primeiro byte que não
+  é `'0'`..`'~'` (um opcode de console), LEN fora de 1..3073, pedido que não
+  termina em 5 s (`PORTA_HOST_PRAZO_MS`), e bytes de pedidos seguidos que não
+  cabem no buffer de um pedido máximo.
+- **Log** (decisão do usuário, 2026-12-02): abrir e fechar a conexão entram no
+  log, com o IP do outro lado nos bytes 8 a 11 do registro (antes,
+  reservados). Códigos `0x0D TCP_ABRE` e `0x0E TCP_FECHA`, que não são
+  opcodes. O argumento do fechamento é o motivo: 0 normal, 1 pedido recusado,
+  2 prazo, 3 sem log. Sem o registro de abertura, a conexão fecha sem atender
+  nada.
+- **Estados:** a rede aceita conexão em todos; o despachante recusa o que o
+  estado não permite. Em `TAMPERED` sem DRBG, a conexão não abre (o número de
+  sequência inicial vem do DRBG).
+
+Firmware de produção: 81 588 bytes de código, 27 720 de `bss` (+7,9 KB:
+`uip_buf`, a fila de saída e o buffer do pedido). Sobram cerca de 4,9 KB de
+DMEM para a pilha de chamadas (eram 12,9 KB). A maior moldura medida com
+`-fstack-usage` é de 336 bytes (`h_k0`, `h_a2`).
+
+### Testes
+
+| Teste | Onde | O que prova |
+|---|---|---|
+| `host/test_pilha.py` | PC, 2 s | 10 casos da porta host, com um despachante de mentira: pedido partido em 4 pedaços, pedido e resposta máximos (3 segmentos cada), dois pedidos no mesmo segmento, opcodes de console, LEN impossível, excesso, prazo, fechamento pelo cliente, sem log. Tirar a checagem do primeiro byte, ou alongar o prazo, faz o caso falhar |
+| `tb_eth_host` | xsim, 43 min | Firmware de produção: ARP sem esperar o link; D0 e K0 pela rede antes da cerimônia; cerimônia pela UART com a conexão aberta; K0, K2, C0 e C2 pela rede; o mesmo K2 e o mesmo C0 pela UART dão o mesmo resultado; opcode de console pela rede fecha; o log com as conexões e o IP |
+| `host/porta_rede.py` | placa, 6 s | As recusas e o prazo de 5 s, contra a placa |
+| `regressao.py --rede` | placa | Os comandos ASCII pela Ethernet; o console na UART |
+
+⚠ **O `tb_eth_host` não prova o prazo de 5 s.** O relógio do firmware anda em
+tempo real na simulação (só o debounce é encolhido), e 5 s simulados custariam
+cerca de 30 h. O prazo é provado no PC e na placa (decisão do usuário,
+2026-12-02). A primeira versão do testbench esperava o prazo em 5 ms e
+falhou por isso.
+
+**A medida para a D4:** o mesmo `K2` de 150 bytes levou **1,98 ms pela rede e
+16,43 ms pela UART**, em tempo simulado.
+
+### Resultado
+
+**Simulação (2026-12-02):** `tb_eth_host` PASS em 43 min; `tb_soc_silent` e
+`tb_uart_frame` PASS com a produção nova (os pinos Ethernet soltos não
+atrapalham a produção que agora lê o MAC).
+
+**Placa (2026-12-02):** bitstream com timing +0,400 ns, 0 critical warnings.
+
+| Passo | Resultado |
+|---|---|
+| `hsmtool build` | CONFERE, v0.9.0, 81 588 bytes, SHA-256 `90c087c0…` |
+| `ping` | 3 de 3, cerca de 0,2 ms |
+| `hsmhost.py diag` pela rede | `OPERATIONAL`, v0.9.0 |
+| `porta_rede.py` | PASS; o prazo fechou em 5,00 s |
+| `regressao.py --rede` | **23 passos em 273 s: PASS** (pela serial, 482 s) |
+| Log | `TCP_ABRE` e `TCP_FECHA` com `10.10.10.1`; motivos "pedido recusado" e "prazo" onde deviam |
+
+⚠ **O anel do log enche numa regressão.** Uma rodada grava perto de 4 000
+registros, e os 4096 do anel passam por cima do que veio antes. Para ver os
+registros de um teste, leia o log logo depois dele.
+
+⚠ **A primeira gravação não deu rede:** a `enp3s0` estava ligada ao NAS, a
+1000 Mbit/s. Com o cabo direto na placa, o link sobe a 100 Mbit/s.

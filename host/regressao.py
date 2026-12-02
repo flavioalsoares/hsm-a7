@@ -32,6 +32,9 @@ E a LMK de desenvolvimento desta placa. Um host de verdade nunca a tem.
 log de auditoria. Nao apaga chave nenhuma.
 
 ⚠ Com a ponte TCP rodando, a serial esta ocupada: pare a ponte antes.
+
+Com --rede (etapa 9.4), os comandos ASCII vao pela Ethernet, direto ao IP da
+placa, e o console continua na serial.
 """
 
 import argparse
@@ -61,12 +64,17 @@ def main(argv=None):
     ap.add_argument("--rapido", action="store_true",
                     help="menos voltas em cada teste")
     ap.add_argument("--porta", default=None, help="porta serial")
+    ap.add_argument("--rede", nargs="?", const="10.10.10.10:1500",
+                    default=None, metavar="IP:PORTA",
+                    help="a porta host pela Ethernet (etapa 9.4; padrao "
+                         "10.10.10.10:1500); sem ela, pela serial")
     a = ap.parse_args(argv)
 
     porta = ["--port", a.porta] if a.porta else []
     porta_h = ["--porta", a.porta] if a.porta else []
     tool = ["hsmtool.py"] + porta
-    host = ["hsmhost.py", "--serial"] + porta_h
+    host = (["hsmhost.py", "--tcp", a.rede] if a.rede
+            else ["hsmhost.py", "--serial"] + porta_h)
     n = (lambda cheio, curto: str(curto if a.rapido else cheio))
 
     # (nome, comando, prazo em s, textos que a saida TEM de conter)
@@ -82,6 +90,10 @@ def main(argv=None):
         ("configuracao de rede (NET_READ)", tool + ["net-show"], 20,
          ["em vigor", "MAC      : 02:48:53:4D:00:01"]),
         ("porta host", host + ["diag"], 20, ["OPERATIONAL"]),
+    ] + ([
+        ("porta host na rede: recusas e prazo de 5 s",
+         ["porta_rede.py", "--tcp", a.rede], 60, ["PASS"]),
+    ] if a.rede else []) + [
         ("chaves simetricas (K0 K2 K4 K6 C0 C2 M0 M2)",
          host + ["confere", "--lmk", a.lmk, "-n", n(50, 5)], 900,
          ["voltas conferidas"]),

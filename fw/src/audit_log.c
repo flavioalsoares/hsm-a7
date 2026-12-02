@@ -89,6 +89,14 @@ void log_init(void)
 int log_registra(uint8_t comando, uint8_t estado, uint8_t argumento,
                  uint32_t *seq)
 {
+    static const uint8_t zero[4] = { 0u, 0u, 0u, 0u };
+
+    return log_registra_extra(comando, estado, argumento, zero, seq);
+}
+
+int log_registra_extra(uint8_t comando, uint8_t estado, uint8_t argumento,
+                       const uint8_t extra[4], uint32_t *seq)
+{
     uint8_t  r[LOG_REG_LEN];
     uint32_t a, c;
     uint8_t  i;
@@ -115,7 +123,7 @@ int log_registra(uint8_t comando, uint8_t estado, uint8_t argumento,
     r[6] = argumento;
     r[7] = LOG_PENDENTE;
     for (i = 8u; i < 12u; i++) {
-        r[i] = 0u;
+        r[i] = extra[i - 8u];
     }
     c = crc_reg(r);
     r[12] = (uint8_t)(c >> 24);

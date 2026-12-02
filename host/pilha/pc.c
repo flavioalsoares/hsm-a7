@@ -10,6 +10,15 @@
  *
  * Argumento opcional: o IP da pilha (padrao 10.10.10.10).
  *
+ * Compilado com -DPC_PORTA_HOST, o servico da porta e o da porta host
+ * (fw/src/porta_host.c, etapa 9.4), e nao o eco. O despachante ASCII e
+ * trocado por um de mentira: a resposta e o pedido com o segundo caractere
+ * somado de 1 ("D0abc" -> "D1abc"); o pedido "ZZ" devolve a resposta mais
+ * longa, CMD_MAX_PAYLOAD bytes. Linhas a mais na saida:
+ *   D <hex>          um pedido chegou ao despachante
+ *   L A|F <ip> <m>   registro de log: abertura ou fechamento, IP, motivo
+ * Com a variavel PH_SEM_LOG no ambiente, o registro de log falha.
+ *
  * Depois de cada comando, uma linha "S <hex>" por quadro que a pilha enviou,
  * e uma linha ".".
  *
@@ -27,6 +36,10 @@
 #include "rede.h"
 #include "rede_eco.h"
 #include "clock.h"
+#ifdef PC_PORTA_HOST
+#include "cmd.h"
+#include "porta_host.h"
+#endif
 
 static uint8_t  g_ent[2048];
 static int      g_ent_n = -1;
@@ -72,6 +85,52 @@ int rede_aleatorio(uint8_t *b, uint32_t n)
     return (getrandom(b, n, 0) == (ssize_t)n) ? 0 : -1;
 }
 
+#ifdef PC_PORTA_HOST
+static uint8_t g_resp[CMD_MAX_PAYLOAD];
+
+uint16_t porta_host_executa(const uint8_t *msg, uint16_t n,
+                            const uint8_t **resp)
+{
+    uint16_t i;
+
+    printf("D ");
+    for (i = 0; i < n; i++) {
+        printf("%02x", msg[i]);
+    }
+    printf("\n");
+    *resp = g_resp;
+    if ((n >= 2u) && (msg[0] == 'Z') && (msg[1] == 'Z')) {
+        for (i = 0; i < CMD_MAX_PAYLOAD; i++) {
+            g_resp[i] = (uint8_t)('A' + (i % 26u));
+        }
+        return CMD_MAX_PAYLOAD;
+    }
+    if (n > CMD_MAX_PAYLOAD) {
+        n = CMD_MAX_PAYLOAD;
+    }
+    memcpy(g_resp, msg, n);
+    if (n >= 2u) {
+        g_resp[1] = (uint8_t)(g_resp[1] + 1u);
+    }
+    return n;
+}
+
+void porta_host_limpa(void)
+{
+    memset(g_resp, 0, sizeof g_resp);
+}
+
+int porta_host_registra(int abriu, const uint8_t ip[4], uint8_t motivo)
+{
+    if (getenv("PH_SEM_LOG") != NULL) {
+        return -1;
+    }
+    printf("L %c %u.%u.%u.%u %u\n", abriu ? 'A' : 'F',
+           ip[0], ip[1], ip[2], ip[3], (unsigned)motivo);
+    return 0;
+}
+#endif
+
 static void outro(uint8_t *q, uint16_t n)
 {
     printf("O %u\n", (unsigned)n);
@@ -101,7 +160,14 @@ int main(int argc, char **argv)
     }
     srv.outro_quadro = outro;
     setvbuf(stdout, NULL, _IOLBF, 0);
+#ifdef PC_PORTA_HOST
+    (void)srv;
+    porta_host_inicio(&cfg);
+#define POLL() porta_host_poll()
+#else
     rede_inicio(&cfg, &srv);
+#define POLL() rede_poll()
+#endif
 
     while (fgets(linha, sizeof linha, stdin) != NULL) {
         if (linha[0] == 'E') {
@@ -116,9 +182,9 @@ int main(int argc, char **argv)
             if (n >= ETH_QUADRO_MIN && n <= ETH_QUADRO_MAX) {
                 g_ent_n = (int)n;
             }
-            rede_poll();
+            POLL();
         } else if (linha[0] == 'P') {
-            rede_poll();
+            POLL();
         } else if (linha[0] == 'T') {
             g_ms = (uint32_t)strtoul(&linha[2], NULL, 10);
         }

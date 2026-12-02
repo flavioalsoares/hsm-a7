@@ -997,6 +997,7 @@ OPCODE_NAMES = {
     0x26: "SET_STATE", 0x27: "ENCRYPT", 0x28: "DECRYPT",
     0x29: "MAC_GENERATE", 0x2A: "MAC_VERIFY", 0x2B: "DELETE_KEY",
     0x2C: "KEY_FROM_COMPONENTS", 0x2F: "ZEROIZE", 0x2E: "ENV_READ",
+    0x0D: "TCP_ABRE", 0x0E: "TCP_FECHA",
     0x0F: "TAMPER", 0x80: "TABELA_AUTORIZA", 0x81: "NET_SET",
 }
 ESTADO_NOMES = {0: "Uni", 1: "Aut", 2: "OPE", 3: "tPr"}
@@ -1107,6 +1108,14 @@ def cmd_audit(client, args):
                 detalhe = ", ".join(extra)
             elif op == 0x0F:
                 detalhe = ", ".join(env_causas(arg))
+            elif op in (0x0D, 0x0E):
+                # Porta host na Ethernet (etapa 9.4): o IP do outro lado
+                # nos bytes 8..11; no fechamento, o motivo.
+                detalhe = "%d.%d.%d.%d" % tuple(r[8:12])
+                if op == 0x0E:
+                    detalhe += {0: "", 1: ", pedido recusado",
+                                2: ", prazo", 3: ", sem log"}.get(
+                                    arg, ", motivo %d" % arg)
             elif 0x30 <= op <= 0x7E:
                 # Porta host (fase 5): os dois caracteres do comando ASCII
                 # e o codigo de erro dele, em decimal.
