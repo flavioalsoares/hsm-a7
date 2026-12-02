@@ -785,7 +785,7 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 |---|---|---|
 | 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
 | 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | simulada em 2026-11-30; falta a suíte e a placa |
-| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | em andamento: pilha com 5 patches, provada no PC (`host/test_pilha.py`) |
+| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | em andamento: pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing) e no `tb_eth_tcp`; falta a placa |
 | 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
 

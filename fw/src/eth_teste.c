@@ -14,7 +14,10 @@
  *      fora da janela do MAC tomam excecao de acesso, e um salto para
  *      dentro do buffer de recepcao toma excecao de busca de instrucao
  *                                                       "[eth] dec ok"
- *   3. programa o MAC e espera o link, ate 500 ms       "[eth] link ok"
+ *   3. programa o MAC e espera o link, ate 5 s          "[eth] link ok"
+ *      O PHY real leva de 2 a 3 s para negociar (o modelo da simulacao,
+ *      cerca de 140 ms). Sem link no prazo, avisa "[eth] link FALHA" e
+ *      liga a pilha mesmo assim: o link que subir depois ainda serve.
  *
  *   4. liga a pilha TCP/IP (fw/src/rede.c, etapa 9.3) com a configuracao
  *      em vigor (a gravada pelo NET_SET, ou a de fabrica: 10.10.10.10/24,
@@ -108,15 +111,15 @@ void eth_teste_inicio(void)
     eth_mac_define(g_mac);
 
     fim = neorv32_clint_time_get() +
-          (uint64_t)neorv32_sysinfo_get_clk() / 2u;          /* 500 ms */
+          (uint64_t)neorv32_sysinfo_get_clk() * 5u;          /* 5 s */
     while ((eth_estado() & (ETH_EST_LINK | ETH_EST_100)) !=
            (ETH_EST_LINK | ETH_EST_100)) {
         if (neorv32_clint_time_get() > fim) {
-            linha("[eth] link FALHA");
-            return;
+            break;
         }
     }
-    linha("[eth] link ok");
+    linha(((eth_estado() & (ETH_EST_LINK | ETH_EST_100)) ==
+           (ETH_EST_LINK | ETH_EST_100)) ? "[eth] link ok" : "[eth] link FALHA");
 
     (void)redecfg_vigor(&g_cfg);
     g_srv = rede_eco;
