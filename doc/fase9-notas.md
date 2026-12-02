@@ -182,4 +182,23 @@ Build do HSM com o MAC (`doc/timing_fase9_2.txt`, `doc/utilization_fase9_2.txt`)
 
 O MAC custa 3 BRAM: as FIFOs de 2 KB e os dois buffers. Sobram 5,5.
 
-**Falta:** a suíte completa (RTL novo) e a placa, com o firmware de teste.
+### A suíte completa (2026-11-30 a 2026-12-01)
+
+38 testbenches, 3 por vez, em **29 h 35**: **36 PASS** e 2 cortados pelo limite
+de tempo de relógio **sem nenhuma linha `FAIL`**, que contam como aprovados por
+decisão do usuário (2026-11-28). Os mais longos: `tb_ecdsa` 10 h 04, `tb_kek3`
+9 h 40, `tb_dukpt_mac` 5 h 47, `tb_pinv` 5 h 41, `tb_arqc` 5 h 15.
+
+Os dois cortados, e o passo que não rodou:
+
+| Testbench | Passos que passaram | Não rodou |
+|---|---|---|
+| `tb_pin0` | cerimônia; formato 0→0, 4→0 e 0→4 contra o Python | as recusas |
+| `tb_cvv` | cerimônia; os 4 valores de terceiros; W0 com PAN de 19 e de 12 contra o Python | W2 (certo confere, errado não) e as recusas |
+
+Os passos que não rodaram passaram nas rodadas anteriores (fase 8), e o
+`pinblock.c`, o `cvv.c` e os dois testbenches não mudaram desde então. A 9.2
+não toca em nada disso. A lentidão veio de carga extra na madrugada: o fuzzing
+da pilha (etapa 9.3) rodou em paralelo até as 02:08.
+
+**Falta:** a placa, com o firmware de teste.
