@@ -18,9 +18,17 @@ codigo deles permanece sob as respectivas licencas:
   SHA-256   BSD-2-Clause   Copyright (c) 2013 Joachim Strombergson
                            github.com/secworks/sha256  (commit 837c5cc)
 
+  verilog-ethernet
+            MIT            Copyright (c) 2014-2019 Alex Forencich
+                           github.com/alexforencich/verilog-ethernet
+                           (commit 77320a9)
+
+  uIP       BSD-3-Clause   Copyright (c) 2001-2003 Adam Dunkels
+                           github.com/adamdunkels/uip  (tag uip-1-0)
+
 Modificacoes ao SHA-256 vivem em patches/sha256/ e sao aplicadas sobre uma
-COPIA em build/patched/. O submodulo permanece byte a byte igual ao
-upstream.
+COPIA em build/patched/; as da uIP, em patches/uip/, sobre uma COPIA em
+build/uip/. Os submodulos permanecem byte a byte iguais ao upstream.
 
 Detalhes, e a situacao de patente dos algoritmos implementados, em
 THIRD-PARTY.md.

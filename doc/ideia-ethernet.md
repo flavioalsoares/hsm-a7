@@ -1,8 +1,10 @@
 # Ideia: porta host em Ethernet, com TCP/IP na placa
 
-*Ideia registrada em 2026-11-25, a pedido do usuário. **Não implementada.** É
-a candidata mais forte a uma fase 9, porque fecha o desvio que o `PLANO.md`
-chama de aderência, e não de melhoria: console e host separados.*
+*Ideia registrada em 2026-11-25, a pedido do usuário. **Virou a fase 9**, em
+2026-11-30, no branch `ethernet`: o que já existe está no `PLANO.md` (fase 9),
+em `doc/fase9-notas.md` e no manual, seção 32. Este texto fica como a análise
+que levou à decisão; as tabelas de recursos e de pinagem abaixo são de antes
+da implementação.*
 
 ## A pergunta
 

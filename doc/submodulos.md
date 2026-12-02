@@ -10,11 +10,19 @@ Como este projeto lida com código de terceiros. A regra curta está no
 | `third_party/neorv32` | v1.13.3 | `b217ead5` | **nenhuma** |
 | `third_party/aes` | — | `80dc4718` | **nenhuma** |
 | `third_party/sha256` | — | `837c5cc3` | **nenhuma** |
+| `third_party/verilog-ethernet` | — | `77320a94` | **nenhuma** (fase 9; só o MAC MII com FIFOs, lista em `scripts/eth-files.txt`) |
+| `third_party/uip` | `uip-1-0` | `a49def74` | **nenhuma** no submódulo; nove patches em `patches/uip/`, aplicados por `scripts/uip-prep.sh` numa cópia em `build/uip/` |
 
 Os dois cores de cripto (secworks) estão fixados por **SHA de commit**, não
 por tag: o `aes` não publica tags, e a única do `sha256` é de 2023. SHA de
 commit é igualmente imutável — o que se queria evitar era seguir um *branch*,
 que se move.
+
+O `verilog-ethernet` também não tem tags, e não recebe mais manutenção: o
+sucessor do mesmo autor muda de linguagem e de licença. A uIP está no fim da
+vida (alerta da CISA ICSA-20-343-01), e por isso as falhas publicadas dela
+são corrigidas aqui, por patch, e nunca no submódulo. Ver
+`doc/fase9-notas.md`.
 
 ## Por que não se edita `third_party/` direto
 

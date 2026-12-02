@@ -182,7 +182,12 @@ Build do HSM com o MAC (`doc/timing_fase9_2.txt`, `doc/utilization_fase9_2.txt`)
 
 O MAC custa 3 BRAM: as FIFOs de 2 KB e os dois buffers. Sobram 5,5.
 
-**Falta:** a suíte completa (RTL novo) e a placa, com o firmware de teste.
+**Suíte completa (RTL novo), 2026-12-01:** 38 testbenches em 29 h 35, 3 por
+vez, **sem `FAIL`**. `tb_pin0` e `tb_cvv` passaram dos 14 400 s sem falha, no
+último passo (as recusas): aprovados pela regra de timeout sem `FAIL`. Os dois
+já passam de 4 h mesmo sem outra carga na máquina.
+
+**Falta:** a placa, com o firmware de teste.
 
 ## Etapa 9.3 — a pilha TCP/IP
 

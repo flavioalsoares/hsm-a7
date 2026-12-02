@@ -3,13 +3,13 @@
 HSM educacional em FPGA (Artix-7 XC7A35T, QMTECH). Projeto **didatico**:
 o objetivo e entender como um HSM funciona construindo um de brinquedo.
 
-**Este dispositivo nao e um HSM.** Sem PUF, sem malha antitamper, sem
-sensores, sem RNG certificado, sem validacao FIPS/PCI. Nenhuma chave de
+**Este dispositivo nao e um HSM.** Sem malha antitamper, sem involucro com
+deteccao de violacao, sem RNG certificado, sem validacao FIPS/PCI. Nenhuma chave de
 producao entra aqui.
 
 ## Para aprender o assunto
 
-**[`doc/hsm-a7-manual.pdf`](doc/hsm-a7-manual.pdf)** — 71 paginas.
+**[`doc/hsm-a7-manual.pdf`](doc/hsm-a7-manual.pdf)**.
 
   I-II   como um HSM funciona: fronteira, hierarquia de chaves, cerimonia
          de LMK, key blocks, maquina de estados, aleatoriedade, self-test
@@ -17,7 +17,7 @@ producao entra aqui.
          de falha, antitamper
   IV     certificacao: FIPS 140-3, PCI, Common Criteria
   V      cada peca deste projeto e o que ela e num HSM real
-  VI     o caminho ate a fase 7
+  VI     as funcoes, fase a fase, ate a fase 9 (a porta Ethernet)
   VII    criptografia de pagamento: PIN blocks ISO 9564 (formatos 0, 1, 3
          e 4), traducao de PIN, PVV e IBM 3624, decimalizacao, DUKPT TDES
          e AES, DES e 3DES -- e o que o equipamento faz deste dominio
@@ -31,89 +31,23 @@ Fonte do manual em [`doc/manual/`](doc/manual/) (Markdown); o PDF sai de
 Antes de mexer no codigo, leia **PLANO.md** -- em especial a secao 0
 (restricoes invioláveis: nada de eFUSE, nunca).
 
-Estado: **fases 1 e 2 completas e validadas em hardware.** O POST roda a
-cada boot; falha leva o dispositivo a `TAMPERED`, e a partir dai so o
-`SELFTEST` responde.
+Estado, por fase (detalhes em `doc/faseN-notas.md`):
 
-```
-python3 host/hsmtool.py post        # reroda o POST no dispositivo
-  AES-256                ok
-  SHA-256                ok
-  HMAC-SHA-256           ok
-  CTR_DRBG               ok
-  TRNG / health tests    ok
-  CMAC-AES-256           ok
-  key store              ok
-  key block X9.143       ok
-```
+| Fase | Conteudo | Estado |
+|---|---|---|
+| 1 | SoC NEORV32, UART, protocolo de frames | validada em hardware |
+| 2 | AES, SHA, TRNG com health tests, CTR_DRBG, POST | validada em hardware |
+| 3 | key store, cerimonia de LMK, key block X9.143, zeroize | validada em hardware |
+| 4 | flash como memoria segura, log de auditoria | validada em hardware |
+| 5 | porta host ASCII, troca de chaves sob KEK | validada em hardware |
+| 6 | sensores, perda de lock, glitch, dupla execucao, BBRAM | validada em hardware |
+| 7 | RSA-2048 e ECDSA P-256 | validada em hardware |
+| 8 | criptografia de pagamento: 3DES, PIN, CVV, DUKPT, ARQC | fechada em 2026-11-28 |
+| 9 | porta Ethernet: MAC no SoC, pilha uIP, configuracao de rede | em andamento, no branch `ethernet` |
 
-Os cinco primeiros sao respostas conhecidas contra vetores oficiais do NIST
-e do IETF; os tres ultimos sao testes de **funcao critica**, que e coisa
-diferente -- nao ha "resposta conhecida" para instalar uma chave, ha
-propriedades que se falharem tornam o dispositivo perigoso sem parecer
-quebrado.
-
-O `post` zera a BRAM (o teste do key store instala e apaga chaves de
-verdade) e, desde a fase 4, restaura LMK, estado e chaves da flash em
-seguida.
-
-**Fase 3 em andamento**: CMAC, o key store em BRAM, a **cerimonia de LMK**, o
-**display de estado** e o **key block ANSI X9.143** estao prontos. Tres
-componentes por XOR, KCV a cada passo, dual control pelos dois botoes
-fisicos, e a placa soletrando `Uni`/`Aut`/`OPE`/`tPr` com o ponto decimal
-acendendo enquanto o dual control esta satisfeito.
-
-O key block foi escrito **duas vezes** -- em C no firmware, em Python no
-host, sobre bibliotecas diferentes -- para que as duas discordem quando
-alguem ler a norma errado.
-
-O `ZEROIZE` apaga tudo **e prova que apagou**, por duas vias independentes:
-uma varredura byte a byte no firmware, e o KCV no testbench -- refazendo a
-cerimonia e exigindo o mesmo vetor do NIST. Um unico bit sobrevivente da
-LMK mudaria o KCV.
-
-Os quatro comandos de chave (`GEN_KEY`, `EXPORT_KEY`, `IMPORT_KEY`,
-`KEY_INFO`) fecham o ida-e-volta: gerar dentro da fronteira, exportar
-embrulhado, reimportar, e o KCV volta igual. Nenhum deles exige dual
-control -- dual control e para cerimonia, nao para operacao.
-
-E `ENCRYPT`/`DECRYPT` fecham o resto: a chave e referida por **handle**, e
-o material nunca atravessa a linha. Compare com os comandos da fase 2, que
-recebiam a chave dentro do pedido. AES-CBC com IV explicito -- ECB para
-dados e o erro que a Parte III do manual usa como exemplo.
-
-`MAC_GENERATE`/`MAC_VERIFY` fecham o outro servico, com CMAC-AES e a chave
-por handle -- e foi o que permitiu remover o ultimo comando que aceitava
-chave em claro. **Nenhum comando deste dispositivo aceita mais chave em
-claro.**
-
-E dois que nao estavam no plano, e apareceram USANDO o equipamento:
-`DELETE_KEY` (devolve um slot, sem dual control) e `KEY_FROM_COMPONENTS`
-(a cerimonia da chave mestra aplicada a uma chave de trabalho -- o unico
-comando de operacao que pede os dois botoes).
-
-**Fase 4 em andamento** (`doc/fase4-notas.md`): a LMK, o estado e as chaves
-persistem na flash SPI, e cada comando que mexe em chave deixa um registro no
-**log de auditoria** (`hsmtool audit`), gravado antes de executar. A LMK fica
-em claro na flash, que o projeto *trata* como memoria segura: e uma decisao
-didatica, porque esta placa nao tem onde guarda-la protegida (sem eFUSE, BBRAM
-sem bateria, sem involucro com deteccao de violacao). A justificativa esta no
-topo das notas da fase. **Validada em hardware em 2026-10-18**: cerimonia,
-desligar e religar, e a placa volta em `OPERATIONAL` com as mesmas chaves.
-
-**Fase 5 em andamento** (`doc/fase5-notas.md`): a **porta host**, um command
-set ASCII como o de um HSM de pagamento, interpretado pelo firmware. O host
-guarda as chaves de trabalho como key blocks sob a LMK e as manda em cada
-comando; o dispositivo nao guarda nenhuma. O protocolo binario de antes vira
-o **console** (cerimonia, estado, log). `host/hsm_ponte.py` liga a UART a
-um socket TCP, e `host/hsmhost.py` e o cliente. Validada em hardware em
-2026-11-03: 100 de 100 voltas conferidas pelo Python contra AES e CMAC
-independentes.
-
-**Fase 6 em andamento** (`doc/fase6-notas.md`): temperatura e tensao fora da
-faixa, sensor parado ou perda de lock do MMCM apagam as chaves sozinhos e levam
-a `TAMPERED`. `hsmtool env` le os sensores. Validado na placa em 2026-11-05, com
-o alarme de temperatura disparado pelo JTAG.
+O POST roda a cada boot; falha leva o dispositivo a `TAMPERED`, e a partir
+dai ele so responde ao que explica por que. Nenhum comando aceita chave em
+claro: as chaves de trabalho viajam como key blocks sob a LMK.
 
 Documentacao do codigo: `doc/codigo-host.md` (Python) e
 `doc/codigo-firmware.md` (C).
@@ -138,6 +72,7 @@ sozinho nao traz biblioteca C:
 ```bash
 sudo apt install -y gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
 sudo apt install -y python3-serial          # CLI do host
+sudo apt install -y python3-scapy clang     # testes da pilha TCP/IP (fase 9)
 ```
 
 Vivado 2026.1 (o xsim tambem e usado na simulacao, por causa das unisims e
@@ -160,9 +95,9 @@ vivado -mode batch -source scripts/build.tcl
 binario ANTERIOR -- descoberto quando uma sabotagem deliberada do codigo
 passou na simulacao, porque o codigo sabotado nunca chegou a ser compilado.
 
-⚠ **`tb_keystore` leva ~30 min** e e o testbench mais lento da suite: ele
-manda key blocks de 144 caracteres a 115200 baud, e cada frame custa ~13 ms
-de tempo simulado.
+⚠ **A suite completa passa de 24 h**, com 3 testbenches por vez. A UART
+simulada ciclo a ciclo domina o tempo: cada frame de key block custa ~13 ms
+de tempo simulado. Os tempos de cada um ficam em `build/sim/tempos.csv`.
 
 ## Host
 
@@ -188,6 +123,10 @@ python3 host/hsmtool.py import-key <bloco>
 python3 host/hsmtool.py key-info 1
 python3 host/hsmtool.py keycycle --lmk <hex>   # o Python confere o firmware
 python3 host/hsmtool.py zeroize         # APAGA tudo (dual control)
+
+python3 host/hsmtool.py net-show        # configuracao de rede (fase 9)
+python3 host/hsmtool.py net-set --ip 10.10.10.20 --porta 1600
+python3 host/test_pilha.py              # sem placa: a pilha TCP/IP
 ```
 
 ⚠ **Aperte os dois botoes e olhe o display**: o ponto decimal acende
@@ -219,8 +158,9 @@ patente envolvida (nao ha: AES, SHA-256, HMAC, CMAC e CTR_DRBG sao normas
 livres de royalties, e as patentes de DES expiraram nos anos 1990), mas
 porque deixar isso por escrito custa nada.
 
-**Codigo de terceiros nao e redistribuido aqui.** NEORV32, AES e SHA-256
-entram como submodulos apontando para o upstream, sob BSD-3 e BSD-2. Ver
+**Codigo de terceiros nao e redistribuido aqui.** NEORV32, AES, SHA-256,
+verilog-ethernet e uIP entram como submodulos apontando para o upstream, sob
+BSD-3, BSD-2 e MIT. Ver
 `NOTICE` e **[`THIRD-PARTY.md`](THIRD-PARTY.md)**, que tambem registra a
 situacao de patente de cada algoritmo e por que implementar uma norma nao
 infringe o direito autoral do documento dela.
