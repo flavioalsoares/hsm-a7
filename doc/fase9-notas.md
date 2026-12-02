@@ -359,4 +359,24 @@ UART mostrou `[eth] link FALHA`, e a pilha não ligava: o `ping` dava
   primeiro SYN fica sem resposta; o Linux o repete depois de 1 s. Medido
   três vezes, sempre igual. Nenhum dado se perde.
 
+### Produção 0.9.0 na placa (2026-12-02)
+
+A placa voltou ao firmware de produção, agora o da 9.3, com `NET_SET` e
+`NET_READ`. A versão passou a `0.9.0` (decisão do usuário). A produção carrega
+a configuração de rede no boot e não liga a pilha: `ping` e porta 1500 não
+respondem, como devem até a 9.4.
+
+| Passo | Resultado |
+|---|---|
+| Simulação com a imagem de produção | `tb_soc_silent` 7 min, `tb_uart_frame` 25 min, `tb_persist` 55 min: PASS |
+| Bitstream | timing +0,400 ns, WHS 0,041 ns, 0 critical warnings |
+| `hsmtool build` | CONFERE, v0.9.0, 73 052 bytes, SHA-256 `8b567935…` |
+| `net-show` | configuração de fábrica, em vigor e gravada |
+| `regressao.py` | 22 passos em 482 s: PASS |
+
+⚠ **Não usar a serial com a regressão rodando.** Um `net-show` dado no meio
+dela leu parte de uma resposta do `P0`: o `hsmtool` acusou `LEN invalido`
+(`0x3030`, os caracteres `"00"`) e a regressão reprovou o passo do `P0` com
+`cabecalho trocado`. A segunda rodada, sem acesso concorrente, passou.
+
 **Falta:** o `scripts/pilha_tap.py` (precisa de `sudo`, num terminal comum).

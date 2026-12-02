@@ -1092,7 +1092,8 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
 - **9.3** pilha uIP com 9 patches, `NET_SET`/`NET_READ` (`0x81`/`0x82`):
   provada no PC, por fuzzing, no `tb_eth_tcp` e ✅ na placa em 2026-12-02
   (`ping`, eco TCP até 64 KB, 50 conexões, regressão com eco em paralelo).
-  Falta o `scripts/pilha_tap.py` (`sudo`).
+  Produção `0.9.0` na placa (2026-12-02): `hsmtool build` CONFERE,
+  `regressao.py` com 22 passos em 482 s. Falta o `scripts/pilha_tap.py` (`sudo`).
 - **9.4** (ASCII pela rede) e **9.5** (robustez): não começadas.
 
 ⚠ **O XBUS leva ao MAC e só a ele** (`rtl/soc/xbus_dec.v`): uma janela de 8 KB,
