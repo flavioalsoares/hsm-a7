@@ -555,8 +555,8 @@ comando de rede pela rede.
 
 Tudo acima é o **console**, e chega só pela UART. A porta **host** usa
 mensagens ASCII, enquadradas pelo mesmo `LEN` de 2 bytes e **sem CRC**. Ela
-atende na rede, na porta TCP da configuração (1500 de fábrica; seção 32.6),
-e, até o fim da fase 9, também na UART:
+atende só na rede, na porta TCP da configuração (1500 de fábrica; seção
+32.6). Pela UART, uma mensagem ASCII é recusada com `UNKNOWN_CMD`:
 
 ```
 pedido     LEN(2) | cabeçalho(4) | comando(2) | campos
@@ -1496,9 +1496,9 @@ que não foi escrito:
 - **`hsmtool keycycle` precisa da LMK em claro**, o que um HSM de verdade
   nunca permitiria. Serve para as duas implementações do formato de key
   block se conferirem; é bancada, não operação.
-- **O console não tem porta separada de verdade.** A porta host está na
-  rede (seção 32.6), mas a UART aceita o ASCII até o fim da fase 9, e os
-  componentes da cerimônia passam pelo PC ligado a ela (seção 26).
+- **Os componentes da cerimônia passam pelo PC.** O console tem porta
+  própria, a UART, e a porta host está na rede (seção 32.6). Mas o PC ligado
+  à UART vê os componentes que os custodiantes digitam (seção 26).
 - **A porta host atende uma conexão e um pedido por vez.** Um comando longo,
   como a geração de um par RSA, segura a porta inteira.
 - **A rede não tem controle de acesso.** Qualquer máquina da sub-rede abre
@@ -1511,38 +1511,32 @@ ele lista os programas que o usuário roda e explica cada subcomando, cada
 parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
 
 <figure class="fig">
-<svg viewBox="0 0 680 250" xmlns="http://www.w3.org/2000/svg">
-<rect class="cx" x="10" y="20" width="300" height="210" rx="6"/>
+<svg viewBox="0 0 680 235" xmlns="http://www.w3.org/2000/svg">
+<rect class="cx" x="10" y="20" width="300" height="170" rx="6"/>
 <text x="160" y="40" text-anchor="middle" class="tb">PC</text>
-<rect class="cxa" x="30" y="55" width="130" height="34"/><text x="95" y="77" text-anchor="middle" class="tm">hsmtool.py</text>
-<text x="170" y="70" class="ts">console:</text><text x="170" y="82" class="ts">protocolo binário</text>
-<rect class="cxd" x="30" y="110" width="130" height="34"/><text x="95" y="132" text-anchor="middle" class="tm">hsmhost.py</text>
-<text x="170" y="125" class="ts">host:</text><text x="170" y="137" class="ts">command set ASCII</text>
-<rect class="cxc" x="30" y="170" width="130" height="34"/><text x="95" y="192" text-anchor="middle" class="tm">hsm_ponte.py</text>
-<text x="170" y="185" class="ts">TCP 1500 ↔ serial,</text><text x="170" y="197" class="ts">sem entender</text>
-<line x1="95" y1="144" x2="95" y2="170" class="lnt"/>
-<text x="100" y="161" class="ts">TCP (opção)</text>
-<rect class="cxv" x="450" y="80" width="210" height="110" rx="6"/>
-<text x="555" y="105" text-anchor="middle" class="tb">placa</text>
-<text x="555" y="128" text-anchor="middle" class="ts">Ethernet: só ASCII</text>
-<text x="555" y="146" text-anchor="middle" class="ts">UART, 115 200 8N1:</text>
-<text x="555" y="160" text-anchor="middle" class="ts">console (e ASCII)</text>
-<line x1="310" y1="72" x2="450" y2="92" class="ln"/>
-<line x1="160" y1="113" x2="450" y2="113" class="ln"/>
-<line x1="310" y1="187" x2="450" y2="172" class="lnt"/>
-<text x="318" y="70" class="ts">serial (CP2102)</text>
-<text x="318" y="108" class="ts">rede, TCP 1500</text>
-<text x="318" y="200" class="ts">serial (CP2102)</text>
-<text x="340" y="242" text-anchor="middle" class="ts">só um programa abre a serial por vez: com a ponte rodando, o hsmtool não fala</text>
+<rect class="cxa" x="30" y="60" width="130" height="34"/><text x="95" y="82" text-anchor="middle" class="tm">hsmtool.py</text>
+<text x="170" y="75" class="ts">console:</text><text x="170" y="87" class="ts">protocolo binário</text>
+<rect class="cxd" x="30" y="130" width="130" height="34"/><text x="95" y="152" text-anchor="middle" class="tm">hsmhost.py</text>
+<text x="170" y="145" class="ts">host:</text><text x="170" y="157" class="ts">command set ASCII</text>
+<rect class="cxv" x="450" y="50" width="210" height="130" rx="6"/>
+<text x="555" y="75" text-anchor="middle" class="tb">placa</text>
+<text x="555" y="100" text-anchor="middle" class="ts">UART, 115 200 8N1:</text>
+<text x="555" y="114" text-anchor="middle" class="ts">só o console</text>
+<text x="555" y="144" text-anchor="middle" class="ts">Ethernet, TCP 1500:</text>
+<text x="555" y="158" text-anchor="middle" class="ts">só ASCII</text>
+<line x1="310" y1="77" x2="450" y2="105" class="ln"/>
+<line x1="310" y1="147" x2="450" y2="150" class="ln"/>
+<text x="318" y="72" class="ts">serial (CP2102)</text>
+<text x="318" y="140" class="ts">rede</text>
+<text x="340" y="222" text-anchor="middle" class="ts">cada porta recusa o protocolo da outra: a UART responde UNKNOWN_CMD, a rede fecha</text>
 </svg>
-<figcaption>Figura F.1 — Os dois clientes e a ponte. O hsmhost fala com a placa pela rede (padrão), pela ponte, ou direto na serial (--serial).</figcaption>
+<figcaption>Figura F.1 — Os dois clientes. O hsmtool fala pela serial; o hsmhost, pela rede.</figcaption>
 </figure>
 
 | Programa | Para quê | Precisa da placa |
 |---|---|---|
 | `host/hsmtool.py` | o console: cerimônia, estado, chaves de slot, log, diagnóstico | sim, menos `selftest` e `kcv` |
 | `host/hsmhost.py` | a porta host: os comandos ASCII e as conferências contra o Python | sim, menos `selftest` |
-| `host/hsm_ponte.py` | a ponte TCP ↔ UART, para usar o ASCII pela serial | sim |
 | `host/porta_rede.py` | confere o que fecha a conexão da porta host, e o prazo de 5 s | sim, pela rede |
 | `host/regressao.py` | a regressão inteira na placa | sim |
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
@@ -1642,14 +1636,12 @@ As opções de chave valem para o `gen-key` e o `comp-load`:
 ### F.2 `hsmhost.py`, a porta host
 
 ```
-python3 host/hsmhost.py [--tcp HOST:PORTA | --serial [--porta PORTA]] [--cab CCCC] SUBCOMANDO ...
+python3 host/hsmhost.py [--tcp HOST:PORTA] [--cab CCCC] SUBCOMANDO ...
 ```
 
 | Opção | Padrão | O que faz |
 |---|---|---|
-| `--tcp` | `10.10.10.10:1500` | o IP e a porta TCP da placa, pela rede. Para a ponte (F.3), `127.0.0.1:1500` |
-| `--serial` | | fala direto na serial, sem a ponte |
-| `--porta` | a do CP2102 | a porta serial, com `--serial` |
+| `--tcp` | `10.10.10.10:1500` | o IP e a porta TCP da placa, pela rede |
 | `--cab` | `0000` | o cabeçalho de 4 caracteres, que volta igual na resposta (apêndice B) |
 
 O programa não guarda nada. Os key blocks entram e saem pela linha de
@@ -1701,42 +1693,24 @@ chave mestra. Os PANs são inventados, com o prefixo `999999`.
 Os comandos `V*`, `W*`, `P2`, `I0`, `M4` a `C6`, `A0` e `A2` não têm
 subcomando avulso: eles entram pelas conferências e pelo `regressao.py`.
 
-### F.3 `hsm_ponte.py`, a ponte
+### F.3 `regressao.py`
 
 ```
-python3 host/hsm_ponte.py [--endereco IP] [--porta N] [--serial DEV]
-```
-
-| Opção | Padrão | O que faz |
-|---|---|---|
-| `--endereco` | `127.0.0.1` | onde escutar. O padrão aceita só esta máquina |
-| `--porta` | 1500 | a porta TCP |
-| `--serial` | a do CP2102 | a porta serial da placa |
-
-Desde a fase 9, a porta host está na rede, e a ponte só serve para usar o
-ASCII pela UART. Ela repassa `LEN(2)` + mensagem nos dois sentidos e não
-interpreta nada. Quem interpreta o ASCII é o firmware, dentro da fronteira. Com a
-ponte rodando, a serial fica com ela: pare a ponte antes de usar o
-`hsmtool.py`. Ctrl+C a encerra.
-
-### F.4 `regressao.py`
-
-```
-python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV] [--rede [IP:PORTA]]
+python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV] [--tcp IP:PORTA]
 ```
 
 | Opção | O que faz |
 |---|---|
 | `--lmk` | a LMK de desenvolvimento, em hex. Obrigatória |
 | `--rapido` | menos voltas em cada passo |
-| `--porta` | a porta serial |
-| `--rede` | os comandos ASCII vão pela rede, direto na placa (padrão `10.10.10.10:1500`), e o `porta_rede.py` entra como passo. O console continua na serial |
+| `--porta` | a porta serial do console |
+| `--tcp` | a porta host da placa (padrão `10.10.10.10:1500`). Os comandos ASCII vão por ela, e o `porta_rede.py` entra como passo |
 
 Roda na placa o que a seção 48 descreve: os subcomandos do `hsmtool.py` e
 do `hsmhost.py`, um passo por função, e confere o resultado de cada um. A
-placa tem de estar em `OPERATIONAL`, e a ponte, parada. Ele não aperta
-botão, não provoca falha e não vê sinal interno: não substitui a simulação.
-Leva cerca de 8 minutos; com `--rede`, cerca de 5.
+placa tem de estar em `OPERATIONAL`. Ele não aperta botão, não provoca
+falha e não vê sinal interno: não substitui a simulação. Leva cerca de 5
+minutos.
 
 ```
 python3 host/porta_rede.py [--tcp IP:PORTA]
@@ -1748,7 +1722,7 @@ entre 5 e 7 s. Antes e depois, o `D0` responde. Leva cerca de 6 s e não
 precisa da LMK. O prazo de 5 s só se prova aqui: na simulação, ele custaria
 cerca de 30 horas.
 
-### F.5 Os testes no PC
+### F.4 Os testes no PC
 
 Rodam sem placa e sem parâmetro: `python3 host/test_X.py`. Cada um
 imprime `PASS` ou a lista de falhas. Os que conferem o firmware compilam o
@@ -1771,7 +1745,7 @@ Um programa da pilha precisa de root, e por isso não roda sozinho:
 `sudo python3 scripts/pilha_tap.py` liga a pilha a uma interface virtual do
 Linux e a confere contra o TCP do sistema. Nenhuma placa participa.
 
-### F.6 Construir, simular e gravar
+### F.5 Construir, simular e gravar
 
 | Comando | O que faz | Controles |
 |---|---|---|
@@ -1787,7 +1761,7 @@ Linux e a confere contra o TCP do sistema. Nenhuma placa participa.
 | `./scripts/mkpdf.sh` | gera este manual em PDF | |
 | `python3 scripts/entstat.py ARQ` | estatística simples sobre bytes do `random`. Não valida o gerador | |
 
-### F.7 As medidas de ataque e do PUF
+### F.6 As medidas de ataque e do PUF
 
 Os dois programas pedem bitstreams próprios, que não são o de produção (seção
 29).

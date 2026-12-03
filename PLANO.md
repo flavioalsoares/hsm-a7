@@ -175,12 +175,12 @@ exatamente o comportamento do HSM comercial cuja bateria descarregou.
   ┌─────────┐ UART  │  ┌──────────┐     ┌───────────────────────────┐  │
   │ hsmtool │◄─────►│  │ NEORV32  │◄───►│ CFS: AES-256, SHA-256,    │  │
   │   .py   │ 115k2 │  │ RV32IMC  │     │ TRNG, Montgomery (RSA,    │  │
-  └─────────┘   ▲   │  │ IMEM ROM │     │ ECC), DNA, XADC           │  │
-  host (PC)     │   │  └─┬──────┬─┘     └───────────────────────────┘  │
-  ┌─────────┐   │   │    │      │ XBUS                                 │
-  │ hsmhost ├─ponte │    │    ┌─▼──────────┐  ┌──────────────┐         │
-  │   .py   │ TCP→  │    │    │ decodif.:  ├─►│ MAC Ethernet │◄────────┼── PHY ── rede
-  └─────────┘       │    │    │ uma janela │  │ (fase 9)     │         │
+  └─────────┘       │  │ IMEM ROM │     │ ECC), DNA, XADC           │  │
+                    │  └─┬──────┬─┘     └───────────────────────────┘  │
+                    │    │      │ XBUS                                 │
+                    │    │    ┌─▼──────────┐  ┌──────────────┐         │          host (PC)
+                    │    │    │ decodif.:  ├─►│ MAC Ethernet │◄────────┼── PHY ── hsmhost.py
+                    │    │    │ uma janela │  │ (fase 9)     │         │          TCP 1500
                     │    │    └────────────┘  └──────────────┘         │
                     │  ┌─▼────────────────────────────────────┐        │
                     │  │ key store (BRAM, NUNCA DDR3)         │        │
@@ -766,6 +766,10 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
   equipamento comercial. Até a 9.4 a UART fica como está. A forma de levar os
   testbenches para a Ethernet se decide na 9.4, com o tempo de simulação
   medido.*
+- *D4, feita em 2026-12-03 (aprovada pelo usuário): a UART recusa o ASCII
+  com `UNKNOWN_CMD`; os testbenches de porta host usam um cliente TCP comum
+  (`sim/tb/inc/rede_host.vh`); saem o `hsm_ponte.py` e o `hsmhost.py
+  --serial`.*
 - *D3, escolha do core: `verilog-ethernet` (MIT, Verilog-2001), fixado no
   commit `77320a9` porque não tem tags. O sucessor do mesmo autor, `taxi`, é
   SystemVerilog e usa a licença CERN-OHL-S, que é copyleft forte. O
@@ -795,7 +799,7 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
 | 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
 | 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
-| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Log de 8 MB por causa do desgaste (0.9.1, 2026-12-03, regressão pela rede PASS em 295 s). Falta: o ASCII sair da UART (D4) |
+| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Log de 8 MB por causa do desgaste (0.9.1, 2026-12-03, regressão pela rede PASS em 295 s). D4 feita (0.9.2, 2026-12-03): a UART recusa o ASCII, os testbenches usam a rede, regressão PASS em 306 s |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
@@ -835,7 +839,7 @@ hsm-a7/
 │   └── puf/                  o experimento de RO-PUF
 ├── sim/tb/, sim/models/      testbenches; modelos da flash e do PHY
 ├── fw/src/, fw/include/      firmware: comandos, key store, cripto, rede
-├── host/                     hsmtool (console), hsmhost (host), ponte,
+├── host/                     hsmtool (console), hsmhost (host, pela rede),
 │                             as segundas implementações em Python e os
 │                             testes no PC, inclusive os da pilha TCP/IP
 ├── patches/                  patches de terceiros: sha256, uip

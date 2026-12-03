@@ -6,8 +6,8 @@
 // sim-timeout: 18000
 //
 // O firmware de producao liga a pilha uIP no boot, com a configuracao em
-// vigor (aqui, a de fabrica: 10.10.10.10, porta 1500), e atende na porta o
-// mesmo ASCII da UART (fw/src/porta_host.c). O testbench faz o papel do
+// vigor (aqui, a de fabrica: 10.10.10.10, porta 1500), e atende na porta os
+// comandos ASCII (fw/src/porta_host.c). O testbench faz o papel do
 // host: abre a conexao TCP, manda LEN(2) + mensagem e junta a resposta,
 // confirmando cada segmento. O console fica na UART, ao mesmo tempo.
 //
@@ -22,9 +22,9 @@
 //   3. a cerimonia pelo console (UART) com a conexao aberta; D0 pela rede
 //      ve OPERATIONAL e o KCV da LMK, 46F2FB
 //   4. K0 pela rede gera bloco; K2 pela rede confere o mesmo KCV
-//   5. o mesmo K2 pela UART (o ASCII continua la ate o fim da fase)
-//      responde igual; o tempo de cada caminho vai para a saida
-//   6. C0 pela rede e pela UART cifram identico; C2 pela rede volta ao texto
+//   5. o mesmo K2 pela UART e recusado (fase 9, D4: a UART e so o
+//      console): UNKNOWN_CMD num frame binario
+//   6. C0 pela rede; C2 pela rede volta ao texto
 //   7. opcode binario pela rede (GET_VERSION): a conexao fecha sem resposta
 //   8. o log: abertura e fechamento de cada conexao, com o IP 10.10.10.1;
 //      o fechamento da recusa com motivo 1; K0, C0 e C2
@@ -204,7 +204,9 @@ module tb_eth_host;
         end
     endtask
 
-    // ASCII pela UART: LEN(2) + mensagem, como no tb_ascii
+    // ASCII pela UART: LEN(2) + mensagem, sem CRC, como ate a etapa 9.4.
+    // Desde a D4 a UART o recusa: a resposta e um frame binario de console,
+    // LEN(2) + status + CRC(4). O status fica em resp[0].
     task uart_troca;
         reg [15:0] len;
         reg [7:0]  b;
@@ -221,6 +223,7 @@ module tb_eth_host;
                 uart_get(b);
                 resp[k] = b;
             end
+            for (k = 0; k < 4; k = k + 1) uart_get(b);   // CRC
         end
     endtask
 
@@ -682,20 +685,20 @@ module tb_eth_host;
             $display("[tb_eth_host] K0 pela rede gerou bloco; K2 pela rede confere o KCV %c%c%c%c%c%c",
                      kcv[0], kcv[1], kcv[2], kcv[3], kcv[4], kcv[5]);
 
-        // ---- 5. o mesmo K2 pela UART ---------------------------------
+        // ---- 5. o mesmo K2 pela UART: recusado ------------------------
         erros_antes = erros;
         inicio("K", "2");
         for (i = 0; i < 144; i = i + 1) poe(bloco[i]);
         t0 = $realtime;
         uart_troca();
         t_uart = $realtime - t0;
-        if (resp_len !== 19) falha("K3 pela UART com tamanho errado");
-        for (i = 0; i < 19; i = i + 1)
-            if (resp[i] !== k3_rede[i]) falha("K2: a UART e a rede responderam diferente");
-        $display("[tb_eth_host] K2 de 150 bytes: rede %0.3f ms, UART %0.3f ms (simulados)",
-                 t_rede / 1.0e6, t_uart / 1.0e6);
+        if (resp_len !== 1 || resp[0] !== 8'h10)
+            falha("K2 pela UART nao foi recusado com UNKNOWN_CMD");
+        if (erros == erros_antes)
+            $display("[tb_eth_host] K2 de 150 bytes: rede %0.3f ms; pela UART, UNKNOWN_CMD em %0.3f ms",
+                     t_rede / 1.0e6, t_uart / 1.0e6);
 
-        // ---- 6. C0 pela rede e pela UART; C2 pela rede ---------------
+        // ---- 6. C0 e C2 pela rede -------------------------------------
         erros_antes = erros;
         inicio("C", "0");
         for (i = 0; i < 144; i = i + 1) poe(bloco[i]);
@@ -708,17 +711,6 @@ module tb_eth_host;
         for (i = 0; i < 32; i = i + 1)
             cifra[i] = hexbyte(resp[12 + 2*i], resp[13 + 2*i]);
 
-        inicio("C", "0");
-        for (i = 0; i < 144; i = i + 1) poe(bloco[i]);
-        for (i = 0; i < 16; i = i + 1)  poe_hex(iv[i]);
-        poe_dec4(32);
-        for (i = 0; i < 32; i = i + 1)  poe_hex(texto[i]);
-        uart_troca();
-        confere("C", "1", 0, "C0 pela UART");
-        for (i = 0; i < 32; i = i + 1)
-            if (hexbyte(resp[12 + 2*i], resp[13 + 2*i]) !== cifra[i])
-                falha("C0: a UART e a rede cifraram diferente");
-
         inicio("C", "2");
         for (i = 0; i < 144; i = i + 1) poe(bloco[i]);
         for (i = 0; i < 16; i = i + 1)  poe_hex(iv[i]);
@@ -730,7 +722,7 @@ module tb_eth_host;
             if (hexbyte(resp[12 + 2*i], resp[13 + 2*i]) !== texto[i])
                 falha("C2 pela rede nao devolveu o texto");
         if (erros == erros_antes)
-            $display("[tb_eth_host] C0 igual pela rede e pela UART; C2 pela rede volta ao texto  (%0.1f ms)",
+            $display("[tb_eth_host] C0 e C2 pela rede: C2 volta ao texto  (%0.1f ms)",
                      $realtime / 1.0e6);
 
         // o cliente fecha
@@ -798,10 +790,10 @@ module tb_eth_host;
                      abre, fecha, fecha1, fecha2, ip_ok ? "certo" : "ERRADO");
             falha("conexoes no log");
         end
-        // K0 recusado e K0 aceito, pela rede; C0 pela rede e pela UART; C2
-        // pela rede. O K2 nao entra no log (informativo, como o D0).
-        if (host_k != 5) begin
-            $display("[tb_eth_host]   %0d registros de K0/C0/C2, esperado 5", host_k);
+        // K0 recusado e K0 aceito, C0 e C2, todos pela rede. O K2 nao entra
+        // no log (informativo, como o D0), nem o ASCII recusado na UART.
+        if (host_k != 4) begin
+            $display("[tb_eth_host]   %0d registros de K0/C0/C2, esperado 4", host_k);
             falha("comandos da rede no log");
         end
         if (erros == erros_antes)

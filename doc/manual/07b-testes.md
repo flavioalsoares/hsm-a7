@@ -95,7 +95,7 @@ A regra só se sustenta com disciplina de procedência:
 | No PC | o C do firmware compilado com `gcc`, e o Python | segundos | a lógica, contra milhares de casos |
 | Simulação do circuito | o hardware e o firmware reais, ciclo a ciclo | 12 s por milissegundo simulado | sinais internos, falhas provocadas, o tempo em ciclos |
 | No boot | o autoteste do próprio equipamento | 28 ms | o equipamento **desta** placa, **agora** |
-| Na placa | os comandos, pela serial | tempo real | o silício: temperatura, ruído, o gerador aleatório de verdade |
+| Na placa | os comandos, pela serial e pela rede | tempo real | o silício: temperatura, ruído, o gerador aleatório de verdade |
 
 Cada lugar cobre o que os outros não alcançam. O teste no PC não prova que o
 firmware fala certo com o coprocessador. A simulação não prova nada sobre o
@@ -110,7 +110,7 @@ aparece com todos os sinais à vista.
 <svg viewBox="0 0 680 190" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxv" x="10" y="40" width="150" height="70"/><text x="85" y="62" text-anchor="middle" class="tb">no PC</text><text x="85" y="80" text-anchor="middle" class="ts">C com gcc, e Python</text><text x="85" y="94" text-anchor="middle" class="ts">segundos</text>
 <rect class="cxa" x="180" y="40" width="150" height="70"/><text x="255" y="62" text-anchor="middle" class="tb">simulação</text><text x="255" y="80" text-anchor="middle" class="ts">circuito e firmware reais</text><text x="255" y="94" text-anchor="middle" class="ts">horas</text>
-<rect class="cx" x="350" y="40" width="150" height="70"/><text x="425" y="62" text-anchor="middle" class="tb">na placa</text><text x="425" y="80" text-anchor="middle" class="ts">o silício, pela serial</text><text x="425" y="94" text-anchor="middle" class="ts">minutos</text>
+<rect class="cx" x="350" y="40" width="150" height="70"/><text x="425" y="62" text-anchor="middle" class="tb">na placa</text><text x="425" y="80" text-anchor="middle" class="ts">o silício, serial e rede</text><text x="425" y="94" text-anchor="middle" class="ts">minutos</text>
 <rect class="cxd" x="520" y="40" width="150" height="70"/><text x="595" y="62" text-anchor="middle" class="tb">no boot</text><text x="595" y="80" text-anchor="middle" class="ts">o autoteste</text><text x="595" y="94" text-anchor="middle" class="ts">28 ms, sempre</text>
 <line class="ln" x1="160" y1="75" x2="178" y2="75" marker-end="url(#seta)"/>
 <line class="ln" x1="330" y1="75" x2="348" y2="75" marker-end="url(#seta)"/>
@@ -241,7 +241,7 @@ conhecida (seção 30). Há duas saídas, e o projeto usa as duas:
 
 - No autoteste, uma entrada interna recebe o `k` **do vetor**. Com ele, `r`
   e `s` têm de ser os do vetor. Nenhum comando alcança essa entrada.
-- Nos testes pela serial, a assinatura é conferida pela **verificação**, com
+- Nos testes na placa, a assinatura é conferida pela **verificação**, com
   uma implementação independente e só com a chave pública.
 
 **Os casos que os vetores não cobrem.** A multiplicação de ponto falha para
@@ -910,7 +910,7 @@ mais a placa:
 | Onde | O que prova |
 |---|---|
 | no PC, com a pilha | dez casos, com um despachante de teste no lugar do verdadeiro: pedido partido em quatro segmentos, pedido e resposta máximos, dois pedidos num segmento, opcode de console, `LEN` impossível, bytes demais, prazo, fechamento pelo cliente, log que não grava. Tirar a checagem do primeiro byte, ou alongar o prazo, faz um caso falhar |
-| simulação (`tb_eth_host`) | o firmware de produção: `D0` e `K0` pela rede antes da cerimônia; a cerimônia pela UART com a conexão aberta; `K0`, `K2`, `C0` e `C2` pela rede, e o mesmo `K2` e o mesmo `C0` pela UART dão o mesmo resultado; um opcode de console fecha a conexão; o log tem as conexões, com o IP |
+| simulação (`tb_eth_host`) | o firmware de produção: `D0` e `K0` pela rede antes da cerimônia; a cerimônia pela UART com a conexão aberta; `K0`, `K2`, `C0` e `C2` pela rede, e o mesmo `K2` pela UART é recusado com `UNKNOWN_CMD`; um opcode de console fecha a conexão; o log tem as conexões, com o IP |
 | placa (`porta_rede.py`) | as recusas e o prazo de 5 s, em tempo real |
 
 O prazo de 5 s não se prova na simulação. O relógio do firmware anda em

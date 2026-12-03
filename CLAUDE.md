@@ -574,13 +574,13 @@ Documentação do código para leitura humana: `doc/codigo-host.md` (Python) e
 
 Tudo em `doc/fase5-notas.md`. Três decisões do usuário (2026-11-02):
 
-- **O firmware interpreta o ASCII.** No PC fica só `host/hsm_ponte.py`, uma
-  ponte TCP↔UART que repassa `LEN(2)` + mensagem sem entender. A API é a
-  superfície de ataque, e fica dentro da fronteira.
-- **Console × host separados por protocolo, na mesma UART.** O binário
-  (`hsmtool.py`) é o **console**: cerimônia, estado, diagnóstico, log. O
-  ASCII (`hsmhost.py`) é o **host** e não tem comando de cerimônia nenhum.
-  A porta física continua compartilhada — o desvio segue registrado.
+- **O firmware interpreta o ASCII.** A API é a superfície de ataque, e fica
+  dentro da fronteira. Até a fase 9 o PC tinha uma ponte TCP↔UART; desde a
+  D4 da fase 9 o ASCII chega pela Ethernet, direto na placa.
+- **Console × host separados.** O binário (`hsmtool.py`) é o **console**:
+  cerimônia, estado, diagnóstico, log. O ASCII (`hsmhost.py`) é o **host** e
+  não tem comando de cerimônia nenhum. Até a 9.4 dividiam a UART; desde a D4
+  o console é só a UART e o host é só a rede.
 - **Key block no comando.** Na porta host o dispositivo não guarda a chave
   de trabalho de ninguém: o host a mantém como key block sob a LMK e a manda
   a cada comando. É o modelo da categoria.
@@ -607,7 +607,8 @@ dígitos). Nunca copiar tabela de comandos de manual de fabricante.
 
 ⚠ **O primeiro byte do corpo separa os protocolos**: `'0'`..`'~'` é ASCII,
 qualquer outro valor é opcode binário. **Nenhum opcode binário novo pode
-cair em `0x30`–`0x7E`.**
+cair em `0x30`–`0x7E`.** Desde a D4 da fase 9 a UART recusa o ASCII com
+`UNKNOWN_CMD`, e a rede fecha a conexão diante de um opcode binário.
 
 ⚠ **A chave do comando ASCII vive no slot efêmero** (handle 17, último
 elemento de `g_slots`), usada pelas mesmas funções do console, e
@@ -617,16 +618,13 @@ recusa; a restauração da flash nunca escreve nele. `tb_ascii` prova pelo
 
 ✅ **Validado em hardware 2026-11-03**: KCV da LMK `6935C4` igual no console,
 no `D0` e no Python; `hsmhost.py confere` com **100 de 100** voltas pela
-ponte TCP (`K0`/`K2`/`C0`/`C2`/`M0`/`M2` contra AES e CMAC independentes);
+ponte TCP da época (`K0`/`K2`/`C0`/`C2`/`M0`/`M2` contra AES e CMAC independentes);
 log mostra os comandos como `HOST xy`.
 
-⚠ **`tb_ascii` foi o testbench mais LENTO da suíte até a fase 6: 1 h 55 min**
-(medido em 2026-11-03, com o passo de KEK). Os `K4`/`K6` levam dois key
-blocks por pedido, ~300 caracteres a 115200 baud, e a UART simulada ciclo a
-ciclo é o que domina o tempo -- não a cripto.
-
-⚠ **Com a ponte rodando, o `hsmtool` não abre a serial.** Para a cerimônia,
-pare a ponte.
+⚠ **Os testbenches mandam o ASCII pela rede** desde a D4 da fase 9:
+`sim/tb/inc/rede_fios.vh` (fios e modelo do PHY) e `sim/tb/inc/rede_host.vh`
+(a `ascii_troca` sobre TCP). Até lá a UART simulada a 115200 baud dominava o
+tempo dos testbenches de porta host.
 
 ⚠ **O `uso` manda junto com o `modo`** (2026-11-04). Cifrar/decifrar exige
 `D0`, MAC exige a família `M` (sem conferir o código exato, por decisão do
@@ -1101,7 +1099,12 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
   PASS, e na placa `porta_rede.py` e `regressao.py --rede` PASS (2026-12-02).
   Log de 8 MB e firmware `0.9.1` na placa em 2026-12-03: `hsmtool build`
   CONFERE, `regressao.py --rede` PASS (295 s), timing +0,400 ns, BRAM 44,5.
-  Falta o ASCII sair da UART (D4).
+  D4 (2026-12-03): o ASCII saiu da UART, que o recusa com `UNKNOWN_CMD`; os
+  14 testbenches de porta host foram para a rede; `hsm_ponte.py` e
+  `hsmhost.py --serial` saíram, e a rede é o padrão do `regressao.py`.
+  Firmware `0.9.2` na placa: `hsmtool build` CONFERE, a UART recusa o `D0`
+  em 3,7 ms, `regressao.py` PASS (23 passos, 306 s). O `tb_pin` caiu de 93
+  para 26 min.
 - **9.5** (robustez): não começada.
 
 ⚠ **A porta host só aceita ASCII.** Opcode de console, LEN impossível, pedido

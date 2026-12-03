@@ -98,7 +98,7 @@ equipamento e um produto também é conteúdo.
 <rect class="cx" x="10" y="30" width="90" height="34"/><text x="55" y="51" text-anchor="middle" class="ts">oscilador 50 MHz</text>
 <rect class="cx" x="140" y="30" width="130" height="44"/><text x="205" y="48" text-anchor="middle" class="tb">clk_rst_gen</text><text x="205" y="64" text-anchor="middle" class="ts">MMCM, reset (24.1)</text>
 <line class="ln" x1="100" y1="47" x2="138" y2="47" marker-end="url(#seta)"/>
-<rect class="cxa" x="10" y="100" width="90" height="34"/><text x="55" y="121" text-anchor="middle" class="ts">host: UART</text>
+<rect class="cxa" x="10" y="100" width="90" height="34"/><text x="55" y="121" text-anchor="middle" class="ts">console: UART</text>
 <rect class="cxa" x="10" y="170" width="90" height="34"/><text x="55" y="186" text-anchor="middle" class="ts">botões</text><text x="55" y="198" text-anchor="middle" class="ts">SW2, SW5</text>
 <rect class="cx" x="140" y="168" width="110" height="38"/><text x="195" y="185" text-anchor="middle" class="tb">debounce</text><text x="195" y="199" text-anchor="middle" class="ts">10 ms (24.2)</text>
 <line class="ln" x1="100" y1="187" x2="138" y2="187" marker-end="url(#seta)"/>
@@ -271,8 +271,9 @@ Aqui a lista é curta e verificável:
 | `eth_*` (MII e MDIO) | ambas | quadros Ethernet, e a gerência do PHY (fase 9) |
 | `flash_*` | ambas | a flash: bitstream e região segura (fase 4) |
 
-E só. As portas de dados são a UART e, desde a fase 9, a Ethernet. O que
-passa pela UART é definido pela tabela de comandos. O que passa pela
+E só. As portas de dados são a UART e, desde a fase 9, a Ethernet. Pela
+UART passa só o console, e o que ele pode pedir está na tabela de comandos.
+O que passa pela
 Ethernet é decidido pela pilha TCP/IP e pelo serviço da porta host (seção
 32.6).
 
@@ -608,7 +609,7 @@ O retângulo tracejado em vermelho é a fronteira criptográfica.
 <text x="447.5" y="229" text-anchor="middle" class="tb">porta Ethernet</text>
 <text x="447.5" y="242" text-anchor="middle" class="ts">LEN(2) + ASCII, só</text>
 <rect class="cx" x="372" y="252" width="151" height="22"/>
-<text x="447.5" y="267" text-anchor="middle" class="ts">UART: console (e ASCII)</text>
+<text x="447.5" y="267" text-anchor="middle" class="ts">UART: só o console</text>
 <rect class="cxd" x="372" y="278" width="151" height="22"/>
 <text x="447.5" y="293" text-anchor="middle" class="ts tb">botões SW2 + SW5</text>
 <line class="ln" x1="140" y1="227" x2="370" y2="231" marker-end="url(#seta)"/>
@@ -632,21 +633,21 @@ cerimônia, com cartão e senha.
 **Neste equipamento**, desde a fase 9, a porta host também é Ethernet: a
 aplicação conecta na porta TCP 1500 da placa (seção 32.6). Quem interpreta o
 comando é o firmware, dentro da fronteira (seção 28). O console é a UART,
-ligada ao PC pelo conversor USB-serial. Até o fim da fase 9, a UART aceita
-também os comandos ASCII, com o mesmo enquadramento: 2 bytes de comprimento
-e o comando. Para usá-los pela serial, `host/hsm_ponte.py` abre a porta TCP
-1500 no PC e repassa os bytes, sem os entender.
+ligada ao PC pelo conversor USB-serial, e só ele usa a UART: um comando ASCII
+que chega por ela é recusado com o status `UNKNOWN_CMD` do console.
 
 | | Equipamento comercial | Este equipamento |
 |---|---|---|
 | Porta host | Ethernet, várias conexões | Ethernet, porta 1500; uma conexão e um pedido por vez (seção 32.6) |
-| Console | porta própria | a UART; até o fim da fase 9, ela aceita também o ASCII, e o primeiro byte separa os dois |
-| Quem interpreta o comando | o HSM | o firmware; a ponte, quando usada, só repassa |
-| Vazão | milhares de operações por segundo | pela rede, um `K2` de 150 bytes leva cerca de 2 ms; pela UART a 115 200 baud, cerca de 16 ms |
+| Console | porta própria | a UART, só para o console |
+| Quem interpreta o comando | o HSM | o firmware |
+| Vazão | milhares de operações por segundo | pela rede, um `K2` de 150 bytes leva cerca de 2 ms |
 
-O firmware fecha a conexão de rede se a mensagem não começa por um caractere
-entre `'0'` e `'~'`. Assim, nenhum comando de console chega pela rede. A
-ponte faz a mesma recusa.
+O primeiro byte da mensagem separa os dois protocolos. Um caractere entre
+`'0'` e `'~'` é ASCII; qualquer outro valor é opcode de console. O firmware
+fecha a conexão de rede se a mensagem não é ASCII, e a UART recusa a
+mensagem que é. Assim, nenhum comando de console chega pela rede, e nenhum
+comando ASCII chega pela UART.
 
 O projeto escolheu a UART primeiro: é um canal simples, que um analisador
 lógico observa inteiro. Com ele se prova que nenhuma chave em claro sai pela
@@ -766,8 +767,8 @@ componente. O HSM devolve o KCV de cada componente, e nunca a chave montada.
 Pelo console também se muda o estado, se autorizam funções sensíveis e se lê
 o log.
 
-**Neste equipamento**, o console é o `hsmtool.py`, no mesmo PC e na mesma
-UART do host. Os dois botões (SW2 e SW5) fazem o papel dos cartões: o
+**Neste equipamento**, o console é o `hsmtool.py`, pela UART, no mesmo PC do
+host. Os dois botões (SW2 e SW5) fazem o papel dos cartões: o
 comando com dual control só executa com os dois apertados. O display mostra
 o estado. O desvio está no caminho dos componentes: eles passam pelo PC do
 host (seção 26).
@@ -951,7 +952,7 @@ ela importa.
 <text x="96" y="295" text-anchor="middle" class="ts">terminal e chama os comandos</text>
 <text x="96" y="308" text-anchor="middle" class="ts">como cada autorizador</text>
 <rect class="cxc" x="216" y="264" width="90" height="40"/>
-<text x="261" y="288.5" text-anchor="middle" class="tb">ponte</text>
+<text x="261" y="288.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="345" y="242" width="325" height="84"/>
 <text x="507.5" y="260" text-anchor="middle" class="tb">placa: uma só, no papel dos três HSMs</text>
 <rect class="cx" x="358" y="270" width="92" height="44"/>
@@ -1038,7 +1039,7 @@ terminal DUKPT.
 <text x="110" y="259.5" text-anchor="middle" class="ts">faz o terminal: deriva a chave</text>
 <text x="110" y="272.5" text-anchor="middle" class="ts">da transação a partir da IPEK</text>
 <rect class="cxc" x="246" y="235" width="90" height="40"/>
-<text x="291" y="259.5" text-anchor="middle" class="tb">ponte</text>
+<text x="291" y="259.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="375" y="214" width="295" height="84"/>
 <text x="522.5" y="232" text-anchor="middle" class="tb">placa</text>
 <text x="522.5" y="247" text-anchor="middle" class="ts">P2 M4 C4 M6 C6: o adquirente</text>
@@ -1116,7 +1117,7 @@ publicados (seção 37.4).
 <text x="110" y="296.5" text-anchor="middle" class="ts">pinv-confere, cvv-confere:</text>
 <text x="110" y="309.5" text-anchor="middle" class="ts">emite e depois verifica</text>
 <rect class="cxc" x="246" y="272" width="90" height="40"/>
-<text x="291" y="296.5" text-anchor="middle" class="tb">ponte</text>
+<text x="291" y="296.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="375" y="258" width="295" height="70"/>
 <text x="522.5" y="276" text-anchor="middle" class="tb">placa</text>
 <text x="522.5" y="291" text-anchor="middle" class="ts">V0 V4 W0: emissão</text>
@@ -1173,7 +1174,7 @@ entra com o MAC que o console calcula (`tabela-autoriza`, seção 35).
 <text x="110" y="256.5" text-anchor="middle" class="ts">confere, tdes-confere: compara</text>
 <text x="110" y="269.5" text-anchor="middle" class="ts">com AES, CMAC e 3DES de fora</text>
 <rect class="cxc" x="246" y="232" width="90" height="40"/>
-<text x="291" y="256.5" text-anchor="middle" class="tb">ponte</text>
+<text x="291" y="256.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="375" y="218" width="295" height="70"/>
 <text x="522.5" y="236" text-anchor="middle" class="tb">placa</text>
 <text x="522.5" y="251" text-anchor="middle" class="ts">C0 C2: AES-CBC ou 3DES-CBC</text>
@@ -1230,7 +1231,7 @@ comparam cada resultado com uma implementação de fora da placa.
 <text x="110" y="234.5" text-anchor="middle" class="ts">rsa-confere, ecdsa-confere:</text>
 <text x="110" y="247.5" text-anchor="middle" class="ts">confere com a cryptography</text>
 <rect class="cxc" x="246" y="210" width="90" height="40"/>
-<text x="291" y="234.5" text-anchor="middle" class="tb">ponte</text>
+<text x="291" y="234.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="375" y="196" width="295" height="84"/>
 <text x="522.5" y="214" text-anchor="middle" class="tb">placa</text>
 <text x="522.5" y="229" text-anchor="middle" class="ts">R0 E0: gera o par (key block PKCS#8)</text>
@@ -1280,7 +1281,7 @@ biblioteca `cryptography`.
 <text x="85" y="201" text-anchor="middle" class="tb">hsmhost.py</text>
 <text x="85" y="214" text-anchor="middle" class="ts tm">diag</text>
 <rect class="cxc" x="196" y="183" width="90" height="40"/>
-<text x="241" y="207.5" text-anchor="middle" class="tb">ponte</text>
+<text x="241" y="207.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="325" y="176" width="345" height="54"/>
 <text x="497.5" y="194" text-anchor="middle" class="tb">placa</text>
 <text x="497.5" y="209" text-anchor="middle" class="ts">D0: estado, KCV da LMK e versão; não em TAMPERED</text>
@@ -1342,7 +1343,7 @@ do firmware gravado), `post` e `env` (os sensores).
 <text x="110" y="259.5" text-anchor="middle" class="ts">faz o chip: MK de teste,</text>
 <text x="110" y="272.5" text-anchor="middle" class="ts">PAN 999999…, calcula o ARQC</text>
 <rect class="cxc" x="246" y="235" width="90" height="40"/>
-<text x="291" y="259.5" text-anchor="middle" class="tb">ponte</text>
+<text x="291" y="259.5" text-anchor="middle" class="tb">rede TCP</text>
 <rect class="fr" x="375" y="214" width="295" height="84"/>
 <text x="522.5" y="232" text-anchor="middle" class="tb">placa</text>
 <text x="522.5" y="247" text-anchor="middle" class="ts">A0: confere o ARQC, gera o ARPC</text>

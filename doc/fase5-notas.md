@@ -197,6 +197,10 @@ argumento `0x30`. Os opcodes binários vão até `0x2F`, então não há colisã
 
 ## No host
 
+*Até a fase 9. Na D4 da fase 9 (2026-12-03) o ASCII saiu da UART, a ponte e
+o `--serial` saíram, e o `hsmhost.py` fala direto com a placa pela rede. Ver
+`doc/fase9-notas.md`.*
+
 - `host/hsm_ponte.py` — a ponte. Escuta em TCP (padrão `127.0.0.1:1500`),
   lê `LEN` + mensagem, repassa à UART, devolve a resposta. Não interpreta
   nada.

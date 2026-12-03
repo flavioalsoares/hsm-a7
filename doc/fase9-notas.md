@@ -546,3 +546,51 @@ CONFERE. No primeiro boot, o log continuou em **524 288** (o anel antigo
 parou em 162 565). `regressao.py --rede`: **23 passos em 295 s, PASS**.
 Depois dela, o `hsmtool audit` mostra os **6 498 registros** da regressão
 inteira, sem volta do anel, em 13 s; com 64 KB, sobravam só os últimos 4096.
+
+### D4: o ASCII sai da UART (2026-12-03)
+
+*Aprovada pelo usuário em 2026-12-03.* Como no equipamento comercial, a porta
+host é só a rede, e a UART é só o console.
+
+**Firmware.** Em `rx_byte()` (`fw/src/cmd.c`), uma mensagem cujo primeiro
+byte cai em `'0'`..`'~'` é recusada assim que o corpo chega, com o status
+binário `UNKNOWN_CMD` (`0x10`) num frame de console. A recusa não espera o
+CRC, que o remetente ASCII não manda: esperar só faria a resposta vir pelo
+timeout de 250 ms. Nenhum opcode binário cai nessa faixa, então nenhum
+comando de console é afetado. `dispatch_ascii()` saiu. O ASCII recusado na
+UART não entra no log, como qualquer opcode desconhecido. Firmware `0.9.2`,
+81 864 bytes.
+
+**Testbenches.** Os 14 que mandavam ASCII pela UART usam agora um cliente
+TCP comum, em dois arquivos incluídos (`scripts/sim.sh` passa
+`-i sim/tb/inc` ao `xvlog`):
+
+| Arquivo | O que tem |
+|---|---|
+| `sim/tb/inc/rede_fios.vh` | os fios MII, o `pullup` do MDIO, o modelo do PHY e a macro `HSM_ETH_PORTAS` para a instância do `hsm_top` |
+| `sim/tb/inc/rede_host.vh` | a `ascii_troca` de sempre, com a mesma interface (`req`, `resp`), sobre TCP: ARP com repetição até o link subir, conexão na primeira troca, pedido em segmentos de até 1460 bytes (um por vez, esperando a confirmação), e a resposta juntada e confirmada segmento a segmento. Um reset da placa derruba a conexão; a troca seguinte abre outra, com outra porta de origem |
+
+Falha de rede é `FAIL` e fim da simulação. O cliente é o do `tb_eth_host`,
+que continua provando a porta por si. No `tb_ascii`, o passo novo 1b manda
+o `D0` pela UART e exige `UNKNOWN_CMD` sem esperar o timeout, e o console
+respondendo em seguida. No `tb_eth_host`, o `K2` pela UART passou a exigir a
+recusa, e o `C0` pela UART saiu.
+
+**Host.** Saíram o `host/hsm_ponte.py` e o `hsmhost.py --serial`. O
+`regressao.py` usa a rede sempre (`--tcp`, padrão `10.10.10.10:1500`), e o
+`porta_rede.py` é um dos passos.
+
+**Medida.** O `tb_pin` levou **26 min pela rede, contra 93 min pela UART**,
+sozinho na máquina. O `tb_ascii` levou 65 min, contra 174, com 7 simulações
+dividindo a máquina.
+
+**Simulação (2026-12-03), firmware `0.9.2`:** `tb_pin`, `tb_ascii` (o `D0`
+na UART recusado em 3,0 ms), `tb_eth_host` (o `K2` na UART recusado em
+13,9 ms), `tb_uart_frame` e `tb_soc_silent`: PASS.
+
+**Placa (2026-12-03), firmware `0.9.2`:** o RTL não mudou, e o bitstream
+fechou com o mesmo timing da `0.9.1` (+0,400 ns, WHS +0,041, 0 critical
+warnings, 8759 LUTs, 8881 FF). `hsmtool build` CONFERE (SHA-256
+`4650b0cc…`). Um `D0` mandado direto na serial volta como `UNKNOWN_CMD`
+(`0x10`) em 3,7 ms, com CRC certo, e o `ping` responde em seguida.
+`regressao.py`, agora sempre pela rede: **23 passos em 306 s, PASS**.

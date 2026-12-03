@@ -806,7 +806,7 @@ do emissor, e o log, que registra cada `01`.
 **Exemplo de uso**, com as ferramentas de teste:
 
 ```bash
-python3 host/hsmhost.py --serial pinv-confere --lmk <LMK em hex> -n 24
+python3 host/hsmhost.py pinv-confere --lmk <LMK em hex> -n 24
 ```
 
 Cada volta gera chaves, cifra um PIN, pede os quatro comandos e confere os
@@ -962,7 +962,7 @@ marcado.
 **Exemplo de uso**, com as ferramentas de teste:
 
 ```bash
-python3 host/hsmhost.py --serial cvv-confere --lmk <LMK em hex> -n 16
+python3 host/hsmhost.py cvv-confere --lmk <LMK em hex> -n 16
 ```
 
 Cada volta gera uma chave, pede os três códigos de um cartão inventado e

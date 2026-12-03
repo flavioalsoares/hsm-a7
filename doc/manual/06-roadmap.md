@@ -435,9 +435,9 @@ e o host são protocolos diferentes na mesma UART (seção 28), e o componente
 passa pela máquina do host. O dual control impede *carregar*; não impede
 *observar*. É a maior distância entre este projeto e o modelo — e está
 escrita, não escondida. Na fase 9, os comandos ASCII passaram para a rede
-(seção 32.6), e o host não precisa mais da serial. A distância diminui, mas
-não fecha: os componentes da cerimônia ainda passam pelo PC ligado à UART, e
-a UART aceita o ASCII até o fim da fase.
+(seção 32.6), e a UART passou a recusá-los: ela é só do console. A
+distância diminui, mas não fecha: os componentes da cerimônia ainda passam
+pelo PC ligado à UART.
 
 ## 27. Fase 4 — armazenamento não-volátil
 
@@ -567,7 +567,9 @@ ASCII é o *host*, e não tem nenhum comando de cerimônia — quem opera não
 administra. Os dois dividem a mesma UART (o primeiro byte de cada mensagem
 diz qual é qual), então a separação é de papéis, não física; a distância em
 relação a um equipamento comercial, que tem portas separadas, continua
-registrada. Na fase 9, a porta host passou para a rede (seção 32.6).
+registrada. Na fase 9, a porta host passou para a rede (seção 32.6), a
+ponte saiu, e a UART passou a recusar o ASCII. A figura 28.1 mostra a
+ligação da fase 5 até a fase 9; a de hoje está na figura 24.7.
 
 
 <figure class="fig">
@@ -588,7 +590,7 @@ registrada. Na fase 9, a porta host passou para a rede (seção 32.6).
 <line class="ln" x1="545" y1="105" x2="563" y2="140" marker-end="url(#seta)"/>
 <text x="220" y="196" text-anchor="middle" class="ts">a separação é de papéis, e não física: o componente passa pela máquina do host</text>
 </svg>
-<figcaption>Figura 28.1 — Console e host na mesma porta. O primeiro byte decide o protocolo; nenhum opcode binário cai entre 0x30 e 0x7E.</figcaption>
+<figcaption>Figura 28.1 — Console e host na mesma porta, da fase 5 até a fase 9. O primeiro byte decide o protocolo; nenhum opcode binário cai entre 0x30 e 0x7E. Hoje o mesmo byte faz a UART recusar o ASCII e a rede recusar o binário.</figcaption>
 </figure>
 
 **A chave de trabalho viaja no comando.** Esta é a mudança de modelo mental
@@ -1803,7 +1805,7 @@ ela protege e o que ainda fica exposto.
 | A configuração de rede pelo console (`NET_SET`, `NET_READ`) | no firmware de produção; o boot a carrega |
 | A pilha TCP/IP | no firmware de produção; liga no boot |
 | A porta host: os comandos ASCII pela rede, na porta 1500 | no firmware de produção (seção 32.6) |
-| Os comandos ASCII pela UART e pela ponte da seção 24.14 | continuam, até o fim da fase 9 |
+| Os comandos ASCII pela UART | recusados com `UNKNOWN_CMD`: a UART é só do console |
 | O serviço de eco na porta 1500 | só no firmware de teste da rede |
 
 ### 32.1 As camadas: do cabo à CPU
@@ -2046,12 +2048,12 @@ cerimônia nova. O log de auditoria também sobrevive, pelo mesmo motivo.
 
 No firmware de produção, a pilha liga no boot, com a configuração em vigor
 (seção 32.5). O serviço da porta TCP é a **porta host**: os mesmos comandos
-ASCII do apêndice B, com o mesmo enquadramento da UART, `LEN(2)` + mensagem.
-A aplicação conecta direto na placa, sem a ponte da seção 24.14. Para ela, a
-diferença é só o endereço.
+ASCII do apêndice B, com o enquadramento `LEN(2)` + mensagem. A aplicação
+conecta direto na placa.
 
-O console continua na UART. Os comandos ASCII também continuam aceitos na
-UART, até o fim da fase 9.
+O console continua na UART, e só ele. Um comando ASCII que chega pela UART é
+recusado com o status `UNKNOWN_CMD`, num frame binário de console: a porta
+host é só a rede, como no equipamento comercial.
 
 <figure class="fig">
 <svg viewBox="0 0 680 262" xmlns="http://www.w3.org/2000/svg">
@@ -2165,8 +2167,7 @@ o motivo a quem pode lê-lo, no console.
 
 Abrir e fechar uma conexão entram no log de auditoria (seção 13), com o IP do
 outro lado nos bytes do registro que antes eram reservados. O fechamento
-leva o motivo. Cada comando ASCII entra como na UART, como `HOST` e os dois
-caracteres. No console:
+leva o motivo. Cada comando ASCII entra como `HOST` e os dois caracteres. No console:
 
 ```
 $ python3 host/hsmtool.py audit --desde 530810
@@ -2200,9 +2201,10 @@ conexões em laço. É uma das razões de o log ter 8 MB (seção 27): um log de
 | | Equipamento comercial | Este equipamento |
 |---|---|---|
 | Porta host | Ethernet, várias conexões, várias unidades em grupo | Ethernet, uma conexão e um pedido por vez |
-| Enquadramento | `LEN(2)` + ASCII | o mesmo, na rede e na UART |
-| Console | porta própria | a UART; até o fim da fase 9, ela aceita também o ASCII |
+| Enquadramento | `LEN(2)` + ASCII | o mesmo |
+| Console | porta própria | a UART, só para o console |
 | Comando de console pela porta host | recusado | a conexão fecha, sem resposta |
+| Comando ASCII pela porta de console | recusado | `UNKNOWN_CMD`, num frame binário |
 | Conexões no log | em geral, sim | abrir e fechar, com o IP e o motivo |
 | Quem pode conectar | lista de clientes permitidos, e em geral TLS | qualquer máquina da sub-rede (seção 32.7) |
 

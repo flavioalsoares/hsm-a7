@@ -15,7 +15,7 @@
 
 #define HSM_VERSAO_MAJOR  0u
 #define HSM_VERSAO_MINOR  9u    /* fase 9 */
-#define HSM_VERSAO_PATCH  1u    /* etapa 9.4: porta host na Ethernet; log de 8 MB */
+#define HSM_VERSAO_PATCH  2u    /* etapa 9.4, D4: o ASCII sai da UART */
 
 /* A memoria de codigo: comeca no endereco 0 e tem 128 KB. Tem de casar com
  * __neorv32_rom_size no Makefile e com IMEM_SIZE no wrapper. */

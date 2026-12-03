@@ -229,7 +229,7 @@ run_one() (
     local defs=() d
     for d in $(sed -n 's/.*sim-define: *//p' "$src"); do defs+=(-d "$d"); done
 
-    if ! xvlog "${defs[@]}" -i "$WORK/../vectors" \
+    if ! xvlog "${defs[@]}" -i "$WORK/../vectors" -i "$ROOT/sim/tb/inc" \
                "${cripto[@]}" "${eth[@]}" "${reth[@]}" \
                "$ROOT"/rtl/crypto/*.v \
                "$ROOT"/rtl/soc/*.v "$ROOT"/rtl/top/*.v \

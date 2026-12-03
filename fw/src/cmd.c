@@ -1780,33 +1780,12 @@ static void dispatch(void)
     rx_reset();
 }
 
-/* Fase 5 -- a mensagem e da porta HOST (ASCII). Sem CRC: o formato da
- * categoria nao tem, porque viaja por TCP (doc/fase5-notas.md). A resposta
- * volta com o mesmo LEN de 2 bytes e nada mais -- e o que a ponte TCP
- * repassa sem entender. */
-static void dispatch_ascii(void)
-{
-    uint16_t n = 0u;
-
-    ascii_despacha(&g_rx[2], g_rx_len, g_out, (uint16_t)sizeof g_out, &n);
-
-    neorv32_uart0_putc((char)(n >> 8));
-    neorv32_uart0_putc((char)(n & 0xFFu));
-    for (uint16_t i = 0u; i < n; i++) {
-        neorv32_uart0_putc((char)g_out[i]);
-    }
-
-    wipe(g_out, sizeof(g_out));
-    wipe(g_rx, sizeof(g_rx));
-    rx_reset();
-}
-
 /* ------------------------------------------------------------------ */
 /* Porta host na Ethernet (fase 9, etapa 9.4)                          */
 /* ------------------------------------------------------------------ */
 
 /* O que fw/src/porta_host.c pede da plataforma. O pedido que chega pela
- * rede vai para o MESMO despachante ASCII da UART, e a resposta usa o mesmo
+ * rede vai para o despachante ASCII, e a resposta usa o mesmo
  * g_out: o laco e unico, e um pedido termina antes de o outro comecar. */
 uint16_t porta_host_executa(const uint8_t *msg, uint16_t n,
                             const uint8_t **resp)
@@ -1872,13 +1851,16 @@ static void rx_byte(uint8_t b)
         g_rx[2u + g_rx_got] = b;
         g_rx_got++;
         if (g_rx_got == g_rx_len) {
-            /* O primeiro byte do corpo separa os dois protocolos: cabecalho
-             * ASCII (host) e imprimivel a partir de '0'; todo o resto e
-             * opcode binario (console), inclusive os desconhecidos acima
-             * de 0x7E. So o binario tem CRC a seguir. */
+            /* Ate a etapa 9.4, um primeiro byte de '0' a '~' era um pedido
+             * da porta host (ASCII, sem CRC). Desde a D4 da fase 9 a porta
+             * host e so a rede (porta_host.c), e a UART e so o console: a
+             * mensagem ASCII e recusada aqui, logo, sem esperar CRC -- o
+             * remetente nao manda CRC, e esperar so faria a recusa chegar
+             * pelo timeout. Nenhum opcode binario cai nessa faixa (cmd.h),
+             * entao nenhum comando de console e recusado por isto. */
             if ((g_rx[2] >= ASCII_PRIMEIRO_MIN) &&
                 (g_rx[2] <= ASCII_PRIMEIRO_MAX)) {
-                dispatch_ascii();
+                fail(STATUS_UNKNOWN_CMD);
                 break;
             }
             g_rx_got   = 0u;
