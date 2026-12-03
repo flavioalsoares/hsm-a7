@@ -481,21 +481,23 @@ pareceria proteger e não protegeria.
 
 
 <figure class="fig">
-<svg viewBox="0 0 680 230" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 680 256" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxc" x="60" y="20" width="200" height="90"/><text x="160" y="58" text-anchor="middle" class="tb">bitstream</text><text x="160" y="76" text-anchor="middle" class="ts">intocável: a escrita é recusada</text>
 <rect class="cxd" x="60" y="110" width="200" height="26"/><text x="160" y="127" text-anchor="middle" class="ts">registro A</text>
 <rect class="cxd" x="60" y="136" width="200" height="26"/><text x="160" y="153" text-anchor="middle" class="ts">registro B</text>
 <rect class="cxa" x="60" y="162" width="200" height="26"/><text x="160" y="179" text-anchor="middle" class="ts">rede A e B (fase 9)</text>
-<rect class="cx" x="60" y="188" width="200" height="36"/><text x="160" y="204" text-anchor="middle" class="ts">log de auditoria</text><text x="160" y="218" text-anchor="middle" class="ts">64 KB, 4096 registros, anel</text>
-<g class="tm" text-anchor="end"><text x="52" y="24">000000</text><text x="52" y="114">400000</text><text x="52" y="140">401000</text><text x="52" y="166">402000</text><text x="52" y="192">410000</text></g>
+<rect class="cxd" x="60" y="188" width="200" height="26"/><text x="160" y="205" text-anchor="middle" class="ts">log antigo, 64 KB (só lido no boot)</text>
+<rect class="cx" x="60" y="214" width="200" height="36"/><text x="160" y="230" text-anchor="middle" class="ts">log de auditoria</text><text x="160" y="244" text-anchor="middle" class="ts">8 MB, 524 288 registros, anel</text>
+<g class="tm" text-anchor="end"><text x="52" y="24">000000</text><text x="52" y="114">400000</text><text x="52" y="140">401000</text><text x="52" y="166">402000</text><text x="52" y="192">410000</text><text x="52" y="218">800000</text></g>
 <line class="lnd" x1="40" y1="110" x2="280" y2="110"/><text x="290" y="114" class="ts td">guarda de 4 MB, num lugar só (flash.c)</text>
 <text x="290" y="140" class="ts">LMK em claro, estado, slots embrulhados</text>
 <text x="290" y="154" class="ts">duas cópias: grava na mais velha; vale a mais nova com CRC certo</text>
 <path class="lnt" d="M268,123 C285,130 285,140 268,149" marker-end="url(#seta-t)"/>
 <text x="290" y="179" class="ts">IP, máscara, gateway, porta (402000 e 403000); o ZEROIZE não apaga</text>
-<text x="290" y="210" class="ts">registro gravado antes de executar; resultado depois, por cima do FF</text>
+<text x="290" y="205" class="ts">o anel até a etapa 9.4; o boot continua a numeração dele</text>
+<text x="290" y="236" class="ts">registro gravado antes de executar; resultado depois, por cima do FF</text>
 </svg>
-<figcaption>Figura 27.1 — O mapa da flash. A região a partir de 4 MB faz o papel da memória com bateria de um HSM comercial. A configuração de rede entrou na fase 9 (seção 32.5).</figcaption>
+<figcaption>Figura 27.1 — O mapa da flash. A região a partir de 4 MB faz o papel da memória com bateria de um HSM comercial. A configuração de rede entrou na fase 9 (seção 32.5), e o log passou de 64 KB para 8 MB na mesma fase, por causa do desgaste.</figcaption>
 </figure>
 - **Chave anunciada é chave guardada.** Se a flash falhar, `GEN_KEY` e
   parentes desfazem o slot e devolvem `STORE_FAIL`.
@@ -504,6 +506,23 @@ pareceria proteger e não protegeria.
   byte de resultado é programado por cima. Um registro que ficou pendente é
   um comando que começou e não terminou. E se o log não puder ser gravado, o
   comando não executa. A exceção é o `ZEROIZE`.
+- **O desgaste do log.** Gravar um registro quase não gasta a flash; o que
+  gasta é **apagar**. Um setor de flash NOR aguenta da ordem de 100 000
+  apagamentos, e o anel apaga cada setor uma vez por volta. A conta é
+  simples: tamanho do anel dividido pela taxa de registros dá o tempo de
+  uma volta, e 100 000 voltas dão a vida do log. Com o anel de 64 KB (4096
+  registros) e um comando em laço pela rede, a 545 registros por segundo
+  (medido na placa), uma volta levava 7,5 s, e o log se gastaria em cerca
+  de 9 dias. Com 8 MB (524 288 registros), uma volta leva 16 min, e o mesmo
+  laço levaria cerca de 3 anos. Log gasto não perde chave: toda gravação
+  falha, e o dispositivo recusa os comandos que entram no log (`LOG_FAIL`).
+  É negação de serviço permanente, e por isso o tamanho do anel é uma
+  decisão de segurança, não só de capacidade.
+- **Achar o fim do log no boot.** O anel é escrito em ordem, e um setor só
+  é apagado quando a escrita entra nele. Então a numeração do primeiro
+  registro de cada setor cresce de 256 em 256 até o setor mais novo, e
+  depois cai. Uma busca binária acha o setor mais novo em 11 leituras, em
+  vez de ler os 2048 setores.
 
 ### Anti-rollback: fora, de propósito
 

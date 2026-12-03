@@ -15,7 +15,7 @@
 
 #define HSM_VERSAO_MAJOR  0u
 #define HSM_VERSAO_MINOR  9u    /* fase 9 */
-#define HSM_VERSAO_PATCH  0u    /* etapa 9.3: configuracao de rede (NET_SET, NET_READ) */
+#define HSM_VERSAO_PATCH  1u    /* etapa 9.4: porta host na Ethernet; log de 8 MB */
 
 /* A memoria de codigo: comeca no endereco 0 e tem 128 KB. Tem de casar com
  * __neorv32_rom_size no Makefile e com IMEM_SIZE no wrapper. */

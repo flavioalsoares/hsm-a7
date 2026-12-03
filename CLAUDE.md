@@ -518,6 +518,8 @@ crie soluções além do normal".
 0x410000  log de auditoria         64 KB, 4096 registros em anel
 ```
 
+*Desde a etapa 9.4 o log está em `0x800000`, com 8 MB (ver Fase 9).*
+
 - **Hardware:** SPI do NEORV32 ligado, CCLK pela `STARTUPE2`, pinos
   L12/J13/J14/K15/K16. IMEM 32 KB, DMEM 16 KB. Timing **+0,258 ns**, 0
   critical warnings; 7510 LUTs, 7574 FF, **BRAM 13**. Arquivado em
@@ -1108,6 +1110,13 @@ argumento). Não afrouxar: a cerimônia e o `NET_SET` são só do console.
 ⚠ **O prazo de 5 s não se prova na simulação** (5 s simulados = cerca de 30 h):
 `host/test_pilha.py` e `host/porta_rede.py` na placa. Mexeu em
 `porta_host.c`: rode `host/test_pilha.py`.
+
+⚠ **O log tem 8 MB, em `0x800000`, desde a 9.4** (decisão do usuário,
+2026-12-02): com 64 KB, um comando em laço pela rede gastaria os setores do
+log em cerca de 9 dias. O anel antigo (`0x410000`) só é lido no boot, para
+continuar a numeração. O boot acha o fim por busca binária. Mexeu em
+`audit_log.c`: rode `host/test_log.py` (1 s). O modelo de flash da
+simulação cobre de 4 MB a 16 MB.
 
 ⚠ **DMEM: sobram cerca de 4,9 KB para a pilha de chamadas** desde a 9.4
 (`bss` de 27 720 bytes). Buffer estático novo grande precisa de conta.

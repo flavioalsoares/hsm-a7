@@ -39,18 +39,35 @@
  *   12..15 crc32      sobre os bytes 0..6 e 8..11 (o 7 fica de fora,
  *                     porque e escrito depois)
  *
- * Anel de 64 KB = 4096 registros. O registro de numero `seq` mora na
- * posicao seq % 4096 -- entao achar um registro antigo e conta, nao
- * busca. Ao entrar num subsetor novo, ele e apagado: os 256 registros
- * mais velhos se perdem. Limitacao documentada, nao resolvida.
+ * Anel de 8 MB = 524 288 registros (64 KB e 4096 ate a etapa 9.4). O
+ * registro de numero `seq` mora na posicao seq % LOG_N_REG -- entao achar
+ * um registro antigo e conta, nao busca. Ao entrar num subsetor novo, ele
+ * e apagado: os 256 registros mais velhos se perdem. Limitacao
+ * documentada, nao resolvida.
+ *
+ * DESGASTE. Gravar um registro quase nao gasta a flash; apagar gasta, e
+ * cada subsetor e apagado uma vez por volta do anel. Com 64 KB, um comando
+ * em laco pela rede (545 registros/s, medido na placa) dava uma volta a
+ * cada 7,5 s, e a flash aguenta da ordem de 100 000 apagamentos por setor:
+ * cerca de 9 dias. Com 8 MB, uma volta leva 16 min, e o mesmo laco levaria
+ * cerca de 3 anos sem parar. Gasto o log, toda gravacao falha e o
+ * dispositivo recusa os comandos que entram nele (LOG_FAIL).
+ *
+ * MUDANCA DE REGIAO. O anel antigo (0x410000, 64 KB) nao e apagado nem
+ * lido pelo AUDIT_READ. Com o anel novo vazio, log_init() continua a
+ * numeracao depois de onde o antigo parou, no proximo multiplo de
+ * LOG_N_REG (o primeiro registro tem de cair no subsetor 0), para a
+ * trilha nao recomecar do zero. O salto marca a troca de regiao.
  */
 #ifndef AUDIT_LOG_H
 #define AUDIT_LOG_H
 
 #include <stdint.h>
 
-#define LOG_BASE        0x410000u
-#define LOG_TAMANHO     0x10000u            /* 64 KB */
+#define LOG_BASE        0x800000u
+#define LOG_TAMANHO     0x800000u           /* 8 MB */
+#define LOG_BASE_ANTIGO 0x410000u           /* o anel de 64 KB, ate a 9.4 */
+#define LOG_TAM_ANTIGO  0x10000u
 #define LOG_REG_LEN     16u
 #define LOG_N_REG       (LOG_TAMANHO / LOG_REG_LEN)
 #define LOG_PENDENTE    0xFFu
@@ -84,5 +101,13 @@ uint32_t log_proximo(void);
 /* Le o registro `seq` para `out` (16 bytes). Devolve 0 se ele existe e o
  * CRC confere; -1 se foi sobrescrito, nunca existiu ou esta corrompido. */
 int log_le(uint32_t seq, uint8_t out[LOG_REG_LEN]);
+
+/* O proximo seq a tentar depois de log_le(seq) falhar. Se o subsetor
+ * daquele seq nao tem a volta dele (cabeca apagada, ou com o seq de outra
+ * volta), pula o subsetor inteiro: 256 de uma vez. Sem isso, o salto da
+ * troca de regiao custaria centenas de milhares de leituras ao AUDIT_READ.
+ * Cabeca corrompida (CRC errado, nao apagada) anda de um em um, para nao
+ * esconder registros validos depois dela. */
+uint32_t log_pula(uint32_t seq);
 
 #endif /* AUDIT_LOG_H */

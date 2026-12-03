@@ -128,7 +128,7 @@ handler, resultado no log. Nenhum comando de cerimônia está nela.
 |---|---|
 | `flash.c` | driver SPI da MT25QL128. **Recusa qualquer escrita abaixo de 4 MB**, onde está o bitstream |
 | `persist.c` | o registro persistente: LMK, estado e slots embrulhados, em duas cópias (A/B) com contador e CRC |
-| `audit_log.c` | o log de auditoria: registros de 16 bytes num anel de 64 KB, gravados antes de executar |
+| `audit_log.c` | o log de auditoria: registros de 16 bytes num anel de 8 MB (64 KB até a etapa 9.4), gravados antes de executar |
 
 ---
 
@@ -241,7 +241,8 @@ Outros pontos do key store:
 0x000000  bitstream                intocável (flash.c recusa)
 0x400000  registro persistente, A  4 KB
 0x401000  registro persistente, B  4 KB
-0x410000  log de auditoria         64 KB
+0x410000  log de auditoria antigo  64 KB (até a etapa 9.4; só lido no boot)
+0x800000  log de auditoria         8 MB
 ```
 
 **Por que a LMK está em claro na flash:** decisão de projeto educacional,
@@ -280,8 +281,15 @@ handler, **só aquele byte** é programado. Não precisa apagar, porque flash s�
 desce bits. Um registro que ficou em `0xFF` é um comando que começou e não
 terminou.
 
-O registro `seq` mora na posição `seq % 4096`, então achar um registro antigo
-é conta, não busca.
+O registro `seq` mora na posição `seq % 524288`, então achar um registro
+antigo é conta, não busca.
+
+No boot, `fim_anel()` acha o setor mais novo por busca binária sobre o
+primeiro registro de cada setor: 11 leituras para 2048 setores. Com o anel
+novo vazio, a numeração continua depois da do anel antigo (`0x410000`), no
+próximo múltiplo de 524 288. `log_pula()` deixa o `AUDIT_READ` atravessar
+um setor sem registros da volta pedida de uma vez, em vez de registro a
+registro. O teste no PC é `host/test_log.py`.
 
 ---
 

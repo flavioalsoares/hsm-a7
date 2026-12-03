@@ -21,7 +21,13 @@
  *   0x401000  registro persistente, B   4 KB
  *   0x402000  configuracao de rede, A   4 KB   (fw/src/redecfg.c, fase 9)
  *   0x403000  configuracao de rede, B   4 KB
- *   0x410000  log de auditoria          64 KB  (fw/src/audit_log.c)
+ *   0x410000  log de auditoria antigo   64 KB  (ate a etapa 9.4; so lido,
+ *                                              para continuar a numeracao)
+ *   0x800000  log de auditoria          8 MB   (fw/src/audit_log.c)
+ *
+ * O log passou de 64 KB para 8 MB na etapa 9.4 (decisao do usuario,
+ * 2026-12-02): o desgaste vem do apagamento, uma vez por volta do anel, e
+ * um comando em laco pela rede dava uma volta a cada 7,5 s.
  */
 #ifndef FLASH_H
 #define FLASH_H
@@ -29,7 +35,7 @@
 #include <stdint.h>
 
 #define FLASH_REGIAO_INICIO  0x400000u   /* 4 MB: nada abaixo disto   */
-#define FLASH_REGIAO_FIM     0x480000u   /* 512 KB de regiao do HSM   */
+#define FLASH_REGIAO_FIM     0x1000000u  /* o fim da flash, 16 MB     */
 #define FLASH_SUBSETOR       4096u
 #define FLASH_PAGINA         256u
 

@@ -487,3 +487,54 @@ registros de um teste, leia o log logo depois dele.
 
 ⚠ **A primeira gravação não deu rede:** a `enp3s0` estava ligada ao NAS, a
 1000 Mbit/s. Com o cabo direto na placa, o link sobe a 100 Mbit/s.
+
+### O log de 8 MB (2026-12-02)
+
+**O problema.** Gravar um registro quase não gasta a flash; apagar gasta, e o
+anel apaga cada subsetor uma vez por volta. A MT25QL128 aguenta da ordem de
+100 000 apagamentos por subsetor (valor típico da categoria; o datasheet do
+chip não está em `doc/datasheets/`). Medido na placa, com a 9.4:
+
+| Carga | Registros/s | Volta do anel de 64 KB | Log gasto em |
+|---|---|---|---|
+| `K0` recusado em laço, pela rede | 545 | 7,5 s | cerca de 9 dias |
+| só abrir e fechar conexão | cerca de 33 | 2 min | cerca de 5 meses |
+| uma regressão completa | cerca de 4 000 por rodada | 1 por rodada | 100 000 rodadas |
+
+Log gasto não perde chave: toda gravação falha, e o dispositivo recusa os
+comandos que entram no log (`LOG_FAIL`). É negação de serviço permanente, ao
+alcance de qualquer máquina que chegue à porta 1500.
+
+**A decisão** (do usuário, 2026-12-02): o log vai para `0x800000`, com 8 MB
+(524 288 registros). O mesmo laço de 545/s leva 16 min por volta, e cerca de
+3 anos para gastar o log. A guarda do bitstream continua em 4 MB; a região do
+HSM vai agora até o fim da flash (`FLASH_REGIAO_FIM = 0x1000000`).
+
+**O boot.** Ler a cabeça dos 2048 subsetores, como se fazia com 16, custaria
+2048 leituras. Como o anel é escrito em ordem e um subsetor só é apagado
+quando a escrita entra nele, a numeração das cabeças cresce de 256 em 256 até
+o subsetor mais novo: busca binária, 11 leituras. Se a energia cair logo
+depois de apagar o subsetor 0 na virada, o mais novo está no último
+subsetor; `fim_anel()` trata esse caso.
+
+**A troca de região.** Com o anel novo vazio, o boot lê o fim do anel antigo
+(`0x410000`) e continua a numeração no próximo múltiplo de 524 288. O
+primeiro registro tem de cair no subsetor 0, ou a busca binária não o
+acharia no boot seguinte. O anel antigo não é apagado nem lido pelo
+`AUDIT_READ`; o salto na numeração marca a troca. `log_pula()` faz o
+`AUDIT_READ` atravessar o salto de 256 em 256, e o pedido tem teto de 4096
+leituras; o host continua de onde ele parou.
+
+**Testes.** `host/test_log.py` (1 s, no PC): uma volta e meia do anel com
+boots no caminho (no máximo 2 apagamentos por subsetor, no máximo 300
+leituras por boot), as bordas dos subsetores nas pontas do anel, a virada
+interrompida, a migração, e a leitura completa como o `AUDIT_READ`. Tirar o
+arredondamento da migração, encurtar a busca binária em um subsetor, ou tirar
+o pulo do `log_pula()` faz o teste falhar. Na simulação, o modelo de flash
+passou a cobrir de 4 MB a 16 MB; o `tb_soc_silent` não ficou mais lento
+(368 s).
+
+Simulação com o firmware novo (2026-12-03): `tb_persist` PASS (59 min),
+`tb_eth_host` PASS (42 min), `tb_tamper` PASS (220 min).
+
+Firmware `0.9.1`, 81 984 bytes.

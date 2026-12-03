@@ -201,6 +201,7 @@ python3 host/test_cmac_tdes.py      # CMAC-TDES, vetores do NIST
 python3 host/test_dukpt.py          # DUKPT TDES e AES, valores publicados
 python3 host/test_retail_mac.py     # retail MAC e 3DES-CBC, duas fontes e o NIST
 python3 host/test_emv.py            # ARQC e ARPC, duas fontes
+python3 host/test_log.py            # log de auditoria: anel de 8 MB, boot, migração
 python3 host/test_pilha.py          # pilha TCP/IP do firmware, contra o scapy
 python3 host/test_pilha.py --sem-patch   # a uIP original: os ataques TEM de pegar
 python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
@@ -214,6 +215,12 @@ python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
   que passa sem o patch não testa nada. Desde a etapa 9.4, roda também a
   porta host (`fw/src/porta_host.c`) sobre a mesma pilha, com um despachante
   ASCII de mentira em `pc.c`: 10 casos de enquadramento, recusa, prazo e log.
+- **`test_log.py`** compila `fw/src/audit_log.c` com `host/log/test_log.c`,
+  uma flash de mentira com as regras da NOR (gravar só desce bits, apagar
+  volta a `0xFF`), e conta os apagamentos por setor. Prova o que a simulação
+  não alcança: uma volta e meia do anel de 8 MB com boots no caminho, as
+  bordas dos setores, a energia caindo depois de apagar o setor 0 na
+  virada, e a migração do anel antigo. Leva cerca de 1 s.
 - **`fuzz_pilha.py`** compila `host/pilha/fuzz.c` com o libFuzzer. Cada
   entrada é uma sessão de vários quadros. Corpus em `build/fuzz_pilha/corpus`,
   achados em `build/fuzz_pilha/achados/`. Defeito achado vira patch em

@@ -26,7 +26,8 @@
 //   - PROGRAM e ERASE so executam se o CS subir num multiplo de 8 bits, e
 //     so com WEL ligado. Depois deles, WEL desliga sozinho.
 //
-// O modelo guarda SO a janela a partir de 4 MB. Abaixo dela fica o
+// O modelo guarda SO a janela a partir de 4 MB, ate o fim da flash (16 MB;
+// era 512 KB ate a etapa 9.4, quando o log foi para 0x800000). Abaixo dela fica o
 // bitstream, que o firmware nao pode tocar: qualquer PROGRAM ou ERASE la
 // e contado em `violacoes`, e os testbenches exigem zero. E o teste da
 // guarda de fw/src/flash.c.
@@ -36,7 +37,7 @@
 //
 module spi_flash_model #(
     parameter integer BASE   = 32'h400000,   // inicio da janela modelada
-    parameter integer TAM    = 32'h080000,   // 512 KB
+    parameter integer TAM    = 32'hC00000,   // 12 MB: de 4 MB ao fim da flash
     parameter integer T_PP   = 20_000,       // ns -- page program
     parameter integer T_SSE  = 200_000       // ns -- erase de 4 KB
 )(

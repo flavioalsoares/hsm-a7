@@ -7,7 +7,7 @@
 #include "flash.h"
 
 #define REG_POR_SUB   (FLASH_SUBSETOR / LOG_REG_LEN)     /* 256 */
-#define N_SUB         (LOG_TAMANHO / FLASH_SUBSETOR)     /* 16  */
+#define N_SUB         (LOG_TAMANHO / FLASH_SUBSETOR)     /* 2048 */
 
 static uint32_t g_prox;      /* seq do proximo registro */
 static int      g_ok;        /* 1 se log_init() achou a flash */
@@ -43,11 +43,92 @@ static int valido(const uint8_t r[LOG_REG_LEN])
     return (be32(&r[12]) == crc_reg(r)) ? 1 : 0;
 }
 
-void log_init(void)
+/* O primeiro registro do subsetor `sub` de um anel: 1 se e valido e e
+ * mesmo o primeiro daquele subsetor (seq na posicao certa), com o seq em
+ * *seq; 0 se nao; -1 se a leitura falhou. */
+static int cabeca(uint32_t base, uint32_t nsub, uint32_t sub, uint32_t *seq)
+{
+    uint8_t r[LOG_REG_LEN];
+
+    if (flash_le(base + sub * FLASH_SUBSETOR, r, LOG_REG_LEN) != 0) {
+        return -1;
+    }
+    if (!valido(r)) {
+        return 0;
+    }
+    *seq = be32(r);
+    return ((*seq % (nsub * REG_POR_SUB)) == sub * REG_POR_SUB) ? 1 : 0;
+}
+
+/* O proximo seq de um anel em `base`, com `nsub` subsetores: 1 e *prox se
+ * achou registros; 0 se o anel esta vazio; -1 se a leitura falhou.
+ *
+ * O anel e escrito em ordem, e um subsetor so e apagado ao entrar nele.
+ * Entao, na volta corrente, o subsetor 0 tem o primeiro registro com seq
+ * s0, e o subsetor m tem s0 + 256*m, ate o mais novo; depois dele vem a
+ * volta anterior (seq menor) ou nada. Isso e monotono, e a busca binaria
+ * acha o mais novo em log2(nsub) leituras: 11 para os 2048 subsetores do
+ * anel de 8 MB. Ler a cabeca de cada um custaria 2048. */
+static int fim_anel(uint32_t base, uint32_t nsub, uint32_t *prox)
 {
     uint8_t  r[LOG_REG_LEN];
-    uint32_t s, j, seq, maior = 0u;
-    int      achou = 0;
+    uint32_t s0, sq, lo, hi, meio, maior, j, nreg = nsub * REG_POR_SUB;
+    int      k;
+
+    k = cabeca(base, nsub, 0u, &s0);
+    if (k < 0) {
+        return -1;
+    }
+    if (k == 1) {
+        lo = 0u;
+        hi = nsub;
+        while ((hi - lo) > 1u) {
+            meio = lo + (hi - lo) / 2u;
+            k = cabeca(base, nsub, meio, &sq);
+            if (k < 0) {
+                return -1;
+            }
+            if ((k == 1) && (sq == s0 + meio * REG_POR_SUB)) {
+                lo = meio;
+            } else {
+                hi = meio;
+            }
+        }
+        maior = s0 + lo * REG_POR_SUB;
+    } else {
+        /* Subsetor 0 sem cabeca: anel vazio, ou a energia caiu logo depois
+         * de apaga-lo na virada. No segundo caso, o ultimo subsetor tem a
+         * volta anterior inteira, e o mais novo esta nele. */
+        k = cabeca(base, nsub, nsub - 1u, &sq);
+        if (k < 0) {
+            return -1;
+        }
+        if (k == 0) {
+            *prox = 0u;
+            return 0;
+        }
+        maior = sq;
+    }
+
+    /* Dentro do subsetor mais novo, o primeiro buraco e o fim. */
+    *prox = maior + 1u;
+    for (j = 1u; j < REG_POR_SUB; j++) {
+        sq = maior + j;
+        if (flash_le(base + (sq % nreg) * LOG_REG_LEN, r, LOG_REG_LEN) != 0) {
+            return -1;
+        }
+        if (!valido(r) || (be32(r) != sq)) {
+            break;
+        }
+        *prox = sq + 1u;
+    }
+    return 1;
+}
+
+void log_init(void)
+{
+    uint32_t prox = 0u;
+    int      k;
 
     g_ok   = 0;
     g_prox = 0u;
@@ -55,35 +136,28 @@ void log_init(void)
         return;
     }
 
-    /* 1. O primeiro registro de cada subsetor diz qual e o mais novo. */
-    for (s = 0u; s < N_SUB; s++) {
-        if (flash_le(LOG_BASE + s * FLASH_SUBSETOR, r, LOG_REG_LEN) != 0) {
+    k = fim_anel(LOG_BASE, N_SUB, &prox);
+    if (k < 0) {
+        return;
+    }
+    if (k == 0) {
+        /* Anel novo vazio: a numeracao continua depois de onde o anel
+         * antigo, de 64 KB, parou. Uma trilha que recomeca do zero
+         * esconderia o que veio antes. O anel antigo fica como esta.
+         *
+         * Comeca no proximo multiplo de LOG_N_REG: o primeiro registro tem
+         * de cair no subsetor 0, ou fim_anel() nao o acharia no boot
+         * seguinte. O salto na numeracao marca a troca de regiao. */
+        k = fim_anel(LOG_BASE_ANTIGO, LOG_TAM_ANTIGO / FLASH_SUBSETOR, &prox);
+        if (k < 0) {
             return;
         }
-        if (valido(r)) {
-            seq = be32(r);
-            if (!achou || (seq > maior)) {
-                maior = seq;
-                achou = 1;
-            }
+        if (k == 1) {
+            prox = ((prox + LOG_N_REG - 1u) / LOG_N_REG) * LOG_N_REG;
         }
     }
-
-    /* 2. Dentro dele, o primeiro buraco e o fim. */
-    if (achou) {
-        g_prox = maior + 1u;
-        for (j = 1u; j < REG_POR_SUB; j++) {
-            seq = maior + j;
-            if (flash_le(endereco(seq), r, LOG_REG_LEN) != 0) {
-                return;
-            }
-            if (!valido(r) || (be32(r) != seq)) {
-                break;
-            }
-            g_prox = seq + 1u;
-        }
-    }
-    g_ok = 1;
+    g_prox = prox;
+    g_ok   = 1;
 }
 
 int log_registra(uint8_t comando, uint8_t estado, uint8_t argumento,
@@ -166,4 +240,24 @@ int log_le(uint32_t seq, uint8_t out[LOG_REG_LEN])
         return -1;
     }
     return 0;
+}
+
+uint32_t log_pula(uint32_t seq)
+{
+    uint8_t  r[LOG_REG_LEN];
+    uint32_t cab = seq - (seq % REG_POR_SUB), i;
+    int      apagado = 1;
+
+    if (!g_ok || (flash_le(endereco(cab), r, LOG_REG_LEN) != 0)) {
+        return seq + 1u;
+    }
+    for (i = 0u; i < LOG_REG_LEN; i++) {
+        if (r[i] != 0xFFu) {
+            apagado = 0;
+        }
+    }
+    if (apagado || (valido(r) && (be32(r) != cab))) {
+        return cab + REG_POR_SUB;
+    }
+    return seq + 1u;
 }

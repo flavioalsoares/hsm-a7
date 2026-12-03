@@ -1468,7 +1468,7 @@ static hsm_status_t h_net_read(const uint8_t *in, uint16_t in_len,
 static hsm_status_t h_audit_read(const uint8_t *in, uint16_t in_len,
                                  uint8_t *out, uint16_t *out_len)
 {
-    uint32_t seq, prox, n = 0u;
+    uint32_t seq, prox, n = 0u, tent = 0u;
 
     *out_len = 0u;
     if (in_len != 4u) {
@@ -1485,11 +1485,19 @@ static hsm_status_t h_audit_read(const uint8_t *in, uint16_t in_len,
     if ((prox > LOG_N_REG) && (seq < prox - LOG_N_REG)) {
         seq = prox - LOG_N_REG;
     }
-    while ((seq < prox) && (n < CMD_AUDIT_MAX_REG)) {
+    /* Teto de leituras por pedido: o host continua de `seq`. O log_pula()
+     * atravessa subsetores vazios de 256 em 256. */
+    while ((seq < prox) && (n < CMD_AUDIT_MAX_REG) && (tent < 4096u)) {
+        tent++;
         if (log_le(seq, &out[8u + n * LOG_REG_LEN]) == 0) {
             n++;
+            seq++;
+        } else {
+            seq = log_pula(seq);
         }
-        seq++;
+    }
+    if (seq > prox) {
+        seq = prox;
     }
     out[0] = (uint8_t)(prox >> 24); out[1] = (uint8_t)(prox >> 16);
     out[2] = (uint8_t)(prox >> 8);  out[3] = (uint8_t)prox;
