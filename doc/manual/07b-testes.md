@@ -904,6 +904,19 @@ bytes, RST, fechamento e reabertura. Ele confere também a configuração de
 rede pelo console: `NET_SET` impossíveis recusados, um válido que só vale
 depois do boot, o `ZEROIZE` que não a apaga, e os registros no log.
 
+**A porta host.** O serviço da seção 32.6 é testado nos mesmos três lugares,
+mais a placa:
+
+| Onde | O que prova |
+|---|---|
+| no PC, com a pilha | dez casos, com um despachante de teste no lugar do verdadeiro: pedido partido em quatro segmentos, pedido e resposta máximos, dois pedidos num segmento, opcode de console, `LEN` impossível, bytes demais, prazo, fechamento pelo cliente, log que não grava. Tirar a checagem do primeiro byte, ou alongar o prazo, faz um caso falhar |
+| simulação (`tb_eth_host`) | o firmware de produção: `D0` e `K0` pela rede antes da cerimônia; a cerimônia pela UART com a conexão aberta; `K0`, `K2`, `C0` e `C2` pela rede, e o mesmo `K2` e o mesmo `C0` pela UART dão o mesmo resultado; um opcode de console fecha a conexão; o log tem as conexões, com o IP |
+| placa (`porta_rede.py`) | as recusas e o prazo de 5 s, em tempo real |
+
+O prazo de 5 s não se prova na simulação. O relógio do firmware anda em
+tempo real lá, e 5 s simulados custariam cerca de 30 horas. É um caso em que
+a placa prova o que a simulação não alcança, e o PC prova a lógica antes.
+
 ## 44. Testes do gerador aleatório
 
 Não existe KAT para aleatoriedade. Um gerador que devolve sempre a mesma
@@ -1311,7 +1324,7 @@ dentro.
 - **O invólucro.** A placa é aberta, e não há detecção de abertura.
 - **A pilha TCP/IP contra quem já está na conexão.** O fuzzing e os casos
   escritos cobrem a pilha sozinha. Nenhum teste prova que um defeito de
-  memória dela não alcança as chaves: as duas dividem a DMEM (seção 32.6).
+  memória dela não alcança as chaves: as duas dividem a DMEM (seção 32.7).
 - **A pilha contra a variedade de sistemas reais.** Os testes a conferem
   contra o `scapy` e contra o TCP do Linux, e não contra outros sistemas.
 

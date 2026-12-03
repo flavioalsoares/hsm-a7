@@ -505,9 +505,16 @@ checada; a qualidade do componente é responsabilidade do custodiante.
 | `0x2D` | `AUDIT_READ` | seq inicial (4) | próximo (4) ‖ continuar (4) ‖ até 16 registros de 16 bytes | todos |
 
 Cada registro: `seq(4) | comando(1) | estado(1) | argumento(1) | resultado(1)
-| reservado(4) | crc32(4)`. Comando `0x00` é o boot; resultado `0xFF` é
+| extra(4) | crc32(4)`. Comando `0x00` é o boot; resultado `0xFF` é
 "pendente", um comando que começou e não terminou. Comando `0x0F` é uma
-violação de ambiente, com a causa no argumento.
+violação de ambiente, com a causa no argumento. Os comandos `0x0D` e `0x0E`
+são a abertura e o fechamento de uma conexão da porta host na rede (fase 9):
+o IP do outro lado vai no `extra`, e o fechamento leva o motivo no argumento
+(0 normal, 1 pedido recusado, 2 prazo, 3 sem log; seção 32.6). Nos demais
+registros, o `extra` é zero.
+
+O log é um anel de 524 288 registros (8 MB). O registro mais velho se perde
+quando o anel dá a volta.
 
 ### Comando da Fase 6 — sensores
 
@@ -546,8 +553,10 @@ comando de rede pela rede.
 
 ### Porta host — command set ASCII (Fase 5)
 
-Tudo acima é o **console**. A porta **host** usa a mesma UART com mensagens
-ASCII, enquadradas pelo mesmo `LEN` de 2 bytes e **sem CRC**:
+Tudo acima é o **console**, e chega só pela UART. A porta **host** usa
+mensagens ASCII, enquadradas pelo mesmo `LEN` de 2 bytes e **sem CRC**. Ela
+atende na rede, na porta TCP da configuração (1500 de fábrica; seção 32.6),
+e, até o fim da fase 9, também na UART:
 
 ```
 pedido     LEN(2) | cabeçalho(4) | comando(2) | campos
@@ -555,8 +564,13 @@ resposta   LEN(2) | cabeçalho(4) | resposta(2) | erro(2) | campos
 ```
 
 O primeiro byte do corpo separa os protocolos: de `'0'` a `'~'` é ASCII, e
-qualquer outro é opcode binário. O cabeçalho é do host e volta igual; a
-resposta é o comando com o segundo caractere mais um.
+qualquer outro é opcode binário. Na rede, um opcode binário fecha a conexão,
+sem resposta. O cabeçalho é do host e volta igual; a resposta é o comando
+com o segundo caractere mais um.
+
+Na rede, a conexão fecha também com `LEN` igual a 0 ou maior que 3073, com
+um pedido que não termina em 5 s, e com mais bytes do que cabem num pedido
+máximo. Abrir e fechar a conexão entram no log, com o IP.
 
 
 <figure class="fig">
@@ -1482,9 +1496,11 @@ que não foi escrito:
 - **`hsmtool keycycle` precisa da LMK em claro**, o que um HSM de verdade
   nunca permitiria. Serve para as duas implementações do formato de key
   block se conferirem; é bancada, não operação.
-- **Os comandos ASCII não chegam pela rede.** A porta Ethernet e a pilha
-  TCP/IP existem (seção 32), mas a porta host continua na ponte e na UART
-  (seção 24.14). Console e host ainda dividem a porta física.
+- **O console não tem porta separada de verdade.** A porta host está na
+  rede (seção 32.6), mas a UART aceita o ASCII até o fim da fase 9, e os
+  componentes da cerimônia passam pelo PC ligado a ela (seção 26).
+- **A porta host atende uma conexão e um pedido por vez.** Um comando longo,
+  como a geração de um par RSA, segura a porta inteira.
 - **A rede não tem controle de acesso.** Qualquer máquina da sub-rede abre
   uma conexão; não há lista de clientes permitidos nem TLS.
 
@@ -1504,27 +1520,30 @@ parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
 <text x="170" y="125" class="ts">host:</text><text x="170" y="137" class="ts">command set ASCII</text>
 <rect class="cxc" x="30" y="170" width="130" height="34"/><text x="95" y="192" text-anchor="middle" class="tm">hsm_ponte.py</text>
 <text x="170" y="185" class="ts">TCP 1500 ↔ serial,</text><text x="170" y="197" class="ts">sem entender</text>
-<line x1="95" y1="144" x2="95" y2="170" class="ln"/>
-<text x="100" y="161" class="ts">TCP</text>
+<line x1="95" y1="144" x2="95" y2="170" class="lnt"/>
+<text x="100" y="161" class="ts">TCP (opção)</text>
 <rect class="cxv" x="450" y="80" width="210" height="110" rx="6"/>
 <text x="555" y="105" text-anchor="middle" class="tb">placa</text>
-<text x="555" y="128" text-anchor="middle" class="ts">uma UART, 115 200 8N1</text>
-<text x="555" y="146" text-anchor="middle" class="ts">o 1º byte separa</text>
-<text x="555" y="160" text-anchor="middle" class="ts">binário de ASCII</text>
-<line x1="310" y1="72" x2="450" y2="120" class="ln"/>
-<line x1="310" y1="187" x2="450" y2="150" class="ln"/>
+<text x="555" y="128" text-anchor="middle" class="ts">Ethernet: só ASCII</text>
+<text x="555" y="146" text-anchor="middle" class="ts">UART, 115 200 8N1:</text>
+<text x="555" y="160" text-anchor="middle" class="ts">console (e ASCII)</text>
+<line x1="310" y1="72" x2="450" y2="92" class="ln"/>
+<line x1="160" y1="113" x2="450" y2="113" class="ln"/>
+<line x1="310" y1="187" x2="450" y2="172" class="lnt"/>
 <text x="318" y="70" class="ts">serial (CP2102)</text>
+<text x="318" y="108" class="ts">rede, TCP 1500</text>
 <text x="318" y="200" class="ts">serial (CP2102)</text>
 <text x="340" y="242" text-anchor="middle" class="ts">só um programa abre a serial por vez: com a ponte rodando, o hsmtool não fala</text>
 </svg>
-<figcaption>Figura F.1 — Os dois clientes e a ponte. O hsmhost fala pela ponte (padrão) ou direto na serial (--serial).</figcaption>
+<figcaption>Figura F.1 — Os dois clientes e a ponte. O hsmhost fala com a placa pela rede (padrão), pela ponte, ou direto na serial (--serial).</figcaption>
 </figure>
 
 | Programa | Para quê | Precisa da placa |
 |---|---|---|
 | `host/hsmtool.py` | o console: cerimônia, estado, chaves de slot, log, diagnóstico | sim, menos `selftest` e `kcv` |
 | `host/hsmhost.py` | a porta host: os comandos ASCII e as conferências contra o Python | sim, menos `selftest` |
-| `host/hsm_ponte.py` | a ponte TCP ↔ UART que o `hsmhost.py` usa | sim |
+| `host/hsm_ponte.py` | a ponte TCP ↔ UART, para usar o ASCII pela serial | sim |
+| `host/porta_rede.py` | confere o que fecha a conexão da porta host, e o prazo de 5 s | sim, pela rede |
 | `host/regressao.py` | a regressão inteira na placa | sim |
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
@@ -1572,7 +1591,7 @@ Os valores de chave, de mensagem e de MAC entram em hexadecimal. Um
 | `sha256 [HEX]` | o SHA-256 de uma mensagem, calculado no coprocessador |
 | `random [-n N] [-o ARQ]` | N bytes do gerador aleatório (padrão 32). `-o` grava num arquivo |
 | `bench [-n N] [--limit MS]` | N pings (padrão 10 000), com o limite por ping (padrão 50 ms): o teste de aceitação da fase 1 |
-| `audit [--desde SEQ]` | lê o log de auditoria, do registro `SEQ` em diante (padrão: o mais antigo guardado) |
+| `audit [--desde SEQ]` | lê o log de auditoria, do registro `SEQ` em diante (padrão: o mais antigo guardado). As conexões da porta host aparecem como `TCP_ABRE` e `TCP_FECHA`, com o IP e o motivo do fechamento |
 
 **Cerimônia e estado** (todos exigem os dois botões, salvo `lmk-status`)
 
@@ -1628,7 +1647,7 @@ python3 host/hsmhost.py [--tcp HOST:PORTA | --serial [--porta PORTA]] [--cab CCC
 
 | Opção | Padrão | O que faz |
 |---|---|---|
-| `--tcp` | `127.0.0.1:1500` | fala pela ponte (F.3) |
+| `--tcp` | `10.10.10.10:1500` | o IP e a porta TCP da placa, pela rede. Para a ponte (F.3), `127.0.0.1:1500` |
 | `--serial` | | fala direto na serial, sem a ponte |
 | `--porta` | a do CP2102 | a porta serial, com `--serial` |
 | `--cab` | `0000` | o cabeçalho de 4 caracteres, que volta igual na resposta (apêndice B) |
@@ -1694,15 +1713,16 @@ python3 host/hsm_ponte.py [--endereco IP] [--porta N] [--serial DEV]
 | `--porta` | 1500 | a porta TCP |
 | `--serial` | a do CP2102 | a porta serial da placa |
 
-A ponte repassa `LEN(2)` + mensagem nos dois sentidos e não interpreta
-nada. Quem interpreta o ASCII é o firmware, dentro da fronteira. Com a
+Desde a fase 9, a porta host está na rede, e a ponte só serve para usar o
+ASCII pela UART. Ela repassa `LEN(2)` + mensagem nos dois sentidos e não
+interpreta nada. Quem interpreta o ASCII é o firmware, dentro da fronteira. Com a
 ponte rodando, a serial fica com ela: pare a ponte antes de usar o
 `hsmtool.py`. Ctrl+C a encerra.
 
 ### F.4 `regressao.py`
 
 ```
-python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV]
+python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV] [--rede [IP:PORTA]]
 ```
 
 | Opção | O que faz |
@@ -1710,12 +1730,23 @@ python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV]
 | `--lmk` | a LMK de desenvolvimento, em hex. Obrigatória |
 | `--rapido` | menos voltas em cada passo |
 | `--porta` | a porta serial |
+| `--rede` | os comandos ASCII vão pela rede, direto na placa (padrão `10.10.10.10:1500`), e o `porta_rede.py` entra como passo. O console continua na serial |
 
 Roda na placa o que a seção 48 descreve: os subcomandos do `hsmtool.py` e
 do `hsmhost.py`, um passo por função, e confere o resultado de cada um. A
 placa tem de estar em `OPERATIONAL`, e a ponte, parada. Ele não aperta
 botão, não provoca falha e não vê sinal interno: não substitui a simulação.
-Leva cerca de 7 minutos.
+Leva cerca de 8 minutos; com `--rede`, cerca de 5.
+
+```
+python3 host/porta_rede.py [--tcp IP:PORTA]
+```
+
+Confere na placa o que fecha a conexão da porta host: um opcode de console,
+`LEN` 0 e `LEN` acima do limite, e um pedido incompleto, que tem de fechar
+entre 5 e 7 s. Antes e depois, o `D0` responde. Leva cerca de 6 s e não
+precisa da LMK. O prazo de 5 s só se prova aqui: na simulação, ele custaria
+cerca de 30 horas.
 
 ### F.5 Os testes no PC
 
@@ -1732,7 +1763,8 @@ C com o `gcc` do PC.
 | `test_pinblock.py`, `test_pinverif.py`, `test_cvv.py` | PIN block, verificação de PIN, CVV |
 | `test_dukpt.py` | o DUKPT TDES e AES |
 | `test_emv.py` | o ARQC e o ARPC |
-| `test_pilha.py [--sem-patch]` | a pilha TCP/IP do firmware, quadro a quadro, contra o `scapy`, e as regras do `NET_SET`. `--sem-patch` roda a uIP original, e os casos de ataque têm de falhar. Precisa do `scapy` |
+| `test_pilha.py [--sem-patch]` | a pilha TCP/IP do firmware, quadro a quadro, contra o `scapy`, e as regras do `NET_SET`. Também a porta host, com um despachante de teste: pedido em pedaços, pedido e resposta máximos, recusas, prazo e log. `--sem-patch` roda a uIP original, e os casos de ataque têm de falhar. Precisa do `scapy` |
+| `test_log.py` | o log de auditoria do firmware contra uma flash simulada: uma volta e meia do anel de 8 MB, o boot que acha o fim, a energia caindo na virada, e quantas vezes cada setor é apagado |
 | `fuzz_pilha.py [-t S] [--sem-patch] [--repro ARQ]` | o fuzzing da pilha por S segundos (padrão 600). `--repro` roda uma entrada achada. Precisa do `clang` |
 
 Um programa da pilha precisa de root, e por isso não roda sozinho:

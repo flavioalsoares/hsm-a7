@@ -273,8 +273,8 @@ Aqui a lista é curta e verificável:
 
 E só. As portas de dados são a UART e, desde a fase 9, a Ethernet. O que
 passa pela UART é definido pela tabela de comandos. O que passa pela
-Ethernet é decidido pela pilha TCP/IP, que hoje só roda no firmware de teste
-da rede (seção 32).
+Ethernet é decidido pela pilha TCP/IP e pelo serviço da porta host (seção
+32.6).
 
 O toplevel também absorve, num ponto só, as duas inversões da placa — LEDs e
 botões são ativos em nível baixo. Parece cosmético e não é: **um LED de
@@ -599,30 +599,27 @@ O retângulo tracejado em vermelho é a fronteira criptográfica.
 <text x="75" y="218.5" text-anchor="middle" class="tb">hsmhost.py</text>
 <text x="75" y="231.5" text-anchor="middle" class="ts">faz o papel</text>
 <text x="75" y="244.5" text-anchor="middle" class="ts">do autorizador</text>
-<rect class="cxc" x="170" y="200" width="110" height="54"/>
-<text x="225" y="218.5" text-anchor="middle" class="tb">hsm_ponte.py</text>
-<text x="225" y="231.5" text-anchor="middle" class="ts">TCP 1500 → serial</text>
-<text x="225" y="244.5" text-anchor="middle" class="ts">só repassa</text>
 <rect class="cxa" x="170" y="262" width="110" height="40"/>
 <text x="225" y="280" text-anchor="middle" class="tb">hsmtool.py</text>
 <text x="225" y="293" text-anchor="middle" class="ts">console</text>
 <rect class="fr" x="360" y="192" width="175" height="112"/>
 <text x="447.5" y="210" text-anchor="middle" class="tb">placa</text>
-<rect class="cx" x="372" y="218" width="151" height="42"/>
-<text x="447.5" y="237" text-anchor="middle" class="tb">UART única</text>
-<text x="447.5" y="250" text-anchor="middle" class="ts">1º byte: ASCII ou binário</text>
-<rect class="cxd" x="372" y="266" width="151" height="30"/>
-<text x="447.5" y="285.5" text-anchor="middle" class="tb">botões SW2 + SW5</text>
-<line class="ln" x1="140" y1="227" x2="168" y2="227" marker-end="url(#seta)"/>
-<line class="ln" x1="280" y1="233" x2="370" y2="236" marker-end="url(#seta)"/>
-<text x="322" y="214" text-anchor="middle" class="ts">USB-serial</text>
-<text x="322" y="226" text-anchor="middle" class="ts">115 200 baud</text>
-<line class="ln" x1="280" y1="282" x2="370" y2="248" marker-end="url(#seta)"/>
+<rect class="cx" x="372" y="216" width="151" height="32"/>
+<text x="447.5" y="229" text-anchor="middle" class="tb">porta Ethernet</text>
+<text x="447.5" y="242" text-anchor="middle" class="ts">LEN(2) + ASCII, só</text>
+<rect class="cx" x="372" y="252" width="151" height="22"/>
+<text x="447.5" y="267" text-anchor="middle" class="ts">UART: console (e ASCII)</text>
+<rect class="cxd" x="372" y="278" width="151" height="22"/>
+<text x="447.5" y="293" text-anchor="middle" class="ts tb">botões SW2 + SW5</text>
+<line class="ln" x1="140" y1="227" x2="370" y2="231" marker-end="url(#seta)"/>
+<text x="255" y="214" text-anchor="middle" class="ts">rede, TCP 1500</text>
+<line class="ln" x1="280" y1="282" x2="370" y2="264" marker-end="url(#seta)"/>
+<text x="322" y="296" text-anchor="middle" class="ts">USB-serial</text>
 <text x="548" y="220" text-anchor="start" class="ts">uma conexão</text>
 <text x="548" y="234" text-anchor="start" class="ts">e um pedido</text>
 <text x="548" y="248" text-anchor="start" class="ts">por vez</text>
 </svg>
-<figcaption>Figura 24.7 — A ligação. A aplicação fala TCP nos dois casos; o que muda é o que fica atrás da porta.</figcaption>
+<figcaption>Figura 24.7 — A ligação. Nos dois casos a aplicação fala TCP com a porta host, e o console tem outro caminho; aqui ele é a UART.</figcaption>
 </figure>
 
 **No equipamento comercial**, as aplicações conectam por TCP, na rede
@@ -632,28 +629,29 @@ e várias unidades trabalham em grupo, para dar volume e para uma substituir a
 outra. A porta de console é separada: por ela os custodiantes fazem a
 cerimônia, com cartão e senha.
 
-**Neste equipamento**, a placa tem uma UART só, ligada ao PC pelo conversor
-USB-serial. O enquadramento na UART é o mesmo da rede: 2 bytes de comprimento
-e o comando. No PC, `host/hsm_ponte.py` abre a porta TCP 1500 e repassa os
-bytes, sem os entender. Quem interpreta o comando é o firmware, dentro da
-fronteira (seção 28). Para a aplicação, a diferença é só o que fica atrás da
-porta TCP.
+**Neste equipamento**, desde a fase 9, a porta host também é Ethernet: a
+aplicação conecta na porta TCP 1500 da placa (seção 32.6). Quem interpreta o
+comando é o firmware, dentro da fronteira (seção 28). O console é a UART,
+ligada ao PC pelo conversor USB-serial. Até o fim da fase 9, a UART aceita
+também os comandos ASCII, com o mesmo enquadramento: 2 bytes de comprimento
+e o comando. Para usá-los pela serial, `host/hsm_ponte.py` abre a porta TCP
+1500 no PC e repassa os bytes, sem os entender.
 
 | | Equipamento comercial | Este equipamento |
 |---|---|---|
-| Porta host | Ethernet, várias conexões | ponte TCP → UART; uma conexão e um pedido por vez |
-| Console | porta própria | a mesma UART; o primeiro byte separa o ASCII do binário |
-| Quem interpreta o comando | o HSM | o firmware; a ponte só repassa |
-| Vazão | milhares de operações por segundo | 115 200 baud, cerca de 11 KB/s: um key block de 144 caracteres leva cerca de 13 ms só na linha |
+| Porta host | Ethernet, várias conexões | Ethernet, porta 1500; uma conexão e um pedido por vez (seção 32.6) |
+| Console | porta própria | a UART; até o fim da fase 9, ela aceita também o ASCII, e o primeiro byte separa os dois |
+| Quem interpreta o comando | o HSM | o firmware; a ponte, quando usada, só repassa |
+| Vazão | milhares de operações por segundo | pela rede, um `K2` de 150 bytes leva cerca de 2 ms; pela UART a 115 200 baud, cerca de 16 ms |
 
-A ponte recusa mensagem que não comece por um caractere entre `'0'` e `'~'`.
-Assim, nenhum comando de console chega pela rede.
+O firmware fecha a conexão de rede se a mensagem não começa por um caractere
+entre `'0'` e `'~'`. Assim, nenhum comando de console chega pela rede. A
+ponte faz a mesma recusa.
 
 O projeto escolheu a UART primeiro: é um canal simples, que um analisador
 lógico observa inteiro. Com ele se prova que nenhuma chave em claro sai pela
-fronteira. A porta Ethernet da placa filha entrou na fase 9 (seção 32): o MAC
-e a pilha TCP/IP já existem, mas os comandos ASCII ainda chegam pela ponte e
-pela UART, como nesta figura.
+fronteira. A porta Ethernet da placa filha entrou na fase 9 (seção 32), e
+com ela a pilha TCP/IP, que fica dentro da fronteira.
 
 #### Quem fala com o HSM
 
@@ -823,7 +821,7 @@ host (seção 26).
 <text x="505" y="215" text-anchor="middle" class="tb">arquivo</text>
 <text x="505" y="228" text-anchor="middle" class="ts">ou variável Python</text>
 <line class="ln" x1="140" y1="206" x2="238" y2="206" marker-end="url(#seta)"/>
-<text x="189" y="200" text-anchor="middle" class="ts">pela ponte</text>
+<text x="189" y="200" text-anchor="middle" class="ts">pela rede</text>
 <line class="ln" x1="238" y1="230" x2="140" y2="230" marker-end="url(#seta)"/>
 <text x="189" y="244" text-anchor="middle" class="ts">key block + KCV</text>
 <path class="ln" d="M75,244 L75,274 L505,274 L505,246" marker-end="url(#seta)"/>
@@ -1399,9 +1397,11 @@ recomeça:
    estão soltos.
 4. `painel_atualiza()` escreve o estado e o ponto decimal no display.
 
-No firmware de teste da rede (seção 32) há um quinto passo, `rede_poll()`:
-ele trata o quadro Ethernet que estiver no buffer do MAC e roda os
-temporizadores do TCP. O firmware de produção não o tem.
+Desde a fase 9 há um quinto passo, `porta_host_poll()`. Ele chama
+`rede_poll()`, que trata o quadro Ethernet que estiver no buffer do MAC e
+roda os temporizadores do TCP, e executa no máximo um pedido ASCII que chegou
+pela rede (seção 32.6). No firmware de teste da rede, o quinto passo é o
+serviço de eco.
 
 
 <figure class="fig">

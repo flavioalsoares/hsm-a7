@@ -434,9 +434,10 @@ custodiante, **nunca pela mesma porta por onde o host fala**. Aqui o console
 e o host são protocolos diferentes na mesma UART (seção 28), e o componente
 passa pela máquina do host. O dual control impede *carregar*; não impede
 *observar*. É a maior distância entre este projeto e o modelo — e está
-escrita, não escondida. A fase 9 (seção 32) trouxe a porta Ethernet, que é o
-primeiro passo para separar as duas portas fisicamente; enquanto os comandos
-ASCII não passam para a rede, a distância continua a mesma.
+escrita, não escondida. Na fase 9, os comandos ASCII passaram para a rede
+(seção 32.6), e o host não precisa mais da serial. A distância diminui, mas
+não fecha: os componentes da cerimônia ainda passam pelo PC ligado à UART, e
+a UART aceita o ASCII até o fim da fase.
 
 ## 27. Fase 4 — armazenamento não-volátil
 
@@ -566,7 +567,7 @@ ASCII é o *host*, e não tem nenhum comando de cerimônia — quem opera não
 administra. Os dois dividem a mesma UART (o primeiro byte de cada mensagem
 diz qual é qual), então a separação é de papéis, não física; a distância em
 relação a um equipamento comercial, que tem portas separadas, continua
-registrada.
+registrada. Na fase 9, a porta host passou para a rede (seção 32.6).
 
 
 <figure class="fig">
@@ -1783,10 +1784,10 @@ O item que mais ensina é o **ataque de tabela de decimalização** (seção
 ## 32. Fase 9 — porta Ethernet
 
 A seção 24.14 compara as duas ligações. No equipamento comercial a porta host
-é Ethernet, e o console é uma porta separada. Neste equipamento os dois
-dividem uma UART, e uma ponte no PC leva o TCP até ela. A fase 9 põe a
-Ethernet dentro da placa, para que a porta host e o console fiquem em
-portas físicas diferentes.
+é Ethernet, e o console é uma porta separada. Até a fase 9, neste
+equipamento os dois dividiam uma UART, e uma ponte no PC levava o TCP até
+ela. A fase 9 põe a Ethernet dentro da placa, para que a porta host e o
+console fiquem em portas físicas diferentes.
 
 O preço é o que a seção 5 diz: uma UART tem dois fios, e um analisador lógico
 vê tudo o que passa por eles. Uma pilha TCP/IP é código que lê mensagens de
@@ -1800,8 +1801,10 @@ ela protege e o que ainda fica exposto.
 |---|---|
 | O MAC no SoC, ligado à CPU pelo barramento externo, com o decodificador | no bitstream de produção |
 | A configuração de rede pelo console (`NET_SET`, `NET_READ`) | no firmware de produção; o boot a carrega |
-| A pilha TCP/IP com o serviço de eco na porta 1500 | só no firmware de teste da rede |
-| Os comandos ASCII pela rede | não existe; a porta host continua na ponte da seção 24.14 |
+| A pilha TCP/IP | no firmware de produção; liga no boot |
+| A porta host: os comandos ASCII pela rede, na porta 1500 | no firmware de produção (seção 32.6) |
+| Os comandos ASCII pela UART e pela ponte da seção 24.14 | continuam, até o fim da fase 9 |
+| O serviço de eco na porta 1500 | só no firmware de teste da rede |
 
 ### 32.1 As camadas: do cabo à CPU
 
@@ -1909,7 +1912,7 @@ Uma pilha TCP/IP transforma quadros em conexões. Em quatro camadas:
 | Enlace | Ethernet | o quadro, com os endereços de 6 bytes |
 | Rede | IPv4, ARP, ICMP | o endereço IP; o ARP acha o endereço Ethernet de um IP; o ICMP responde ao `ping` |
 | Transporte | TCP | a conexão: ordem, confirmação e retransmissão |
-| Aplicação | o serviço da porta 1500 | no firmware de teste, um eco |
+| Aplicação | o serviço da porta 1500 | na produção, a porta host (seção 32.6); no firmware de teste, um eco |
 
 A pilha deste equipamento é a **uIP**, uma pilha escrita para
 microcontroladores de poucos quilobytes. O que ela não faz é tão importante
@@ -2039,7 +2042,171 @@ Sem cópia válida, vale a de fábrica: `10.10.10.10/24`, sem gateway, porta
 equipamento zerado continua precisando de um endereço para receber a
 cerimônia nova. O log de auditoria também sobrevive, pelo mesmo motivo.
 
-### 32.6 O risco que fica: a pilha ao lado das chaves
+### 32.6 A porta host na rede
+
+No firmware de produção, a pilha liga no boot, com a configuração em vigor
+(seção 32.5). O serviço da porta TCP é a **porta host**: os mesmos comandos
+ASCII do apêndice B, com o mesmo enquadramento da UART, `LEN(2)` + mensagem.
+A aplicação conecta direto na placa, sem a ponte da seção 24.14. Para ela, a
+diferença é só o endereço.
+
+O console continua na UART. Os comandos ASCII também continuam aceitos na
+UART, até o fim da fase 9.
+
+<figure class="fig">
+<svg viewBox="0 0 680 262" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="10" y="92" width="110" height="56"/><text x="65" y="113" text-anchor="middle" class="tb">aplicação</text><text x="65" y="128" text-anchor="middle" class="ts">hsmhost.py, nc,</text><text x="65" y="141" text-anchor="middle" class="ts">um autorizador</text>
+<rect class="fr" x="140" y="10" width="530" height="226"/>
+<text x="405" y="252" text-anchor="middle" class="ts td">fronteira criptográfica: a pilha e o serviço rodam na mesma CPU que as chaves</text>
+<rect class="cx" x="155" y="95" width="65" height="50"/><text x="187.5" y="116" text-anchor="middle" class="tb">MAC</text><text x="187.5" y="131" text-anchor="middle" class="ts">quadros</text>
+<rect class="cx" x="235" y="95" width="75" height="50"/><text x="272.5" y="116" text-anchor="middle" class="tb">pilha uIP</text><text x="272.5" y="131" text-anchor="middle" class="ts">TCP, porta 1500</text>
+<rect class="cx" x="325" y="78" width="130" height="84"/><text x="390" y="97" text-anchor="middle" class="tb">porta host</text><text x="390" y="113" text-anchor="middle" class="ts">monta LEN + mensagem</text><text x="390" y="127" text-anchor="middle" class="ts">1º byte de '0' a '~'</text><text x="390" y="141" text-anchor="middle" class="ts">LEN possível</text><text x="390" y="155" text-anchor="middle" class="ts">prazo de 5 s</text>
+<rect class="cx" x="470" y="95" width="90" height="50"/><text x="515" y="116" text-anchor="middle" class="tb">despachante</text><text x="515" y="131" text-anchor="middle" class="ts">ASCII, o da UART</text>
+<rect class="cxd" x="575" y="95" width="85" height="50"/><text x="617.5" y="116" text-anchor="middle" class="tb">key store</text><text x="617.5" y="131" text-anchor="middle" class="ts">as chaves</text>
+<rect class="cxv" x="470" y="22" width="190" height="44"/><text x="565" y="40" text-anchor="middle" class="tb">log de auditoria</text><text x="565" y="55" text-anchor="middle" class="ts">abrir e fechar, com o IP; cada comando</text>
+<rect class="cx" x="325" y="180" width="130" height="44"/><text x="390" y="198" text-anchor="middle" class="tb">fila de saída</text><text x="390" y="213" text-anchor="middle" class="ts">a resposta inteira</text>
+<line class="ln" x1="120" y1="112" x2="153" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="220" y1="112" x2="233" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="310" y1="112" x2="323" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="455" y1="112" x2="468" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="560" y1="120" x2="573" y2="120" marker-end="url(#seta)"/>
+<line class="ln" x1="420" y1="78" x2="500" y2="68" marker-end="url(#seta)"/>
+<path class="ln" d="M515,145 V202 H457" marker-end="url(#seta)"/>
+<path class="ln" d="M325,202 H272 V147" marker-end="url(#seta)"/>
+<path class="ln" d="M155,138 H120" marker-end="url(#seta)"/>
+<text x="65" y="178" text-anchor="middle" class="ts td">opcode de console,</text><text x="65" y="191" text-anchor="middle" class="ts td">LEN impossível, prazo:</text><text x="65" y="204" text-anchor="middle" class="ts td">a conexão fecha,</text><text x="65" y="217" text-anchor="middle" class="ts td">sem resposta</text>
+</svg>
+<figcaption>Figura 32.3 — O caminho de um pedido pela rede. O despachante e as chaves são os mesmos da UART; o que muda é a porta.</figcaption>
+</figure>
+
+#### Um pedido, byte a byte
+
+Um comando ASCII não é texto puro: os 2 primeiros bytes são o comprimento do
+resto, em binário, *big-endian*. Com o `printf` do shell, o `D0` vai assim:
+
+```
+$ printf '\x00\x060000D0' | nc -q 1 10.10.10.10 1500 | tail -c +3
+0000D1002909558000901
+```
+
+| Bytes | Valor | O que é |
+|---|---|---|
+| `00 06` | 6 | o comprimento do pedido: `0000D0` |
+| `0000` | | o cabeçalho, 4 caracteres do host, que voltam iguais |
+| `D0` | | o comando |
+| `00 15` | 21 | o comprimento da resposta (o `tail -c +3` o tira) |
+| `D1` | | a resposta: o comando com o segundo caractere mais um |
+| `00` | | o código de erro: sucesso |
+| `2` `909558` `000901` | | o estado (`OPERATIONAL`), o KCV da LMK e a versão 0.9.1 |
+
+Um comando que não existe também tem resposta: o pedido `ZZ` volta como `Z[`
+com o erro `21`. Comandos com key block passam de cem caracteres, e montar o
+comprimento à mão deixa de ser prático. O `hsmtool`, o `hsmhost.py` e
+qualquer aplicação fazem essa conta.
+
+#### Um pedido por vez
+
+O laço principal (seção 24.15) executa um comando inteiro antes de olhar a
+rede de novo. Enquanto um pedido executa, e enquanto a resposta não foi
+confirmada pelo outro lado, o serviço anuncia **janela zero**. No TCP, a
+janela é quantos bytes o receptor aceita agora; zero quer dizer "espere". O
+cliente espera, e nenhum byte se perde. Quando a resposta é confirmada, a
+janela abre, e o pedido seguinte entra.
+
+<figure class="fig">
+<svg viewBox="0 0 680 236" xmlns="http://www.w3.org/2000/svg">
+<text x="130" y="20" text-anchor="middle" class="tb">aplicação</text>
+<text x="550" y="20" text-anchor="middle" class="tb">placa</text>
+<line class="lnt" x1="130" y1="28" x2="130" y2="226"/>
+<line class="lnt" x1="550" y1="28" x2="550" y2="226"/>
+<line class="ln" x1="130" y1="44" x2="548" y2="60" marker-end="url(#seta)"/><text x="340" y="44" text-anchor="middle" class="tm">LEN + K2 …</text>
+<line class="ln" x1="550" y1="72" x2="132" y2="88" marker-end="url(#seta)"/><text x="340" y="74" text-anchor="middle" class="ts">confirmação, janela 0: espere</text>
+<rect class="cxd" x="560" y="94" width="110" height="40"/><text x="615" y="111" text-anchor="middle" class="ts tb">executa o K2</text><text x="615" y="125" text-anchor="middle" class="ts">até o fim</text>
+<line class="lnd" x1="130" y1="104" x2="548" y2="118"/><text x="340" y="102" text-anchor="middle" class="ts td">o pedido seguinte espera no PC</text>
+<line class="ln" x1="550" y1="146" x2="132" y2="162" marker-end="url(#seta)"/><text x="340" y="148" text-anchor="middle" class="tm">LEN + K3 00 …</text>
+<line class="ln" x1="130" y1="176" x2="548" y2="192" marker-end="url(#seta)"/><text x="340" y="178" text-anchor="middle" class="ts">confirmação da resposta</text>
+<line class="ln" x1="550" y1="204" x2="132" y2="220" marker-end="url(#seta)"/><text x="340" y="206" text-anchor="middle" class="ts">janela aberta: o próximo pedido entra</text>
+</svg>
+<figcaption>Figura 32.4 — Um pedido por vez. A janela zero do TCP segura o cliente enquanto o comando executa; nada se perde e nada se acumula na placa.</figcaption>
+</figure>
+
+A resposta vai inteira para uma fila de saída de 3076 bytes, onde cabe a
+maior resposta do apêndice B. Assim o comando termina, e os buffers dele são
+apagados, antes de a rede confirmar os segmentos.
+
+A consequência é a da seção 32.3: um comando longo segura a porta inteira.
+Um `R0`, que gera um par RSA, leva de 13 a 44 s, e nesse tempo nenhum outro
+pedido entra, nem de outra conexão.
+
+**A rede é mais rápida que a UART, mas a conta é da CPU.** Um `K2` de 150
+bytes, a 115 200 baud, leva cerca de 13 ms só na linha, em cada sentido. A
+100 Mbit/s, os mesmos bytes levam 12 µs. Medido na simulação, o `K2` inteiro
+levou 1,98 ms pela rede e 16,43 ms pela UART: pela rede, quase todo o tempo é
+o do comando.
+
+#### O que fecha a conexão
+
+O serviço não confia no comprimento que vem da rede, como a pilha não confia
+nos campos da seção 32.4: ele confere antes de usar. Quatro casos fecham a
+conexão, **sem resposta**:
+
+| Caso | Por que fecha |
+|---|---|
+| O primeiro byte da mensagem não está entre `'0'` e `'~'` | é um opcode de console. A cerimônia, o `ZEROIZE` e o `NET_SET` são só do console, e o console é a UART |
+| `LEN` igual a 0, ou maior que 3073 | o comprimento é impossível. Depois dele, a placa não sabe onde começa o próximo pedido, e responder seria adivinhar |
+| O pedido não termina em 5 s | com uma conexão só, um cliente que manda metade de um pedido e para prende a porta para todos. É o ataque lento, publicado em 2009 com o nome *Slowloris* contra servidores web |
+| Chegam mais bytes do que cabem num pedido máximo, enquanto o anterior executa | o buffer tem lugar para um pedido. O resto teria de ser descartado em silêncio |
+
+Fechar sem resposta é de propósito. Uma resposta de erro diria ao outro lado
+qual regra ele quebrou; o fechamento só diz que a conversa acabou. O log diz
+o motivo a quem pode lê-lo, no console.
+
+#### O log das conexões
+
+Abrir e fechar uma conexão entram no log de auditoria (seção 13), com o IP do
+outro lado nos bytes do registro que antes eram reservados. O fechamento
+leva o motivo. Cada comando ASCII entra como na UART, como `HOST` e os dois
+caracteres. No console:
+
+```
+$ python3 host/hsmtool.py audit --desde 530810
+530810  TCP_ABRE             OPE  10.10.10.1                   OK
+530811  HOST K0              OPE                               erro 16
+530812  TCP_FECHA            OPE  10.10.10.1                   OK
+530813  TCP_ABRE             OPE  10.10.10.1                   OK
+530814  TCP_FECHA            OPE  10.10.10.1, prazo            OK
+```
+
+Aqui a primeira conexão mandou um `D0`, que não entra no log, e um `K0` com
+campos errados, recusado com `16`. A segunda mandou metade de um pedido e
+parou: 5 s depois, a placa fechou.
+
+| Motivo | No `hsmtool audit` |
+|---|---|
+| 0 — a conexão acabou normalmente | só o IP |
+| 1 — pedido recusado: o primeiro byte, o `LEN` ou bytes demais | `, pedido recusado` |
+| 2 — prazo de 5 s | `, prazo` |
+| 3 — o log não pôde gravar a abertura | `, sem log` |
+
+A regra é a dos comandos: **sem log, sem execução**. Se o registro de
+abertura não grava, a conexão fecha antes de atender qualquer pedido.
+
+Cada conexão custa dois registros, e qualquer máquina da sub-rede pode abrir
+conexões em laço. É uma das razões de o log ter 8 MB (seção 27): um log de
+64 KB, escrito nessa taxa, gastaria os setores da flash em meses.
+
+#### O equipamento comercial e este
+
+| | Equipamento comercial | Este equipamento |
+|---|---|---|
+| Porta host | Ethernet, várias conexões, várias unidades em grupo | Ethernet, uma conexão e um pedido por vez |
+| Enquadramento | `LEN(2)` + ASCII | o mesmo, na rede e na UART |
+| Console | porta própria | a UART; até o fim da fase 9, ela aceita também o ASCII |
+| Comando de console pela porta host | recusado | a conexão fecha, sem resposta |
+| Conexões no log | em geral, sim | abrir e fechar, com o IP e o motivo |
+| Quem pode conectar | lista de clientes permitidos, e em geral TLS | qualquer máquina da sub-rede (seção 32.7) |
+
+### 32.7 O risco que fica: a pilha ao lado das chaves
 
 A pilha roda na mesma CPU e na mesma DMEM que as chaves. Ela não chama o key
 store, e as proteções da seção 32.2 impedem que ela execute código vindo da
