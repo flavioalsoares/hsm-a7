@@ -1099,6 +1099,8 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
   ✅ Etapa completa.
 - **9.4** ASCII pela rede (`fw/src/porta_host.c`), na produção: `tb_eth_host`
   PASS, e na placa `porta_rede.py` e `regressao.py --rede` PASS (2026-12-02).
+  Log de 8 MB e firmware `0.9.1` na placa em 2026-12-03: `hsmtool build`
+  CONFERE, `regressao.py --rede` PASS (295 s), timing +0,400 ns, BRAM 44,5.
   Falta o ASCII sair da UART (D4).
 - **9.5** (robustez): não começada.
 

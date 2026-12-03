@@ -538,3 +538,11 @@ Simulação com o firmware novo (2026-12-03): `tb_persist` PASS (59 min),
 `tb_eth_host` PASS (42 min), `tb_tamper` PASS (220 min).
 
 Firmware `0.9.1`, 81 984 bytes.
+
+**Placa (2026-12-03), firmware `0.9.1`:** timing +0,400 ns (WHS +0,041), 0
+critical warnings; 8759 LUTs, 8881 FF, BRAM 44,5 de 50
+(`doc/timing_fase9_4.txt`, `doc/utilization_fase9_4.txt`). `hsmtool build`
+CONFERE. No primeiro boot, o log continuou em **524 288** (o anel antigo
+parou em 162 565). `regressao.py --rede`: **23 passos em 295 s, PASS**.
+Depois dela, o `hsmtool audit` mostra os **6 498 registros** da regressão
+inteira, sem volta do anel, em 13 s; com 64 KB, sobravam só os últimos 4096.
