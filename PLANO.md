@@ -119,6 +119,14 @@ os componentes passam pelo host.
   a rede, ou a proteção de memória (PMP) da CPU. Registrada em 2026-11-30;
   neste hardware não vale a pena, por decisão do usuário (faltam de 1 a 2
   BRAM, e custa semanas). Análise em `doc/ideia-processador-rede.md`.*
+- *O console com o controle fino da categoria: identidade de cada officer,
+  várias LMKs e a troca da LMK com tradução dos key blocks, autorização por
+  atividade com prazo, configurações de segurança. Registrada em 2026-12-03.
+  Análise em `doc/ideia-console-comercial.md`.*
+- *Autenticação na porta host da rede: lista de clientes permitidos, TLS com
+  autenticação mútua, comandos liberados por cliente. Hoje qualquer máquina
+  da sub-rede conecta. Registrada em 2026-12-03. Análise em
+  `doc/ideia-autenticacao-rede.md`.*
 
 ⚠ **Limite de fidelidade, e ele é deliberado.** Mnemônicos, códigos de erro
 e esquemas de LMK de fabricante **não** entram — nem de memória, nem de
