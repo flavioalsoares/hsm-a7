@@ -214,6 +214,9 @@ python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
   que passa sem o patch não testa nada. Desde a etapa 9.4, roda também a
   porta host (`fw/src/porta_host.c`) sobre a mesma pilha, com um despachante
   ASCII de mentira em `pc.c`: 10 casos de enquadramento, recusa, prazo e log.
+  Desde a 9.5, o grupo ROBUSTEZ: segunda conexão, RST no pedido e na
+  resposta, cliente que some, conexão ociosa (60 s), lixo no meio da conversa
+  e rajada de broadcast.
 - **`test_log.py`** compila `fw/src/audit_log.c` com `host/log/test_log.c`,
   uma flash de mentira com as regras da NOR (gravar só desce bits, apagar
   volta a `0xFF`), e conta os apagamentos por setor. Prova o que a simulação
@@ -226,9 +229,11 @@ python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
   `patches/uip/` e caso fixo no `test_pilha.py`.
 - **`scripts/pilha_tap.py`** (com `sudo`) liga a mesma pilha a uma interface
   tap e a confere contra o TCP do Linux.
-- **`porta_rede.py [--tcp IP:PORTA]`** confere, na placa, o que fecha a
-  conexão da porta host (opcode de console, LEN impossível) e o prazo de 5 s
-  do pedido incompleto, que a simulação não alcança. Leva cerca de 6 s.
+- **`porta_rede.py [--tcp IP:PORTA] [--sem-ociosa]`** confere, na placa, o
+  que fecha a conexão da porta host (opcode de console, LEN impossível), os
+  prazos de 5 s (pedido incompleto) e de 60 s (conexão ociosa), que a
+  simulação não alcança, e a robustez: segunda conexão, RST no meio do
+  pedido, 2000 broadcasts. Leva cerca de 75 s, e 12 s com `--sem-ociosa`.
 
 - **`test_hsmtool.py`** liga o cliente a um **pty** e põe do outro lado um
   `FakeDevice`, um dispositivo mínimo em Python que responde certo ou com

@@ -785,7 +785,9 @@ produção depois.
 ⚠ **A suíte roda 3 testbenches por vez** (2026-11-09). O `xsim` usa um core por
 simulação; o limite desta máquina é a RAM (7 GB). Cada testbench tem o próprio
 diretório; só a biblioteca `neorv32` é compartilhada, compilada antes de começar.
-Nada pode recompilá-la com a suíte rodando.
+Nada pode recompilá-la com a suíte rodando. **A máquina tem 4 núcleos físicos** (8
+threads): mais de 4 simulações não ganham nada, e com 7 a 9 (2026-12-03) cada
+uma andou a menos da metade e três estouraram o limite de tempo.
 
 ⚠ **O POST passou a 28,27 ms** (duas exponenciações com o `e` de 22 bits do vetor).
 `tb_soc_silent` observa 32 ms e `tb_post_tamper` tem 80 ms: as janelas existem para
@@ -1105,14 +1107,20 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
   Firmware `0.9.2` na placa: `hsmtool build` CONFERE, a UART recusa o `D0`
   em 3,7 ms, `regressao.py` PASS (23 passos, 306 s). O `tb_pin` caiu de 93
   para 26 min.
-- **9.5** (robustez): não começada.
+- **9.5** robustez: prazo de inatividade de 60 s na porta host (motivo 4,
+  `, ociosa`), `tb_eth_robusto` (forjados, curtos, gigantes, rajada) e casos
+  novos no `test_pilha.py` e no `porta_rede.py`. Firmware `0.9.3` na placa
+  (2026-12-03): `hsmtool build` CONFERE, `porta_rede.py` e `regressao.py`
+  PASS (407 s). ✅ Etapa completa. Falta o fechamento da fase (suíte
+  completa, com os oito testbenches da D4 que ficaram para ela).
 
 ⚠ **A porta host só aceita ASCII.** Opcode de console, LEN impossível, pedido
-que não termina em 5 s e pedidos seguidos que não cabem fecham a conexão. Abrir
+que não termina em 5 s, pedidos seguidos que não cabem e 60 s sem pedido
+(com resposta pendente o relógio para) fecham a conexão. Abrir
 e fechar entram no log (`0x0D`/`0x0E`, IP nos bytes 8 a 11, motivo no
 argumento). Não afrouxar: a cerimônia e o `NET_SET` são só do console.
 
-⚠ **O prazo de 5 s não se prova na simulação** (5 s simulados = cerca de 30 h):
+⚠ **Os prazos de 5 s e 60 s não se provam na simulação** (5 s simulados = cerca de 30 h):
 `host/test_pilha.py` e `host/porta_rede.py` na placa. Mexeu em
 `porta_host.c`: rode `host/test_pilha.py`.
 

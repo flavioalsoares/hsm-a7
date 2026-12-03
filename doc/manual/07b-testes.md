@@ -909,12 +909,14 @@ mais a placa:
 
 | Onde | O que prova |
 |---|---|
-| no PC, com a pilha | dez casos, com um despachante de teste no lugar do verdadeiro: pedido partido em quatro segmentos, pedido e resposta máximos, dois pedidos num segmento, opcode de console, `LEN` impossível, bytes demais, prazo, fechamento pelo cliente, log que não grava. Tirar a checagem do primeiro byte, ou alongar o prazo, faz um caso falhar |
+| no PC, com a pilha | dez casos, com um despachante de teste no lugar do verdadeiro: pedido partido em quatro segmentos, pedido e resposta máximos, dois pedidos num segmento, opcode de console, `LEN` impossível, bytes demais, prazo, fechamento pelo cliente, log que não grava. Tirar a checagem do primeiro byte, ou alongar o prazo, faz um caso falhar. E a robustez: segunda conexão, RST no meio do pedido e da resposta, cliente que some, conexão ociosa, lixo no meio da conversa, rajada de broadcast. Tirar o prazo de inatividade faz o caso da conexão ociosa falhar |
 | simulação (`tb_eth_host`) | o firmware de produção: `D0` e `K0` pela rede antes da cerimônia; a cerimônia pela UART com a conexão aberta; `K0`, `K2`, `C0` e `C2` pela rede, e o mesmo `K2` pela UART é recusado com `UNKNOWN_CMD`; um opcode de console fecha a conexão; o log tem as conexões, com o IP |
-| placa (`porta_rede.py`) | as recusas e o prazo de 5 s, em tempo real |
+| simulação (`tb_eth_robusto`) | o que chega errado pela rede não muda nada: um segmento TCP forjado no número de sequência certo, com um pedido inteiro, mandado com FCS errado, com erro de recepção do PHY (RXER) e para outro MAC; quadros curtos e gigantes; 40 broadcasts de tamanho máximo seguidos. Depois de cada grupo, a placa não mandou nenhum quadro, o `D0` responde igual ao de antes, e o console responde |
+| placa (`porta_rede.py`) | as recusas, o prazo de 5 s e o de 60 s, em tempo real; a segunda conexão espera a primeira fechar; o cliente que cai no meio do pedido não deixa sobra; 2000 broadcasts não atrapalham |
 
-O prazo de 5 s não se prova na simulação. O relógio do firmware anda em
-tempo real lá, e 5 s simulados custariam cerca de 30 horas. É um caso em que
+Os prazos de 5 s e de 60 s não se provam na simulação. O relógio do firmware anda em
+tempo real lá, e 5 s simulados custariam cerca de 30 horas; 60 s, cerca de
+duas semanas. É um caso em que
 a placa prova o que a simulação não alcança, e o PC prova a lógica antes.
 
 ## 44. Testes do gerador aleatório

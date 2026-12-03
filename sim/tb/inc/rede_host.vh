@@ -33,6 +33,9 @@
     reg [7:0]  rede_tx [0:4199];
     reg [7:0]  rede_rx [0:4199];
     reg        rede_aberta = 1'b0;
+    // para forjar quadros (tb_eth_robusto): FCS errado, outro MAC de destino
+    reg        rede_fcs_ruim = 1'b0;
+    reg [47:0] rede_dst      = REDE_MAC_HSM;
     reg [15:0] rede_sport  = 16'd40000;
     reg [31:0] rede_seq_pc, rede_seq_hsm;
 
@@ -122,7 +125,7 @@
         integer i;
         begin
             for (i = len; i < 60; i = i + 1) phy.rx_buf[i] = 8'h00;
-            phy.envia_quadro(len < 60 ? 60 : len, 1'b0);
+            phy.envia_quadro(len < 60 ? 60 : len, rede_fcs_ruim);
         end
     endtask
 
@@ -133,7 +136,7 @@
         integer tcplen;
         begin
             tcplen = 20 + opc + ndados;
-            rede_cab_eth(REDE_MAC_HSM, 16'h0800);
+            rede_cab_eth(rede_dst, 16'h0800);
             phy.rx_buf[14] = 8'h45; phy.rx_buf[15] = 8'h00;
             rede_poe16(16, 20 + tcplen);
             rede_poe16(18, 16'h1234);

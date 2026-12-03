@@ -818,6 +818,209 @@ HOST = [h_eco, h_cortes, h_maiores, h_seguidos, h_binario, h_len, h_excesso,
         h_prazo, h_fim, h_sem_log]
 
 
+# --- robustez (etapa 9.5): a porta host sob trafego ruim -------------------
+
+
+def r_arp_responde(pl, r):
+    """Responde as perguntas ARP da pilha pelo IP do PC (a tabela pode ter
+    perdido a entrada); devolve os outros quadros."""
+    resto = []
+    for q in r:
+        if ARP in q and q[ARP].op == 1 and q[ARP].pdst == IP_PC:
+            pl.entra(Ether(src=MAC_PC, dst=MAC_HSM) /
+                     ARP(op=2, hwsrc=MAC_PC, psrc=IP_PC, hwdst=MAC_HSM, pdst=IP_HSM))
+        else:
+            resto.append(q)
+    return resto
+
+
+def r_pede_paciente(pl, c, msg, ms=500, voltas=40):
+    """Pede e junta a resposta, com o relogio andando: a pilha pode
+    precisar de ARP e de retransmissao antes de responder."""
+    q = struct.pack(">H", len(msg)) + msg
+    d = c.confirma(r_arp_responde(pl, c.envia(q)))
+    for _ in range(voltas):
+        if h_completa(d):
+            break
+        r = r_arp_responde(pl, pl.entra(c.seg("A")))
+        if not r:
+            r = r_arp_responde(pl, pl.avanca(ms))
+        d += c.confirma(r)
+    return d
+
+
+def r_segunda(pl):
+    """Com uma conexao aberta, o SYN de outra recebe silencio. Depois que a
+    primeira fecha, a segunda abre e e atendida."""
+    c = Conexao(pl)
+    syn = eth() / ip() / TCP(sport=40100, dport=PORTA, flags="S", seq=9)
+    if pl.entra(syn):
+        return "a segunda conexao recebeu resposta"
+    if h_pede(pl, c, b"D0um") != h_resp(b"D0um"):
+        return "a primeira nao foi atendida com a segunda esperando"
+    pl.entra(c.seg("FA"))
+    c.seq += 1
+    c.ack += 1
+    pl.entra(c.seg("A"))
+    c2 = Conexao(pl, sport=40100)
+    if h_pede(pl, c2, b"D0dois") != h_resp(b"D0dois"):
+        return "a segunda nao foi atendida depois"
+    if pl.pedidos != [b"D0um", b"D0dois"]:
+        return "pedidos %r" % pl.pedidos
+
+
+def r_rst_no_pedido(pl):
+    """O cliente cai no meio do pedido (RST). Nada chega ao despachante, o
+    fechamento entra no log, e o pedaco nao se junta ao pedido da conexao
+    seguinte."""
+    c = Conexao(pl)
+    c.envia(struct.pack(">H", 40) + b"K2" + b"v" * 10)
+    pl.entra(c.seg("R"))
+    if pl.pedidos:
+        return "chegou ao despachante: %r" % pl.pedidos
+    if ("F", IP_PC, 0) not in pl.log:
+        return "fechamento fora do log: %r" % pl.log
+    c2 = Conexao(pl, sport=40101)
+    if h_pede(pl, c2, b"D0novo") != h_resp(b"D0novo"):
+        return "a conexao seguinte nao foi atendida"
+    if pl.pedidos != [b"D0novo"]:
+        return "pedidos %r: sobra da conexao anterior" % pl.pedidos
+
+
+def r_rst_na_resposta(pl):
+    """O cliente cai com a resposta pela metade (RST depois do primeiro
+    segmento). A fila e descartada, e a conexao seguinte recebe a resposta
+    dela, inteira, sem sobra da anterior."""
+    c = Conexao(pl)
+    r = c.envia(struct.pack(">H", 2) + b"ZZ")
+    d = c.confirma(r)
+    for _ in range(4):
+        if d:
+            break
+        d = c.confirma(pl.entra(c.seg("A")))
+    if not d or h_completa(d):
+        return "a resposta longa nao ficou pela metade (%d bytes)" % len(d)
+    pl.entra(c.seg("R"))
+    c2 = Conexao(pl, sport=40102)
+    if h_pede(pl, c2, b"D0x") != h_resp(b"D0x"):
+        return "a conexao seguinte recebeu outra coisa"
+
+
+def r_some_na_resposta(pl):
+    """O cliente some sem RST, com a resposta sem confirmacao. A pilha
+    retransmite, desiste, e a porta fica livre; o fechamento entra no log."""
+    c = Conexao(pl)
+    r = c.envia(struct.pack(">H", 2) + b"D0")
+    if not r:
+        return "sem resposta"
+    t = 0
+    while ("F", IP_PC, 0) not in pl.log and t < 600000:
+        pl.avanca(500)
+        t += 500
+    if ("F", IP_PC, 0) not in pl.log:
+        return "a conexao nao fechou em 600 s"
+    print("    (desistiu em %.1f s)" % (t / 1000.0), end=" ")
+    c2 = Conexao(pl, sport=40103)
+    if h_pede(pl, c2, b"D0") != h_resp(b"D0"):
+        return "a conexao seguinte nao foi atendida"
+
+
+def r_ociosa(pl):
+    """Uma conexao aberta que nunca manda nada fecha depois do prazo de
+    inatividade (60 s), com o motivo 4 no log; uma que pede de tempos em
+    tempos, abaixo do prazo, continua aberta. Enquanto isso, a segunda
+    conexao recebe silencio (decisao do usuario, 2026-12-03)."""
+    c = Conexao(pl)
+    for _ in range(3):
+        r = pl.avanca(50000)
+        if h_fechou(pl, c, r, voltas=1):
+            return "fechou com atividade a cada 50 s"
+        if h_pede(pl, c, b"D0") != h_resp(b"D0"):
+            return "pedido a cada 50 s"
+        pl.entra(c.seg("A"))        # confirma a resposta, como o Linux
+    r = pl.avanca(59000)
+    if h_fechou(pl, c, r, voltas=1):
+        return "fechou antes de 60 s sem pedido"
+    syn = eth() / ip() / TCP(sport=40104, dport=PORTA, flags="S", seq=9)
+    if pl.entra(syn):
+        return "a segunda conexao foi atendida com a primeira aberta"
+    r = pl.avanca(2000)
+    if not h_fechou(pl, c, r):
+        return "nao fechou depois de 61 s sem pedido"
+    if ("F", IP_PC, 4) not in pl.log:
+        return "fechamento fora do log, ou sem o motivo 4: %r" % pl.log
+    c2 = Conexao(pl, sport=40105)
+    if h_pede(pl, c2, b"D0") != h_resp(b"D0"):
+        return "a conexao seguinte nao foi atendida"
+
+
+def r_lixo_no_meio(pl):
+    """Quadros ruins no meio de um pedido: descartados, sem resposta, e o
+    pedido termina certo."""
+    c = Conexao(pl)
+    msg = b"C0" + b"q" * 60
+    q = struct.pack(">H", len(msg)) + msg
+    c.envia(q[:20])
+    ruins = [
+        eth() / ip() / UDP(sport=1, dport=PORTA) / Raw(b"oi"),
+        eth() / ip(flags="MF", id=3) / TCP(sport=c.sport, dport=PORTA) / Raw(b"f"),
+        eth() / IP(src=IP_PC, dst=IP_HSM, chksum=0x4321) /
+        TCP(sport=c.sport, dport=PORTA, flags="PA", seq=c.seq, ack=c.ack) / Raw(b"X"),
+        eth() / ip() / TCP(sport=c.sport, dport=PORTA, flags="PA", seq=c.seq,
+                           ack=c.ack, chksum=0x1111) / Raw(b"Y"),
+        eth() / IP(src="10.10.10.66", dst=IP_HSM) /
+        TCP(sport=c.sport, dport=PORTA, flags="PA", seq=c.seq, ack=c.ack) / Raw(b"Z"),
+        Ether(src=MAC_PC, dst=MAC_HSM, type=0x0800) / Raw(b"\x45" + b"\0" * 5),
+        Ether(src=MAC_PC, dst=MAC_HSM, type=0x0800) / Raw(b"\x4f" + b"\xff" * 40),
+    ]
+    for x in ruins:
+        r = pl.entra(x)
+        if any(bytes(y[TCP].payload) for y in r if TCP in y):
+            return "um quadro ruim fez a pilha mandar dados: " + x.summary()
+        if any(TCP in y and y[TCP].flags & 0x05 for y in r):
+            return "um quadro ruim derrubou a conexao: " + x.summary()
+    if pl.pedidos:
+        return "algo chegou ao despachante: %r" % pl.pedidos
+    d = h_junta(pl, c, c.envia(q[20:]))
+    if d != h_resp(msg) or pl.pedidos != [msg]:
+        return "o pedido nao terminou certo: %r" % pl.pedidos
+
+
+def r_rajada(pl):
+    """Rajada de broadcast no meio de uma conexao: ARP de muitas maquinas
+    (algumas perguntando pelo HSM, o que gira a tabela ARP), UDP e quadros
+    de outro tipo. A pilha so responde o ARP dirigido a ela, e o pedido
+    seguinte e atendido."""
+    c = Conexao(pl)
+    respostas = 0
+    for k in range(600):
+        mac = "02:00:00:00:%02x:%02x" % (k >> 8, k & 0xff)
+        orig = "10.10.10.%d" % (20 + k % 200)
+        if k % 3 == 0:
+            q = Ether(src=mac, dst="ff:ff:ff:ff:ff:ff") / \
+                ARP(op=1, hwsrc=mac, psrc=orig, pdst=IP_HSM)
+        elif k % 3 == 1:
+            q = Ether(src=mac, dst="ff:ff:ff:ff:ff:ff") / \
+                ARP(op=1, hwsrc=mac, psrc=orig, pdst="10.10.10.2")
+        else:
+            q = Ether(src=mac, dst="ff:ff:ff:ff:ff:ff") / \
+                IP(src=orig, dst="10.10.10.255") / UDP(sport=137, dport=137) / Raw(b"n" * 50)
+        r = pl.entra(q)
+        for y in r:
+            if not (ARP in y and y[ARP].op == 2 and y[ARP].pdst == orig and k % 3 == 0):
+                return "respondeu a rajada: " + y.summary()
+            respostas += 1
+    if respostas != 200:
+        return "respondeu %d dos 200 ARP dirigidos ao HSM" % respostas
+    d = r_pede_paciente(pl, c, b"D0pos")
+    if d != h_resp(b"D0pos"):
+        return "o pedido depois da rajada: %r" % d
+
+
+ROBUSTEZ = [r_segunda, r_rst_no_pedido, r_rst_na_resposta, r_some_na_resposta,
+            r_ociosa, r_lixo_no_meio, r_rajada]
+
+
 def roda(pl, caso):
     try:
         pl.reinicia(arp=caso not in (t_arp, t_arp_aprende))
@@ -868,6 +1071,17 @@ def main():
             finally:
                 ph.fecha()
             print("%d casos da porta host" % len(HOST))
+            # robustez (etapa 9.5)
+            ph = Pilha(False, host=True)
+            try:
+                for caso in ROBUSTEZ:
+                    f = roda(ph, caso)
+                    print("%-26s %s" % (caso.__name__,
+                                        "ok" if f is None else "FALHA: " + f))
+                    falhas += f is not None
+            finally:
+                ph.fecha()
+            print("%d casos de robustez" % len(ROBUSTEZ))
         else:
             # sem os patches, os ataques TEM de falhar
             for caso in ATAQUES:

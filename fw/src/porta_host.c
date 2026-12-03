@@ -36,6 +36,7 @@ static uint8_t      g_recusa;     /* 1: a conexao vai fechar, nada mais entra */
 static uint8_t      g_motivo;     /* motivo do fechamento, para o log */
 static uint8_t      g_ip[4];      /* o outro lado, para o log */
 static clock_time_t g_inicio;     /* chegada do primeiro byte do pedido */
+static clock_time_t g_ultimo;     /* ultima atividade: abertura, byte ou resposta */
 
 static uint16_t len_pedido(void)
 {
@@ -82,6 +83,7 @@ static void ph_conectou(void)
     g_n      = 0u;
     g_recusa = 0u;
     g_motivo = PORTA_HOST_FECHOU;
+    g_ultimo = clock_time();
     rede_remoto(g_ip);
     if (porta_host_registra(1, g_ip, 0u) != 0) {
         recusa(PORTA_HOST_SEM_LOG);
@@ -99,8 +101,9 @@ static void ph_recebeu(const uint8_t *dados, uint16_t n)
         recusa(PORTA_HOST_RECUSOU);
         return;
     }
+    g_ultimo = clock_time();
     if (g_n == 0u) {
-        g_inicio = clock_time();
+        g_inicio = g_ultimo;
     }
     memcpy(&g_buf[g_n], dados, n);
     g_n = (uint16_t)(g_n + n);
@@ -179,5 +182,16 @@ void porta_host_poll(void)
     if ((g_n > 0u) &&
         ((clock_time_t)(clock_time() - g_inicio) > (clock_time_t)PORTA_HOST_PRAZO_MS)) {
         recusa(PORTA_HOST_PRAZO);
+        return;
+    }
+
+    /* Inatividade. Com resposta na fila, o relogio para: a retransmissao
+     * da uIP decide se o outro lado ainda esta la. */
+    if (rede_fila_n() != 0u) {
+        g_ultimo = clock_time();
+    } else if ((g_n == 0u) &&
+               ((clock_time_t)(clock_time() - g_ultimo) >
+                (clock_time_t)PORTA_HOST_OCIOSA_MS)) {
+        recusa(PORTA_HOST_OCIOSA);
     }
 }

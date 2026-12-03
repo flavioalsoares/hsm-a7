@@ -808,7 +808,84 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
 | 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
 | 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Log de 8 MB por causa do desgaste (0.9.1, 2026-12-03, regressão pela rede PASS em 295 s). D4 feita (0.9.2, 2026-12-03): a UART recusa o ASCII, os testbenches usam a rede, regressão PASS em 306 s |
-| 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | |
+| 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | prazo de inatividade de 60 s (decisão do usuário, 2026-12-03), motivo 4 no log; `test_pilha.py` (grupo ROBUSTEZ), `tb_eth_robusto` e `porta_rede.py` PASS; `0.9.3` na placa em 2026-12-03: `hsmtool build` CONFERE, `regressao.py` PASS (407 s), `confere` de 1000 voltas numa conexão. ✅ Completa |
+
+**Fase 10 — aplicação de teste: uma mini rede de pagamentos.** *Pedida pelo
+usuário em 2026-12-03; arquitetura aprovada no mesmo dia, no lugar de uma
+primeira ideia (base de dados com campos cifrados), que virou uma parte
+desta. Começa depois do fechamento da fase 9.* O objetivo é ver o HSM agir
+como num ambiente real: no meio de uma transação de cartão, e não só
+cifrando dados.
+
+*Decisões do usuário (2026-12-03):* Python e SQLite, como o resto de
+`host/`; página web local; dados de portador fictícios (PAN com o prefixo
+`999999`). A bandeira entra como personagem. Há uma placa só: as três
+instituições dividem o mesmo HSM, num "on-us geral".
+
+Os personagens são programas Python no PC; a placa é o HSM:
+
+```
+ TERMINAL ──▶ ADQUIRENTE ──▶ BANDEIRA ──▶ EMISSOR (base de cartões)
+ DUKPT, chip,     │             │            │
+ PIN digitado     ▼             ▼            ▼
+             HSM (a placa), porta 1500, uma LMK
+             console (UART): cerimônias, log
+```
+
+Na vida real, adquirente, bandeira e emissor têm cada um o seu HSM e a sua
+LMK. Aqui os três dividem a placa ("on-us geral"), mas cada par de
+instituições tem a sua chave de zona, trocada como entre instituições
+separadas. A página diz isso, para não ensinar o caso particular como o
+geral.
+
+O roteiro:
+
+1. **Cerimônias, no console.** LMK; BDK do adquirente por componentes; duas
+   chaves de zona (KEK), adquirente–bandeira e bandeira–emissor, por
+   componentes, com um custodiante de cada lado; as chaves de PIN de cada
+   zona, trocadas sob a KEK da zona (`K4`/`K6`); chave de
+   verificação de PIN, chave de CVV, IMK do chip e chave de dados da base do
+   emissor. Todas saem como key block.
+2. **Emissão do cartão, no emissor.** CVV (`W0`), PVV do PIN escolhido
+   (`V4`), MK do chip (`A2`). A base guarda o PAN cifrado (`C0`), o PVV e o
+   CVV.
+3. **Injeção da chave no terminal.** IPEK derivada da BDK (`I0`).
+4. **Uma compra.** O terminal monta o PIN block DUKPT, o chip gera o ARQC e o
+   terminal faz o MAC do pedido. O adquirente confere o MAC (`M4`) e traduz
+   o PIN da chave do terminal para a zona adquirente–bandeira (`P2`). A
+   bandeira traduz o PIN para a zona bandeira–emissor (`P0`). O emissor confere
+   o PIN pelo PVV (`V6`), confere o ARQC e gera o ARPC (`A0`); sem cartão
+   presente, confere o CVV2 (`W2`); abre o PAN na base (`C2`). O adquirente
+   faz o MAC da resposta (`M6`). O PIN nunca aparece em claro fora do HSM e
+   do terminal.
+
+O que a página mostra:
+
+- o diagrama, com cada mensagem acendendo no caminho por onde passa;
+- em cada salto, o que viaja cifrado e o que viaja em claro;
+- cada chamada ao HSM: comando, campos, resposta e tempo;
+- o log de auditoria, lido pelo console;
+- cenários de recusa: PIN errado, ARQC forjado, MAC adulterado no caminho,
+  CVV2 errado, key block alterado, chave de PIN usada para decifrar dados.
+  Cada um mostra em que passo o HSM recusa.
+
+Firmware novo: nenhum. A fase também é uma prova: o que as fases 1 a 9
+construíram deve bastar para uma operação que simula a real (objetivo do
+usuário desde o começo). Um comando que faltar é um achado, como o
+`DELETE_KEY` e os componentes da fase 3: entra registrado, com o motivo, e
+a decisão volta ao usuário. O terminal e o chip usam os módulos Python que já existem
+(`host/dukpt.py`, `host/pinblock.py`, `host/emv.py`). O formato das
+mensagens entre os personagens é nosso, simplificado, inspirado na ISO 8583
+(pública). O HSM atende uma conexão por vez: um processo só fala com a placa
+pelos dois personagens, em fila, e a página mostra esse limite.
+
+| Etapa | Conteúdo | Estimativa | Estado |
+|---|---|---|---|
+| 10.1 | roteiro de cerimônias e inventário das chaves (atos 1 e 3) | 1 dia | |
+| 10.2 | emissão e base do emissor (ato 2) | 1 dia | |
+| 10.3 | o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | |
+| 10.4 | a página web | 2 dias | |
+| 10.5 | cenários de recusa e ataque; capítulo no manual | 1 a 2 dias | |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser

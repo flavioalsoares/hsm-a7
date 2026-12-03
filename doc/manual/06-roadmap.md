@@ -2078,7 +2078,7 @@ host é só a rede, como no equipamento comercial.
 <path class="ln" d="M155,138 H120" marker-end="url(#seta)"/>
 <text x="65" y="178" text-anchor="middle" class="ts td">opcode de console,</text><text x="65" y="191" text-anchor="middle" class="ts td">LEN impossível, prazo:</text><text x="65" y="204" text-anchor="middle" class="ts td">a conexão fecha,</text><text x="65" y="217" text-anchor="middle" class="ts td">sem resposta</text>
 </svg>
-<figcaption>Figura 32.3 — O caminho de um pedido pela rede. O despachante e as chaves são os mesmos da UART; o que muda é a porta.</figcaption>
+<figcaption>Figura 32.3 — O caminho de um pedido pela rede. O despachante e as chaves são os mesmos que a porta host usava na UART até a fase 9; o que mudou é a porta.</figcaption>
 </figure>
 
 #### Um pedido, byte a byte
@@ -2149,7 +2149,7 @@ o do comando.
 #### O que fecha a conexão
 
 O serviço não confia no comprimento que vem da rede, como a pilha não confia
-nos campos da seção 32.4: ele confere antes de usar. Quatro casos fecham a
+nos campos da seção 32.4: ele confere antes de usar. Cinco casos fecham a
 conexão, **sem resposta**:
 
 | Caso | Por que fecha |
@@ -2158,10 +2158,41 @@ conexão, **sem resposta**:
 | `LEN` igual a 0, ou maior que 3073 | o comprimento é impossível. Depois dele, a placa não sabe onde começa o próximo pedido, e responder seria adivinhar |
 | O pedido não termina em 5 s | com uma conexão só, um cliente que manda metade de um pedido e para prende a porta para todos. É o ataque lento, publicado em 2009 com o nome *Slowloris* contra servidores web |
 | Chegam mais bytes do que cabem num pedido máximo, enquanto o anterior executa | o buffer tem lugar para um pedido. O resto teria de ser descartado em silêncio |
+| Nenhum pedido em 60 s | com uma conexão só, uma conexão aberta e parada prende a porta para todos, como a do pedido pela metade. Ver "A conexão ociosa", abaixo |
 
 Fechar sem resposta é de propósito. Uma resposta de erro diria ao outro lado
 qual regra ele quebrou; o fechamento só diz que a conversa acabou. O log diz
 o motivo a quem pode lê-lo, no console.
+
+#### A conexão ociosa
+
+O TCP não obriga nenhum lado a mandar nada. Uma conexão aberta e parada pode
+durar para sempre: o protocolo não tem prazo de inatividade. Duas coisas
+diferentes podem estar do outro lado de uma conexão parada:
+
+- **um cliente morto**: a máquina desligou, o cabo saiu. Ninguém vai mandar
+  FIN nem RST;
+- **um cliente vivo que não pede nada**: uma aplicação com a conexão aberta
+  à espera de trabalho, ou alguém que a abre de propósito para ocupar a
+  porta.
+
+O *keepalive* do TCP manda, de tempos em tempos, um segmento vazio que exige
+confirmação. Ele descobre o cliente morto, mas não o vivo: o vivo confirma.
+Só um prazo de inatividade, da aplicação, fecha os dois.
+
+| | Pilha de um sistema operacional comum | Equipamento comercial | Este equipamento |
+|---|---|---|---|
+| Conexões ao mesmo tempo | milhares | dezenas a centenas | uma |
+| Prazo de inatividade | não há; é decisão de cada aplicação | em geral não: as aplicações mantêm um conjunto de conexões abertas o dia todo | 60 s sem pedido fecham a conexão |
+| Keepalive | desligado por padrão; ligado, a primeira sonda sai depois de 2 h | configurável | não há |
+| O que uma conexão parada custa | um lugar entre milhares | um lugar entre muitos | a porta inteira |
+
+O comercial não fecha a conexão ociosa porque ela ocupa só um lugar entre
+muitos. Aqui ela ocupa o único: um cliente que abre a conexão e não pede
+nada deixa todos os outros sem resposta. Por isso o prazo. Com resposta
+pendente, sem confirmação, o relógio para; quem decide se o outro lado
+ainda está lá é a retransmissão do TCP, que desiste depois de cerca de
+124 s. Um cliente legítimo que passa de 60 s sem pedir nada reconecta.
 
 #### O log das conexões
 
@@ -2188,6 +2219,7 @@ parou: 5 s depois, a placa fechou.
 | 1 — pedido recusado: o primeiro byte, o `LEN` ou bytes demais | `, pedido recusado` |
 | 2 — prazo de 5 s | `, prazo` |
 | 3 — o log não pôde gravar a abertura | `, sem log` |
+| 4 — nenhum pedido em 60 s | `, ociosa` |
 
 A regra é a dos comandos: **sem log, sem execução**. Se o registro de
 abertura não grava, a conexão fecha antes de atender qualquer pedido.

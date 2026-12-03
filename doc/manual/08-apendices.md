@@ -510,7 +510,7 @@ Cada registro: `seq(4) | comando(1) | estado(1) | argumento(1) | resultado(1)
 violação de ambiente, com a causa no argumento. Os comandos `0x0D` e `0x0E`
 são a abertura e o fechamento de uma conexão da porta host na rede (fase 9):
 o IP do outro lado vai no `extra`, e o fechamento leva o motivo no argumento
-(0 normal, 1 pedido recusado, 2 prazo, 3 sem log; seção 32.6). Nos demais
+(0 normal, 1 pedido recusado, 2 prazo, 3 sem log, 4 ociosa; seção 32.6). Nos demais
 registros, o `extra` é zero.
 
 O log é um anel de 524 288 registros (8 MB). O registro mais velho se perde
@@ -1537,7 +1537,7 @@ parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
 |---|---|---|
 | `host/hsmtool.py` | o console: cerimônia, estado, chaves de slot, log, diagnóstico | sim, menos `selftest` e `kcv` |
 | `host/hsmhost.py` | a porta host: os comandos ASCII e as conferências contra o Python | sim, menos `selftest` |
-| `host/porta_rede.py` | confere o que fecha a conexão da porta host, e o prazo de 5 s | sim, pela rede |
+| `host/porta_rede.py` | confere o que fecha a conexão da porta host, os prazos de 5 s e de 60 s, e a robustez | sim, pela rede |
 | `host/regressao.py` | a regressão inteira na placa | sim |
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
@@ -1713,14 +1713,17 @@ falha e não vê sinal interno: não substitui a simulação. Leva cerca de 5
 minutos.
 
 ```
-python3 host/porta_rede.py [--tcp IP:PORTA]
+python3 host/porta_rede.py [--tcp IP:PORTA] [--sem-ociosa]
 ```
 
 Confere na placa o que fecha a conexão da porta host: um opcode de console,
-`LEN` 0 e `LEN` acima do limite, e um pedido incompleto, que tem de fechar
-entre 5 e 7 s. Antes e depois, o `D0` responde. Leva cerca de 6 s e não
-precisa da LMK. O prazo de 5 s só se prova aqui: na simulação, ele custaria
-cerca de 30 horas.
+`LEN` 0 e `LEN` acima do limite, um pedido incompleto, que tem de fechar
+entre 5 e 7 s, e uma conexão ociosa, que tem de fechar entre 60 e 62 s.
+Confere também a robustez: a segunda conexão espera a primeira fechar, um
+cliente que cai no meio do pedido não deixa sobra, e uma rajada de 2000
+broadcasts não atrapalha. Antes e depois, o `D0` responde. Leva cerca de
+75 s, e cerca de 12 s com `--sem-ociosa`. Não precisa da LMK. Os prazos só
+se provam aqui e no PC: na simulação, 5 s custariam cerca de 30 horas.
 
 ### F.4 Os testes no PC
 

@@ -1114,7 +1114,8 @@ def cmd_audit(client, args):
                 detalhe = "%d.%d.%d.%d" % tuple(r[8:12])
                 if op == 0x0E:
                     detalhe += {0: "", 1: ", pedido recusado",
-                                2: ", prazo", 3: ", sem log"}.get(
+                                2: ", prazo", 3: ", sem log",
+                                4: ", ociosa"}.get(
                                     arg, ", motivo %d" % arg)
             elif 0x30 <= op <= 0x7E:
                 # Porta host (fase 5): os dois caracteres do comando ASCII

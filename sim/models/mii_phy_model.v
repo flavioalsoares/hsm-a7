@@ -20,7 +20,9 @@
 //     antes de 30 ms depois de soltar (erros em erros_reset).
 //   - Confere o MDC: periodo >= 400 ns, pulsos >= 160 ns (erros_mdc).
 //   - envia_quadro(): o testbench poe bytes em rx_buf e chama; o modelo manda
-//     preambulo, SFD, os bytes e o FCS (ou um FCS errado, se pedido).
+//     preambulo, SFD, os bytes e o FCS (ou um FCS errado, se pedido). Com
+//     rx_er_byte >= 0, o RXER sobe durante esse byte do quadro: o erro de
+//     simbolo que o PHY sinaliza ao MAC (etapa 9.5).
 //   - Captura do TX: cada quadro transmitido vai para tx_buf (sem preambulo
 //     nem FCS), tx_len, e tx_fcs_ok diz se o FCS confere. tx_quadros conta.
 //
@@ -209,7 +211,9 @@ module mii_phy_model #(
     // ---------------- RX: o PHY entrega um quadro ao MAC ----------------
     reg [7:0] rx_buf [0:2047];
     integer   rx_quadros;
+    integer   rx_er_byte;
     initial rx_quadros = 0;
+    initial rx_er_byte = -1;
 
     task envia_nibble(input [3:0] n);
         begin
@@ -234,9 +238,11 @@ module mii_phy_model #(
                 envia_byte(8'hD5);
                 c = 32'hFFFFFFFF;
                 for (i = 0; i < len; i = i + 1) begin
+                    rx_er = (i == rx_er_byte);
                     envia_byte(rx_buf[i]);
                     c = crc_byte(c, rx_buf[i]);
                 end
+                rx_er = 1'b0;
                 c = ~c;
                 if (fcs_errado) c = c ^ 32'h0000_0001;
                 envia_byte(c[7:0]);   envia_byte(c[15:8]);

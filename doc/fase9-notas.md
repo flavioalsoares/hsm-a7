@@ -594,3 +594,71 @@ warnings, 8759 LUTs, 8881 FF). `hsmtool build` CONFERE (SHA-256
 `4650b0cc…`). Um `D0` mandado direto na serial volta como `UNKNOWN_CMD`
 (`0x10`) em 3,7 ms, com CRC certo, e o `ping` responde em seguida.
 `regressao.py`, agora sempre pela rede: **23 passos em 306 s, PASS**.
+
+**A suíte dos 14 testbenches convertidos (2026-12-03).** Rodou com 7 a 9
+simulações ao mesmo tempo, numa máquina de 4 núcleos físicos (8 threads).
+Isso foi erro: com mais simulações que núcleos, cada uma anda a menos da
+metade, e o total não ganha nada. PASS: `tb_pin`, `tb_ascii`, `tb_eth_host`,
+`tb_dukpt_mac`. `tb_cvv` (5 h), `tb_dukpt` e `tb_pinv` (6 h) estouraram o
+limite sem `FAIL`, e só o `tb_pinv` passou da cerimônia. `tb_arqc`,
+`tb_mac3` e `tb_pin0` foram parados, e `tb_dukpt_aes` e `tb_tdes` não
+começaram. *Por decisão do usuário, esses oito ficam para a suíte de
+fechamento da fase*, que roda os 38 testbenches com o firmware final, 3 por
+vez. `tb_kek3`, `tb_ecdsa` e `tb_rsa` continuaram rodando.
+
+## Etapa 9.5 — robustez da porta host
+
+O objetivo é que nada vindo da rede prenda a porta, derrube a placa ou
+mude o que ela responde.
+
+### O prazo de inatividade (decisão do usuário, 2026-12-03)
+
+Com uma conexão só (D2), uma conexão aberta e parada prende a porta para
+todos. O usuário perguntou o que fazem os equipamentos comerciais e as
+pilhas dos sistemas operacionais: nenhum dos dois fecha a conexão ociosa,
+mas os dois aceitam muitas conexões, e ali uma parada ocupa um lugar entre
+muitos. O keepalive do TCP vem desligado, e só descobre o cliente morto,
+não o vivo que não pede nada. Diante disso, a decisão: **prazo de
+inatividade**.
+
+- `PORTA_HOST_OCIOSA_MS` = 60 000 (`fw/include/porta_host.h`). Sem pedido
+  nesse tempo, a conexão fecha sem resposta, com o motivo **4** no log
+  (`, ociosa` no `hsmtool audit`).
+- O relógio recomeça na abertura e a cada byte recebido.
+- Com resposta na fila, sem confirmação, o relógio **para**: quem decide se
+  o outro lado ainda está lá é a retransmissão do TCP, que desiste em cerca
+  de 124 s.
+- O valor de 60 s não veio do usuário; está num `#define` só.
+
+Firmware `0.9.3`, 81 924 bytes.
+
+### Testes
+
+| Onde | Casos |
+|---|---|
+| PC (`host/test_pilha.py`, grupo ROBUSTEZ) | segunda conexão enquanto a primeira está aberta; RST no meio do pedido e no meio da resposta; cliente que some no meio da resposta (a pilha desiste em cerca de 124,5 s); conexão ociosa (59 s fica aberta, um SYN novo recebe silêncio, fecha antes de 61 s com o motivo 4, a seguinte funciona); lixo no meio da conversa; rajada de 600 broadcasts. Com a checagem de inatividade removida, o caso da conexão ociosa falha |
+| simulação (`tb_eth_robusto`, novo) | segmentos TCP forjados no número de sequência certo, com um pedido inteiro: com FCS errado, com RXER no meio, e para outro MAC; 10 quadros curtos e 3 gigantes; 40 broadcasts de 1514 bytes seguidos. Depois de cada grupo: nenhum quadro da placa em 3 ms, o `D0` igual ao de referência, e o console responde |
+| placa (`host/porta_rede.py`) | os casos da 9.4, mais: segunda conexão (abre só quando a primeira fecha), RST no meio do pedido, 2000 broadcasts UDP, e a conexão ociosa, que tem de fechar entre 60 e 62 s (`--sem-ociosa` pula esse) |
+
+O modelo do PHY (`sim/models/mii_phy_model.v`) ganhou `rx_er_byte`: o RXER
+sobe durante esse byte do quadro. O cliente da simulação ganhou
+`rede_fcs_ruim` e `rede_dst`.
+
+A primeira rodada do `tb_eth_robusto` acusou dois casos. O defeito era do
+testbench: o RXER estava no byte 60 de um quadro de 60 bytes (0 a 59), e
+não subiu; a placa recebeu um quadro válido e respondeu, como devia. O
+segundo caso contava os mesmos quadros do primeiro, porque o contador não
+era zerado entre casos. Os dois consertos deixam o teste mais estrito.
+
+### Resultado (2026-12-03), firmware `0.9.3`
+
+- **Simulação:** `tb_eth_host` e `tb_eth_robusto` PASS. O RTL não mudou.
+- **Bitstream:** WNS +0,400 ns, 0 critical warnings.
+- **Placa:** `hsmtool build` CONFERE (SHA-256 `627455f5…`).
+  `porta_rede.py` PASS em 72 s: o pedido incompleto fechou em 5,00 s, a
+  conexão ociosa em 60,00 s, a segunda conexão abriu em 2,0 s, e a rajada
+  de 2000 broadcasts não mudou o `D0`. O log mostra o fechamento como
+  `TCP_FECHA … 10.10.10.1, ociosa`. `regressao.py`: **23 passos em 407 s,
+  PASS**. Um `confere` com 1000 voltas numa conexão só, por 85 s: 1000 de
+  1000, e a conexão fechou com o motivo 0. O prazo não fecha uma conexão em
+  uso.
