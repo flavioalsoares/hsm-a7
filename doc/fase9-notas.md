@@ -662,3 +662,42 @@ era zerado entre casos. Os dois consertos deixam o teste mais estrito.
   PASS**. Um `confere` com 1000 voltas numa conexão só, por 85 s: 1000 de
   1000, e a conexão fechou com o motivo 0. O prazo não fecha uma conexão em
   uso.
+
+## Fechamento da fase 9
+
+*2026-12-04.* A suíte completa e a regressão na placa, com o branch `ethernet`
+em `b5c36f2` (firmware de produção `0.9.3`, o mesmo da validação da 9.5).
+
+**Suíte:** 40 testbenches (o `tb_hmac_kat` é só registro e fica de fora), 4 por
+vez, de 2026-12-03 19:35 a 2026-12-04 17:10: **21 h 34** (1294 min). Nenhuma
+linha `FAIL` e nenhum testbench cortado pelo limite de tempo. Os mais lentos:
+
+| Testbench | Tempo | Testbench | Tempo |
+|---|---|---|---|
+| `tb_ecdsa` | 10 h 03 | `tb_cvv` | 4 h 35 |
+| `tb_kek3` | 9 h 49 | `tb_tamper` | 4 h 16 |
+| `tb_arqc` | 5 h 31 | `tb_mac3` | 4 h 15 |
+| `tb_dukpt` | 5 h 28 | `tb_pin0` | 3 h 51 |
+| `tb_dukpt_mac` | 5 h 12 | `tb_dukpt_aes` | 3 h 49 |
+| `tb_pinv` | 4 h 52 | `tb_tdes` | 3 h 28 |
+
+Com 4 simulações por vez (a máquina tem 4 núcleos físicos), cada uma anda mais
+devagar que com 3, mas a suíte termina antes: 21 h 34 com 40 testbenches,
+contra 26 h 55 com 36 no fechamento da fase 8. Os três testbenches de firmware
+de teste rodam sozinhos no fim: `tb_rsa_mr` em 2 h 29.
+
+**Defeito achado: o firmware de teste da rede não compilava desde a 9.4.** Na
+etapa 9.4 a estrutura `rede_servico_t` (`fw/include/rede.h`) ganhou o campo
+`ocupado`, usado pela porta host. O serviço de eco do firmware de teste
+(`fw/src/rede_eco.c`) não ganhou o inicializador, e o build com
+`HSM_TESTE_ETH=1` parava em `-Werror=missing-field-initializers`. Por isso o
+`tb_eth_soc` e o `tb_eth_tcp` constaram como falha na suíte sem ter rodado. As
+simulações da 9.4 e da 9.5 rodaram só os testbenches de produção que cobriam o
+código alterado, e o defeito ficou escondido até a suíte completa. O conserto é
+uma linha: `ocupado` vazio, que quer dizer "sempre aceita", o comportamento do
+eco. O código fica dentro de `#ifdef HSM_TESTE_ETH`: a imagem de produção não
+muda (o SHA-256 é o mesmo). Depois do conserto, os dois rodaram sozinhos:
+`tb_eth_soc` PASS em 34 min, `tb_eth_tcp` PASS em 1 h 28.
+
+**Placa:** `hsmtool build` CONFERE (`627455f5…`), sem regravar. `regressao.py`
+com **23 passos em 429 s**, PASS.

@@ -809,13 +809,22 @@ equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
 | 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
 | 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Log de 8 MB por causa do desgaste (0.9.1, 2026-12-03, regressão pela rede PASS em 295 s). D4 feita (0.9.2, 2026-12-03): a UART recusa o ASCII, os testbenches usam a rede, regressão PASS em 306 s |
 | 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | prazo de inatividade de 60 s (decisão do usuário, 2026-12-03), motivo 4 no log; `test_pilha.py` (grupo ROBUSTEZ), `tb_eth_robusto` e `porta_rede.py` PASS; `0.9.3` na placa em 2026-12-03: `hsmtool build` CONFERE, `regressao.py` PASS (407 s), `confere` de 1000 voltas numa conexão. ✅ Completa |
+| fechamento | suíte completa e regressão | 40 testbenches, 4 por vez, em 21 h 34, sem `FAIL`; o firmware de teste da rede não compilava desde a 9.4 (inicializador de `ocupado` em `rede_eco.c`), consertado, e `tb_eth_soc`/`tb_eth_tcp` PASS; `regressao.py` PASS (23 passos, 429 s). ✅ Fase fechada em 2026-12-04 |
 
-**Fase 10 — aplicação de teste: uma mini rede de pagamentos.** *Pedida pelo
+**Fase 10 — duas aplicações de teste: compra e saque.** *Pedida pelo
 usuário em 2026-12-03; arquitetura aprovada no mesmo dia, no lugar de uma
 primeira ideia (base de dados com campos cifrados), que virou uma parte
 desta. Começa depois do fechamento da fase 9.* O objetivo é ver o HSM agir
 como num ambiente real: no meio de uma transação de cartão, e não só
 cifrando dados.
+
+*Decisão do usuário (2026-12-04):* são **duas aplicações de teste**, sobre a
+mesma infraestrutura (cerimônias, emissor, base de cartões, página web):
+
+- **Aplicação 1 — compra** num terminal de loja: terminal, adquirente,
+  bandeira e emissor (atos 1 a 4);
+- **Aplicação 2 — saque** num caixa eletrônico do emissor, com cartão, PIN e
+  biometria simulada (ato 5).
 
 *Decisões do usuário (2026-12-03):* Python e SQLite, como o resto de
 `host/`; página web local; dados de portador fictícios (PAN com o prefixo
@@ -838,7 +847,7 @@ instituições tem a sua chave de zona, trocada como entre instituições
 separadas. A página diz isso, para não ensinar o caso particular como o
 geral.
 
-O roteiro:
+**Aplicação 1 — compra.** O roteiro:
 
 1. **Cerimônias, no console.** LMK; BDK do adquirente por componentes; duas
    chaves de zona (KEK), adquirente–bandeira e bandeira–emissor, por
@@ -879,13 +888,80 @@ mensagens entre os personagens é nosso, simplificado, inspirado na ISO 8583
 (pública). O HSM atende uma conexão por vez: um processo só fala com a placa
 pelos dois personagens, em fila, e a página mostra esse limite.
 
+**Aplicação 2 — saque no caixa eletrônico, com biometria simulada (ato 5).** *Pedido pelo
+usuário em 2026-12-04. Decisões dele: cartão + PIN + dedo (a biometria soma
+ao PIN, não o substitui); o caixa usa 3DES e PIN block formato 0, como a maior
+parte dos caixas do mercado.*
+
+O caixa é do próprio emissor ("on-us"): é onde o mercado oferece biometria.
+O saque não passa pelo adquirente nem pela bandeira.
+
+```
+ CAIXA ELETRÔNICO ──▶ EMISSOR (autorizador) ──▶ SERVIDOR BIOMÉTRICO
+ teclado de PIN cifrado,  conta, saldo            base própria de
+ leitor biométrico        │ M2 V6 A0 M0           templates cifrados
+ (simulado), chip         ▼                       │ C2
+                     HSM (a placa)  ◀─────────────┘
+```
+
+O emissor e o servidor biométrico são clientes do HSM, cada um com os seus
+comandos. Na vida real podem ter HSMs separados; aqui dividem a placa, como
+no resto da fase.
+
+A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
+**mestre/sessão**:
+
+1. **Cerimônia no caixa.** Dois custodiantes carregam a chave mestra do
+   terminal (TMK), 3DES, por componentes. No HSM ela é uma KEK
+   (`comp-load --uso K0 --alg T2`).
+2. **Chaves de sessão.** O emissor gera a chave de PIN (TPK), a de MAC (TAK) e
+   a de dados (TDK), 3DES, e as manda ao caixa sob a TMK (`K4`, key block
+   versão B).
+3. **Emissão.** Além do ato 2, o template biométrico de referência entra na
+   base do **servidor biométrico**, cifrado pelo HSM (`C0`) sob uma chave de
+   dados própria, que existe só como key block sob a LMK. A base de templates
+   fica separada da base de contas: dado biométrico é dado sensível, com
+   acesso restrito.
+4. **O saque.** O chip gera o ARQC. O teclado cifra o PIN em formato 0 sob a
+   TPK. O caixa cifra a captura biométrica sob a TDK, junto com o número da
+   transação, e faz o MAC do pedido (retail MAC, TAK). O emissor confere o MAC
+   (`M2`), o PIN pelo PVV (`V6`) e o ARQC com o ARPC (`A0`), e repassa a
+   captura, ainda cifrada, ao servidor biométrico. O servidor biométrico
+   decifra a captura e o template de referência (`C2`), compara e devolve só o
+   veredito. O emissor confere o saldo e debita. A resposta volta com MAC (`M0`), e o caixa entrega
+   as notas.
+5. **Estorno.** Se a entrega das notas falha depois da autorização, o caixa
+   manda um estorno, e o emissor devolve o valor à conta.
+
+A biometria é só simulada: nenhum hardware e nenhum dado biométrico real. O
+template é um vetor sintético gerado por uma semente para cada cliente
+fictício. A captura OK é o template do cliente com ruído pequeno; a captura
+não OK é o template de outra pessoa. A comparação é uma nota de semelhança
+contra um limiar, e a página mostra a nota, o falso aceite e a falsa
+rejeição.
+
+⚠ **O HSM não compara biometria**, e não é para criar comando que compare. Um
+HSM de pagamento compara por igualdade (PIN, MAC), e uma captura nunca é igual
+à outra. Quem compara é o servidor biométrico (Python), e nele o template
+existe em claro, na memória, só durante a comparação. O emissor nunca vê um
+template em claro. A página mostra esse limite e o contraste com o
+PIN, que nunca sai do HSM em claro.
+
+Cenários de recusa do ato 5: biometria não OK com PIN certo, PIN errado,
+saldo insuficiente, MAC adulterado, captura antiga reenviada (o número da
+transação vai cifrado junto) e falha na entrega das notas (estorno).
+
+A conferir na etapa: o `V6` com a TPK do caixa direto, sem tradução. Comando
+que faltar é achado registrado, e a decisão volta ao usuário.
+
 | Etapa | Conteúdo | Estimativa | Estado |
 |---|---|---|---|
 | 10.1 | roteiro de cerimônias e inventário das chaves (atos 1 e 3) | 1 dia | |
 | 10.2 | emissão e base do emissor (ato 2) | 1 dia | |
-| 10.3 | o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | |
-| 10.4 | a página web | 2 dias | |
+| 10.3 | aplicação 1: o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | |
+| 10.4 | a página web (as duas aplicações) | 2 dias | |
 | 10.5 | cenários de recusa e ataque; capítulo no manual | 1 a 2 dias | |
+| 10.6 | aplicação 2: saque no caixa eletrônico, com biometria simulada (ato 5), recusas e seção no manual | 2 a 3 dias | |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser

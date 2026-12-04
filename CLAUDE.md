@@ -102,7 +102,13 @@ passa pela simulação antes da placa. O que muda é quanto da suíte roda a cad
 |---|---|---|
 | RTL novo ou alterado | suíte completa (`./scripts/sim.sh`) | `host/regressao.py` |
 | Só firmware | o testbench novo, e os que cobrem o código alterado | `host/regressao.py` |
-| Fim de fase | suíte completa | `host/regressao.py` |
+| Fim de fase | suíte completa, **só se o RTL ou o firmware mudou** desde a última suíte completa | `host/regressao.py` |
+| Nada de RTL nem de firmware (só PC, documentação) | **nenhuma simulação**, nem no fim de fase | `host/regressao.py` |
+
+*Decidido pelo usuário em 2026-12-03:* sem mudança de hardware nem de firmware,
+a suíte não roda, nem no fim de fase — repetiria o teste sobre os mesmos bits.
+Conferir pelo `git diff` de `rtl/`, `fw/` e `sim/` desde a última suíte completa,
+e pelo SHA-256 do `hsmtool build`.
 
 ⚠ **`host/regressao.py` não substitui a simulação.** Ele não provoca falhas (fonte
 travada, tensão, perda de lock, flash corrompida, POST reprovado), não vê sinais
@@ -1083,7 +1089,7 @@ espelho, a BRAM está em **41,5 de 50** e o timing em +0,280 ns.
 ⚠ **A extração do CVV repete a do PVV** (`cvv_extrai()` e `pinv_pvv_extrai()`), de
 propósito: generalizar mudaria código validado. Corrigir uma exige olhar a outra.
 
-## Fase 9 — porta Ethernet (em andamento, branch `ethernet`)
+## Fase 9 — porta Ethernet (fechada em 2026-12-04)
 
 Tudo em `doc/fase9-notas.md`; teoria no manual, seção 32; plano e decisões D1–D5
 no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
@@ -1111,8 +1117,18 @@ no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
   `, ociosa`), `tb_eth_robusto` (forjados, curtos, gigantes, rajada) e casos
   novos no `test_pilha.py` e no `porta_rede.py`. Firmware `0.9.3` na placa
   (2026-12-03): `hsmtool build` CONFERE, `porta_rede.py` e `regressao.py`
-  PASS (407 s). ✅ Etapa completa. Falta o fechamento da fase (suíte
-  completa, com os oito testbenches da D4 que ficaram para ela).
+  PASS (407 s). ✅ Etapa completa.
+
+✅ **Fase 9 fechada em 2026-12-04.** Suíte de 40 testbenches, 4 por vez, em
+21 h 34, sem `FAIL`; `tb_ecdsa` 10 h 03, `tb_kek3` 9 h 49. `hsmtool build`
+CONFERE; `regressao.py` com 23 passos em 429 s. Ver `doc/fase9-notas.md`,
+"Fechamento da fase 9".
+
+⚠ **O firmware de teste da rede ficou sem compilar da 9.4 ao fechamento**
+(faltava o inicializador de `ocupado` em `fw/src/rede_eco.c`), porque só a
+suíte completa o compila. Mexeu numa estrutura de `fw/include/`: compile
+também as variantes, `make -C fw HSM_TESTE_ETH=1 image` e
+`make -C fw HSM_TESTE_MR=1 image`, e depois a produção de novo.
 
 ⚠ **A porta host só aceita ASCII.** Opcode de console, LEN impossível, pedido
 que não termina em 5 s, pedidos seguidos que não cabem e 60 s sem pedido

@@ -25,7 +25,8 @@ const rede_servico_t rede_eco = {
     0,              /* conectou */
     eco_recebeu,
     0,              /* fechou */
-    0               /* outro_quadro: quem usa preenche uma copia */
+    0,              /* outro_quadro: quem usa preenche uma copia */
+    0               /* ocupado: o eco sempre aceita */
 };
 
 #endif /* HSM_TESTE_ETH */
