@@ -11,6 +11,12 @@ Neste projeto:
 <figure class="fig">
 <svg viewBox="0 0 680 330" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxa" x="10" y="120" width="100" height="60"/>
+<rect class="cxa" x="10" y="200" width="100" height="50"/>
+<text x="60" y="221" text-anchor="middle" class="tb">rede</text>
+<text x="60" y="237" text-anchor="middle" class="ts">Ethernet, fase 9</text>
+<line class="ln" x1="110" y1="218" x2="188" y2="218" marker-end="url(#seta)"/>
+<line class="ln" x1="188" y1="232" x2="110" y2="232" marker-end="url(#seta)"/>
+<text x="144" y="212" text-anchor="middle" class="ts">PHY</text>
 <text x="60" y="144" text-anchor="middle" class="tb">host (PC)</text>
 <text x="60" y="160" text-anchor="middle" class="ts">hsmtool.py</text>
 <text x="60" y="173" text-anchor="middle" class="ts">hsmhost.py</text>
@@ -33,12 +39,18 @@ Neste projeto:
 <text x="457" y="126" text-anchor="middle" class="ts">DNA, XADC</text>
 <line class="ln" x1="330" y1="90" x2="378" y2="90" marker-end="url(#seta)"/>
 <line class="ln" x1="378" y1="90" x2="332" y2="90" marker-end="url(#seta)"/>
-<rect class="cxd" x="190" y="160" width="345" height="50"/>
-<text x="362" y="182" text-anchor="middle" class="tb">key store em BRAM</text>
-<text x="362" y="198" text-anchor="middle" class="ts">LMK, slots, chaves em claro, estado do DRBG</text>
-<line class="ln" x1="260" y1="135" x2="260" y2="158" marker-end="url(#seta)"/>
-<rect class="cxc" x="190" y="222" width="345" height="32"/>
-<text x="362" y="242" text-anchor="middle" class="ts">botões de dual control · display · LEDs</text>
+<rect class="cxd" x="380" y="150" width="155" height="56"/>
+<text x="457" y="172" text-anchor="middle" class="tb">key store em BRAM</text>
+<text x="457" y="186" text-anchor="middle" class="ts">LMK, slots, chaves em claro,</text>
+<text x="457" y="199" text-anchor="middle" class="ts">estado do DRBG</text>
+<line class="ln" x1="300" y1="135" x2="378" y2="170" marker-end="url(#seta)"/>
+<rect class="cx" x="190" y="200" width="140" height="44"/>
+<text x="260" y="218" text-anchor="middle" class="tb">MAC Ethernet</text>
+<text x="260" y="233" text-anchor="middle" class="ts">só pelo decodificador</text>
+<line class="ln" x1="260" y1="198" x2="260" y2="137" marker-end="url(#seta)"/>
+<line class="ln" x1="250" y1="137" x2="250" y2="198" marker-end="url(#seta)"/>
+<rect class="cxc" x="190" y="250" width="345" height="12"/>
+<text x="362" y="260" text-anchor="middle" class="ts">botões de dual control · display · LEDs</text>
 <rect class="cx" x="580" y="160" width="95" height="70"/>
 <text x="627" y="180" text-anchor="middle" class="tb">flash SPI</text>
 <text x="627" y="196" text-anchor="middle" class="ts">bitstream</text>
@@ -55,7 +67,7 @@ Neste projeto:
 <text x="400" y="295" class="ts td"><tspan class="tb">nunca sai:</tspan> LMK, chave em claro, PIN em claro,</text>
 <text x="400" y="312" class="ts td">estado do DRBG</text>
 </svg>
-<figcaption>Figura 5.1 — A fronteira criptográfica deste projeto. O que é segredo fica dentro da linha tracejada; a DDR3 nem tem caminho até o processador.</figcaption>
+<figcaption>Figura 5.1 — A fronteira criptográfica deste projeto. O que é segredo fica dentro da linha tracejada; a DDR3 nem tem caminho até o processador. A porta Ethernet (fase 9, seção 32) entra pelo MAC, que a CPU alcança por um decodificador de uma janela só.</figcaption>
 </figure>
 
 **Dentro:** LMK, chaves de trabalho em claro, estado do DRBG.
@@ -68,10 +80,10 @@ barato de perceber que um comando vaza.
 
 ### Por que a fronteira precisa ser observável
 
-Uma fronteira que você só pode *afirmar* não vale muito. Este projeto usa
-UART, e não Ethernet, precisamente por isso: a UART sai por dois pinos
-físicos identificáveis, e dá para prender um analisador lógico neles e
-capturar tudo que o dispositivo já disse.
+Uma fronteira que você só pode *afirmar* não vale muito. Este projeto
+começou pela UART, e não pela Ethernet, precisamente por isso: a UART sai
+por dois pinos físicos identificáveis, e dá para prender um analisador lógico
+neles e capturar tudo que o dispositivo já disse.
 
 O critério de aceitação da Fase 3 explora isso literalmente: rodar a suíte
 de testes inteira, capturar a UART, e fazer `grep` das chaves conhecidas do
@@ -82,6 +94,13 @@ Com um stack de rede no meio, "nenhuma chave vazou" vira uma opinião sobre
 dezenas de milhares de linhas de código de terceiros. Com dois fios, vira
 uma medida.
 
+A fase 9 acrescentou a porta Ethernet, porque é assim que um HSM comercial
+recebe a porta host (seção 32). O custo é exatamente o deste parágrafo: a
+pilha TCP/IP fica dentro da fronteira. O projeto o paga com uma pilha pequena,
+patches para cada falha publicada dela, e testes que a atacam com milhões de
+mensagens (seção 43.13). Isso reduz a opinião, mas não a transforma em
+medida.
+
 ### Por que a memória importa mais do que parece
 
 Neste projeto as chaves ficam em BRAM — memória interna ao die do FPGA. Lê-la
@@ -89,9 +108,11 @@ exige decapsular o chip.
 
 A DDR3 da placa é externa: o barramento passa por trilhas na PCB e chega a
 conectores de expansão. Uma ponta de prova resolve. Por isso a DDR3 não é
-apenas *evitada por convenção* — o barramento externo do processador está
-**desligado na configuração**, de modo que não existe caminho lógico do SoC
-até ela.
+apenas *evitada por convenção* — não existe caminho lógico do SoC até ela.
+Até a fase 8, o barramento externo do processador ficou **desligado na
+configuração**. Na fase 9 ele ligou para o MAC Ethernet, atrás de um
+decodificador que responde só à janela do MAC e devolve erro em qualquer
+outro endereço (seção 32.2). A DDR3 continua sem fio nenhum até ela.
 
 Essa é a diferença entre uma **política** e um **controle**: entre "o
 firmware não escreve chave na memória externa" e "não há circuito ligando o
@@ -1051,8 +1072,8 @@ A arquitetura padrão tem duas camadas:
 <text x="455" y="102" text-anchor="middle" class="ts">SP 800-90A</text>
 <line class="ln" x1="520" y1="85" x2="568" y2="85" marker-end="url(#seta)"/>
 <rect class="cxd" x="570" y="58" width="100" height="54"/>
-<text x="620" y="82" text-anchor="middle" class="tb">chaves</text>
-<text x="620" y="98" text-anchor="middle" class="ts">enchimento, k</text>
+<text x="620" y="78" text-anchor="middle" class="tb">chaves</text>
+<text x="620" y="96" text-anchor="middle" class="ts">enchimento, k,</text><text x="620" y="108" text-anchor="middle" class="ts">ISN do TCP</text>
 <line class="lnd" x1="257" y1="120" x2="257" y2="156" marker-end="url(#seta-d)"/>
 <rect class="cxd" x="150" y="158" width="220" height="28"/>
 <text x="260" y="177" text-anchor="middle" class="ts td">falhou: TAMPERED, o DRBG para</text>

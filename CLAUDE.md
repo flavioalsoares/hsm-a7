@@ -102,7 +102,13 @@ passa pela simulação antes da placa. O que muda é quanto da suíte roda a cad
 |---|---|---|
 | RTL novo ou alterado | suíte completa (`./scripts/sim.sh`) | `host/regressao.py` |
 | Só firmware | o testbench novo, e os que cobrem o código alterado | `host/regressao.py` |
-| Fim de fase | suíte completa | `host/regressao.py` |
+| Fim de fase | suíte completa, **só se o RTL ou o firmware mudou** desde a última suíte completa | `host/regressao.py` |
+| Nada de RTL nem de firmware (só PC, documentação) | **nenhuma simulação**, nem no fim de fase | `host/regressao.py` |
+
+*Decidido pelo usuário em 2026-12-03:* sem mudança de hardware nem de firmware,
+a suíte não roda, nem no fim de fase — repetiria o teste sobre os mesmos bits.
+Conferir pelo `git diff` de `rtl/`, `fw/` e `sim/` desde a última suíte completa,
+e pelo SHA-256 do `hsmtool build`.
 
 ⚠ **`host/regressao.py` não substitui a simulação.** Ele não provoca falhas (fonte
 travada, tensão, perda de lock, flash corrompida, POST reprovado), não vê sinais
@@ -518,6 +524,8 @@ crie soluções além do normal".
 0x410000  log de auditoria         64 KB, 4096 registros em anel
 ```
 
+*Desde a etapa 9.4 o log está em `0x800000`, com 8 MB (ver Fase 9).*
+
 - **Hardware:** SPI do NEORV32 ligado, CCLK pela `STARTUPE2`, pinos
   L12/J13/J14/K15/K16. IMEM 32 KB, DMEM 16 KB. Timing **+0,258 ns**, 0
   critical warnings; 7510 LUTs, 7574 FF, **BRAM 13**. Arquivado em
@@ -572,13 +580,13 @@ Documentação do código para leitura humana: `doc/codigo-host.md` (Python) e
 
 Tudo em `doc/fase5-notas.md`. Três decisões do usuário (2026-11-02):
 
-- **O firmware interpreta o ASCII.** No PC fica só `host/hsm_ponte.py`, uma
-  ponte TCP↔UART que repassa `LEN(2)` + mensagem sem entender. A API é a
-  superfície de ataque, e fica dentro da fronteira.
-- **Console × host separados por protocolo, na mesma UART.** O binário
-  (`hsmtool.py`) é o **console**: cerimônia, estado, diagnóstico, log. O
-  ASCII (`hsmhost.py`) é o **host** e não tem comando de cerimônia nenhum.
-  A porta física continua compartilhada — o desvio segue registrado.
+- **O firmware interpreta o ASCII.** A API é a superfície de ataque, e fica
+  dentro da fronteira. Até a fase 9 o PC tinha uma ponte TCP↔UART; desde a
+  D4 da fase 9 o ASCII chega pela Ethernet, direto na placa.
+- **Console × host separados.** O binário (`hsmtool.py`) é o **console**:
+  cerimônia, estado, diagnóstico, log. O ASCII (`hsmhost.py`) é o **host** e
+  não tem comando de cerimônia nenhum. Até a 9.4 dividiam a UART; desde a D4
+  o console é só a UART e o host é só a rede.
 - **Key block no comando.** Na porta host o dispositivo não guarda a chave
   de trabalho de ninguém: o host a mantém como key block sob a LMK e a manda
   a cada comando. É o modelo da categoria.
@@ -605,7 +613,8 @@ dígitos). Nunca copiar tabela de comandos de manual de fabricante.
 
 ⚠ **O primeiro byte do corpo separa os protocolos**: `'0'`..`'~'` é ASCII,
 qualquer outro valor é opcode binário. **Nenhum opcode binário novo pode
-cair em `0x30`–`0x7E`.**
+cair em `0x30`–`0x7E`.** Desde a D4 da fase 9 a UART recusa o ASCII com
+`UNKNOWN_CMD`, e a rede fecha a conexão diante de um opcode binário.
 
 ⚠ **A chave do comando ASCII vive no slot efêmero** (handle 17, último
 elemento de `g_slots`), usada pelas mesmas funções do console, e
@@ -615,16 +624,13 @@ recusa; a restauração da flash nunca escreve nele. `tb_ascii` prova pelo
 
 ✅ **Validado em hardware 2026-11-03**: KCV da LMK `6935C4` igual no console,
 no `D0` e no Python; `hsmhost.py confere` com **100 de 100** voltas pela
-ponte TCP (`K0`/`K2`/`C0`/`C2`/`M0`/`M2` contra AES e CMAC independentes);
+ponte TCP da época (`K0`/`K2`/`C0`/`C2`/`M0`/`M2` contra AES e CMAC independentes);
 log mostra os comandos como `HOST xy`.
 
-⚠ **`tb_ascii` foi o testbench mais LENTO da suíte até a fase 6: 1 h 55 min**
-(medido em 2026-11-03, com o passo de KEK). Os `K4`/`K6` levam dois key
-blocks por pedido, ~300 caracteres a 115200 baud, e a UART simulada ciclo a
-ciclo é o que domina o tempo -- não a cripto.
-
-⚠ **Com a ponte rodando, o `hsmtool` não abre a serial.** Para a cerimônia,
-pare a ponte.
+⚠ **Os testbenches mandam o ASCII pela rede** desde a D4 da fase 9:
+`sim/tb/inc/rede_fios.vh` (fios e modelo do PHY) e `sim/tb/inc/rede_host.vh`
+(a `ascii_troca` sobre TCP). Até lá a UART simulada a 115200 baud dominava o
+tempo dos testbenches de porta host.
 
 ⚠ **O `uso` manda junto com o `modo`** (2026-11-04). Cifrar/decifrar exige
 `D0`, MAC exige a família `M` (sem conferir o código exato, por decisão do
@@ -785,7 +791,9 @@ produção depois.
 ⚠ **A suíte roda 3 testbenches por vez** (2026-11-09). O `xsim` usa um core por
 simulação; o limite desta máquina é a RAM (7 GB). Cada testbench tem o próprio
 diretório; só a biblioteca `neorv32` é compartilhada, compilada antes de começar.
-Nada pode recompilá-la com a suíte rodando.
+Nada pode recompilá-la com a suíte rodando. **A máquina tem 4 núcleos físicos** (8
+threads): mais de 4 simulações não ganham nada, e com 7 a 9 (2026-12-03) cada
+uma andou a menos da metade e três estouraram o limite de tempo.
 
 ⚠ **O POST passou a 28,27 ms** (duas exponenciações com o `e` de 22 bits do vetor).
 `tb_soc_silent` observa 32 ms e `tb_post_tamper` tem 80 ms: as janelas existem para
@@ -1080,6 +1088,101 @@ espelho, a BRAM está em **41,5 de 50** e o timing em +0,280 ns.
 
 ⚠ **A extração do CVV repete a do PVV** (`cvv_extrai()` e `pinv_pvv_extrai()`), de
 propósito: generalizar mudaria código validado. Corrigir uma exige olhar a outra.
+
+## Fase 9 — porta Ethernet (fechada em 2026-12-04)
+
+Tudo em `doc/fase9-notas.md`; teoria no manual, seção 32; plano e decisões D1–D5
+no `PLANO.md`. O `master` só recebe a fase por merge, se ela der certo.
+
+- **9.1** PHY e diagnóstico sem CPU (`eth_diag.bit`): validada na placa.
+- **9.2** MAC no SoC pelo XBUS: suíte completa sem `FAIL` (2026-12-01). Timing
+  +0,400 ns, BRAM 44,5 de 50 (`doc/timing_fase9_2.txt`).
+- **9.3** pilha uIP com 9 patches, `NET_SET`/`NET_READ` (`0x81`/`0x82`):
+  provada no PC, por fuzzing, no `tb_eth_tcp` e ✅ na placa em 2026-12-02
+  (`ping`, eco TCP até 64 KB, 50 conexões, regressão com eco em paralelo).
+  Produção `0.9.0` na placa (2026-12-02): `hsmtool build` CONFERE,
+  `regressao.py` com 22 passos em 482 s. `scripts/pilha_tap.py`: PASS.
+  ✅ Etapa completa.
+- **9.4** ASCII pela rede (`fw/src/porta_host.c`), na produção: `tb_eth_host`
+  PASS, e na placa `porta_rede.py` e `regressao.py --rede` PASS (2026-12-02).
+  Log de 8 MB e firmware `0.9.1` na placa em 2026-12-03: `hsmtool build`
+  CONFERE, `regressao.py --rede` PASS (295 s), timing +0,400 ns, BRAM 44,5.
+  D4 (2026-12-03): o ASCII saiu da UART, que o recusa com `UNKNOWN_CMD`; os
+  14 testbenches de porta host foram para a rede; `hsm_ponte.py` e
+  `hsmhost.py --serial` saíram, e a rede é o padrão do `regressao.py`.
+  Firmware `0.9.2` na placa: `hsmtool build` CONFERE, a UART recusa o `D0`
+  em 3,7 ms, `regressao.py` PASS (23 passos, 306 s). O `tb_pin` caiu de 93
+  para 26 min.
+- **9.5** robustez: prazo de inatividade de 60 s na porta host (motivo 4,
+  `, ociosa`), `tb_eth_robusto` (forjados, curtos, gigantes, rajada) e casos
+  novos no `test_pilha.py` e no `porta_rede.py`. Firmware `0.9.3` na placa
+  (2026-12-03): `hsmtool build` CONFERE, `porta_rede.py` e `regressao.py`
+  PASS (407 s). ✅ Etapa completa.
+
+✅ **Fase 9 fechada em 2026-12-04.** Suíte de 40 testbenches, 4 por vez, em
+21 h 34, sem `FAIL`; `tb_ecdsa` 10 h 03, `tb_kek3` 9 h 49. `hsmtool build`
+CONFERE; `regressao.py` com 23 passos em 429 s. Ver `doc/fase9-notas.md`,
+"Fechamento da fase 9".
+
+⚠ **O firmware de teste da rede ficou sem compilar da 9.4 ao fechamento**
+(faltava o inicializador de `ocupado` em `fw/src/rede_eco.c`), porque só a
+suíte completa o compila. Mexeu numa estrutura de `fw/include/`: compile
+também as variantes, `make -C fw HSM_TESTE_ETH=1 image` e
+`make -C fw HSM_TESTE_MR=1 image`, e depois a produção de novo.
+
+⚠ **A porta host só aceita ASCII.** Opcode de console, LEN impossível, pedido
+que não termina em 5 s, pedidos seguidos que não cabem e 60 s sem pedido
+(com resposta pendente o relógio para) fecham a conexão. Abrir
+e fechar entram no log (`0x0D`/`0x0E`, IP nos bytes 8 a 11, motivo no
+argumento). Não afrouxar: a cerimônia e o `NET_SET` são só do console.
+
+⚠ **Os prazos de 5 s e 60 s não se provam na simulação** (5 s simulados = cerca de 30 h):
+`host/test_pilha.py` e `host/porta_rede.py` na placa. Mexeu em
+`porta_host.c`: rode `host/test_pilha.py`.
+
+⚠ **O log tem 8 MB, em `0x800000`, desde a 9.4** (decisão do usuário,
+2026-12-02): com 64 KB, um comando em laço pela rede gastaria os setores do
+log em cerca de 9 dias. O anel antigo (`0x410000`) só é lido no boot, para
+continuar a numeração. O boot acha o fim por busca binária. Mexeu em
+`audit_log.c`: rode `host/test_log.py` (1 s). O modelo de flash da
+simulação cobre de 4 MB a 16 MB.
+
+⚠ **DMEM: sobram cerca de 4,9 KB para a pilha de chamadas** desde a 9.4
+(`bss` de 27 720 bytes). Buffer estático novo grande precisa de conta.
+
+⚠ **O XBUS leva ao MAC e só a ele** (`rtl/soc/xbus_dec.v`): uma janela de 8 KB,
+erro fora dela e em toda busca de instrução. O MAC não tem DMA: a CPU copia
+cada quadro. Não afrouxar nenhuma das três: são o que impede a rede de alcançar
+a DMEM ou de executar código. A DDR3 continua sem ligação.
+
+⚠ **`third_party/uip` fica igual ao upstream.** Os patches estão em
+`patches/uip/` e `scripts/uip-prep.sh` os aplica em `build/uip/`. Defeito novo
+na pilha: patch novo, mais um caso em `host/test_pilha.py` que **falhe** com
+`--sem-patch`. Mexeu na pilha: rode `host/test_pilha.py` e
+`host/test_pilha.py --sem-patch` (2 s cada) antes de simular.
+
+⚠ **A pilha só roda no firmware de teste** (`make -C fw HSM_TESTE_ETH=1
+image`). O de produção carrega a configuração de rede no boot e não liga a
+pilha. `sim.sh` escolhe a variante pela diretiva `sim-firmware:` e restaura a
+produção depois: antes de um build de teste para a placa, gere a imagem de
+teste de novo.
+
+⚠ **Configuração de rede só pelo console**, e vale no próximo boot. Par A/B em
+`0x402000`/`0x403000`; o `ZEROIZE` não a apaga. Não criar comando de rede pela
+rede. Padrão: `10.10.10.10/24`, porta 1500, MAC `02:48:53:4D:00:01`; o PC de
+bancada é `10.10.10.1` na `enp3s0`.
+
+⚠ **O PHY real leva de 2 a 3 s para dar link; o modelo da simulação, ~140 ms.**
+Espera calibrada na simulação fica curta na placa. Ver `doc/bancada.md`,
+"Ethernet".
+
+⚠ **Comando longo para a rede**: o laço principal atende um comando por vez, e
+um `R0` (até 44 s) segura a pilha junto. Na placa, o eco em paralelo à
+regressão estourou o prazo 11 vezes em 3 018, sem resposta errada.
+
+⚠ **A pilha divide a CPU e a DMEM com as chaves**: risco aceito pelo usuário
+(2026-11-30). Separar exige outro processador ou PMP
+(`doc/ideia-processador-rede.md`).
 
 ## Bancada — leia `doc/bancada.md` antes de depurar hardware
 

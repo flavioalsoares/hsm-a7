@@ -3,7 +3,7 @@
 // tb_pin0 -- PIN block ISO 9564-1 formato 0 (3DES) e traducao entre formatos,
 //            porta host (fase 8, etapa 8.4)
 //
-// sim-timeout: 14400
+// sim-timeout: 18000
 //
 // Contra o firmware real no NEORV32. As chaves e os blocos vem do
 // host/pinblock.py, do host/des.py e do host/tr31.py (scripts/mkvectors.py).
@@ -85,6 +85,9 @@ module tb_pin0;
     always #10 sys_clk = ~sys_clk;
     wire flash_csn, flash_mosi, flash_miso;
 
+    `include "rede_fios.vh"
+
+
     hsm_top #(
         .CLK_HZ (TB_CLK_HZ)
     ) dut (
@@ -101,7 +104,8 @@ module tb_pin0;
         .flash_mosi_o   (flash_mosi),
         .flash_miso_i   (flash_miso),
         .flash_wp_n_o   (),
-        .flash_hold_n_o ()
+        .flash_hold_n_o (),
+        `HSM_ETH_PORTAS
     );
 
     spi_flash_model flash (
@@ -197,26 +201,8 @@ module tb_pin0;
     endtask
 
     // ---- porta HOST: LEN(2) + mensagem, sem CRC ----------------------
-    task ascii_troca;
-        reg [15:0] len;
-        reg [7:0]  b;
-        integer    k;
-        begin
-            len = req_len;
-            uart_put(len[15:8]);
-            uart_put(len[7:0]);
-            for (k = 0; k < req_len; k = k + 1)
-                uart_put(req[k]);
-
-            uart_get(b); len[15:8] = b;
-            uart_get(b); len[7:0]  = b;
-            resp_len = len;
-            for (k = 0; k < len; k = k + 1) begin
-                uart_get(b);
-                resp[k] = b;
-            end
-        end
-    endtask
+    // fase 9, D4: a porta host e so a rede (sim/tb/inc/rede_host.vh)
+    `include "rede_host.vh"
 
     // Confere cabecalho devolvido, codigo de resposta e erro.
     task confere(input [7:0] r0, input [7:0] r1, input integer erro,

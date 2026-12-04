@@ -65,7 +65,20 @@ module hsm_top #(
     output wire       flash_mosi_o, // J13  D00 / DQ0
     input  wire       flash_miso_i, // J14  D01 / DQ1
     output wire       flash_wp_n_o, // K15  D02 / DQ2 = W#
-    output wire       flash_hold_n_o// K16  D03 / DQ3 = HOLD#/RESET#
+    output wire       flash_hold_n_o,//K16  D03 / DQ3 = HOLD#/RESET#
+
+    // PHY Ethernet RTL8211EG em MII (fase 9; pinos em constraints/eth.xdc)
+    input  wire       eth_rx_clk_i,
+    input  wire [3:0] eth_rxd_i,
+    input  wire       eth_rx_dv_i,
+    input  wire       eth_rx_er_i,
+    input  wire       eth_tx_clk_i,
+    output wire [3:0] eth_txd_o,
+    output wire       eth_tx_en_o,
+    output wire       eth_tx_er_o,
+    output wire       eth_mdc_o,
+    inout  wire       eth_mdio_io,
+    output wire       eth_rst_n_o
 );
 
     // ------------------------------------------------------------------
@@ -187,6 +200,11 @@ module hsm_top #(
     wire [7:0] gpio_in;
     wire       flash_sck;
 
+    wire [31:0] xbus_adr, xbus_dat_w, xbus_dat_r;
+    wire [2:0]  xbus_tag;
+    wire [3:0]  xbus_sel;
+    wire        xbus_we, xbus_stb, xbus_cyc, xbus_ack, xbus_err;
+
     assign gpio_in[0]   = btn_a_db;     // SW2 -- dual control A
     assign gpio_in[1]   = btn_b_db;     // SW5 -- dual control B
     assign gpio_in[2]   = lock_perdido_q[1]; // MMCM perdeu lock, retido
@@ -208,7 +226,75 @@ module hsm_top #(
         .spi_clk_o   (flash_sck),
         .spi_dat_o   (flash_mosi_o),
         .spi_dat_i   (flash_miso_i),
-        .spi_csn_o   (flash_csn_o)
+        .spi_csn_o   (flash_csn_o),
+        .xbus_adr_o  (xbus_adr),
+        .xbus_dat_o  (xbus_dat_w),
+        .xbus_tag_o  (xbus_tag),
+        .xbus_we_o   (xbus_we),
+        .xbus_sel_o  (xbus_sel),
+        .xbus_stb_o  (xbus_stb),
+        .xbus_cyc_o  (xbus_cyc),
+        .xbus_dat_i  (xbus_dat_r),
+        .xbus_ack_i  (xbus_ack),
+        .xbus_err_i  (xbus_err)
+    );
+
+    // ------------------------------------------------------------------
+    // XBUS e Ethernet -- fase 9, etapa 9.2
+    //
+    // O decodificador mapeia uma janela de 8 KB em 0xF0000000 para o MAC e
+    // responde erro em todo o resto, e em toda busca de instrucao. O MAC
+    // nao tem DMA: a CPU copia os quadros. Ver rtl/soc/xbus_dec.v e
+    // rtl/eth/eth_mac_regs.v.
+    // ------------------------------------------------------------------
+    wire        eth_stb, eth_we, eth_ack;
+    wire [12:0] eth_adr;
+    wire [3:0]  eth_sel;
+    wire [31:0] eth_dat_w, eth_dat_r;
+
+    xbus_dec #(.BASE (32'hF000_0000)) u_xbus_dec (
+        .clk_i     (clk),
+        .rst_n_i   (rst_n),
+        .adr_i     (xbus_adr),
+        .dat_i     (xbus_dat_w),
+        .tag_i     (xbus_tag),
+        .we_i      (xbus_we),
+        .sel_i     (xbus_sel),
+        .stb_i     (xbus_stb),
+        .cyc_i     (xbus_cyc),
+        .dat_o     (xbus_dat_r),
+        .ack_o     (xbus_ack),
+        .err_o     (xbus_err),
+        .eth_stb_o (eth_stb),
+        .eth_we_o  (eth_we),
+        .eth_adr_o (eth_adr),
+        .eth_sel_o (eth_sel),
+        .eth_dat_o (eth_dat_w),
+        .eth_ack_i (eth_ack),
+        .eth_dat_i (eth_dat_r)
+    );
+
+    eth_mac_regs u_eth (
+        .clk_i        (clk),
+        .rst_n_i      (rst_n),
+        .stb_i        (eth_stb),
+        .we_i         (eth_we),
+        .adr_i        (eth_adr),
+        .sel_i        (eth_sel),
+        .dat_i        (eth_dat_w),
+        .ack_o        (eth_ack),
+        .dat_o        (eth_dat_r),
+        .eth_rx_clk_i (eth_rx_clk_i),
+        .eth_rxd_i    (eth_rxd_i),
+        .eth_rx_dv_i  (eth_rx_dv_i),
+        .eth_rx_er_i  (eth_rx_er_i),
+        .eth_tx_clk_i (eth_tx_clk_i),
+        .eth_txd_o    (eth_txd_o),
+        .eth_tx_en_o  (eth_tx_en_o),
+        .eth_tx_er_o  (eth_tx_er_o),
+        .eth_mdc_o    (eth_mdc_o),
+        .eth_mdio_io  (eth_mdio_io),
+        .eth_rst_n_o  (eth_rst_n_o)
     );
 
     // ------------------------------------------------------------------

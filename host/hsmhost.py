@@ -35,8 +35,9 @@ Uso:
     hsmhost.py confere --lmk HEX [-n N]     # o Python conferindo o C
     hsmhost.py selftest                     # codec, sem placa
 
-Transporte: pela ponte (--tcp HOST:PORTA, padrao 127.0.0.1:1500, ver
-hsm_ponte.py) ou direto na serial (--serial [--porta PORTA]).
+Transporte: pela Ethernet, direto na placa (--tcp IP:PORTA, padrao
+10.10.10.10:1500, a configuracao de fabrica). Desde a D4 da fase 9 a porta
+host e so a rede: a UART e o console (hsmtool.py), e recusa o ASCII.
 """
 
 import argparse
@@ -116,7 +117,7 @@ def le_dados(campos: bytes):
 
 
 # --------------------------------------------------------------------
-# Transporte: LEN(2) + mensagem, igual por TCP e pela UART
+# Transporte: LEN(2) + mensagem, por TCP
 # --------------------------------------------------------------------
 class Tcp:
     def __init__(self, destino, timeout=5.0):
@@ -128,7 +129,7 @@ class Tcp:
         while len(buf) < n:
             c = self.s.recv(n - len(buf))
             if not c:
-                raise ConnectionError("a ponte fechou a conexao")
+                raise ConnectionError("o outro lado fechou a conexao")
             buf += c
         return buf
 
@@ -142,35 +143,6 @@ class Tcp:
 
     def close(self):
         self.s.close()
-
-
-class Serial:
-    def __init__(self, porta=None, timeout=2.0):
-        import serial
-        from hsmtool import default_port
-        porta = porta or default_port()
-        if porta is None:
-            raise RuntimeError("nenhuma porta serial encontrada")
-        self.ser = serial.Serial(porta, 115200, timeout=timeout)
-        self.ser.reset_input_buffer()
-
-    def espera(self, segundos):
-        self.ser.timeout = segundos
-
-    def _le(self, n):
-        buf = self.ser.read(n)
-        if len(buf) != n:
-            raise TimeoutError("resposta incompleta (%d de %d bytes)"
-                               % (len(buf), n))
-        return buf
-
-    def troca(self, msg: bytes) -> bytes:
-        self.ser.write(struct.pack(">H", len(msg)) + msg)
-        n = struct.unpack(">H", self._le(2))[0]
-        return self._le(n)
-
-    def close(self):
-        self.ser.close()
 
 
 class Host:
@@ -1836,13 +1808,9 @@ def pin_confere(h, lmk, n):
 # --------------------------------------------------------------------
 def main(argv=None):
     ap = argparse.ArgumentParser(description="porta HOST do HSM (ASCII)")
-    tr = ap.add_mutually_exclusive_group()
-    tr.add_argument("--tcp", default="127.0.0.1:1500",
-                    help="ponte TCP (padrao 127.0.0.1:1500)")
-    tr.add_argument("--serial", action="store_true",
-                    help="direto na serial, sem a ponte")
-    ap.add_argument("--porta", default=None,
-                    help="porta serial (com --serial; padrao: CP2102)")
+    ap.add_argument("--tcp", default="10.10.10.10:1500",
+                    help="IP:porta da placa (padrao 10.10.10.10:1500, a de "
+                         "fabrica)")
     ap.add_argument("--cab", default="0000", help="cabecalho, 4 caracteres")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1918,7 +1886,7 @@ def main(argv=None):
     if a.cmd == "selftest":
         return selftest()
 
-    t = Serial(a.porta) if a.serial else Tcp(a.tcp)
+    t = Tcp(a.tcp)
     h = Host(t, a.cab.encode())
     try:
         if a.cmd == "diag":

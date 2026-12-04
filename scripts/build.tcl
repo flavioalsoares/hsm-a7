@@ -97,7 +97,19 @@ foreach f [glob -nocomplain rtl/*/*.v rtl/*/*.vhd] {
     if {$f eq "rtl/crypto/neorv32_cfs.vhd"} { continue }
     add_files $f
 }
+
+# MAC Ethernet do verilog-ethernet (fase 9): a mesma lista do sim.sh e do
+# build do diagnostico.
+set fh [open scripts/eth-files.txt r]
+foreach linha [split [read $fh] "\n"] {
+    set linha [string trim $linha]
+    if {$linha eq "" || [string index $linha 0] eq "#"} { continue }
+    add_files third_party/verilog-ethernet/$linha
+}
+close $fh
+
 read_xdc constraints/qmtech_a35t.xdc
+read_xdc constraints/eth.xdc
 
 set defines {}
 if {$ataque} {

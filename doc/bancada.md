@@ -207,6 +207,7 @@ escrita em vez de escondida.
 | cadeia JTAG `empty` **sempre**, em todas as frequências | FPGA sem alimentação, ou JTAG fisicamente aberto |
 | `empty` **às vezes**, IDCODE ora sim ora não | mau contato de sinal |
 | IDCODE OK, gravação com `CRC Error` | integridade do cabo sob volume de dados |
+| IDCODE OK, gravação ora com `CRC Error`, ora sem erro e com `Done=0`; a produção sobe da flash normal | mau contato no plug de alimentação: mexer na placa durante a gravação a desliga por instantes (2026-11-30) |
 | `Done=1` + `EOS=1` + MMCM travado, e mudo | **não é a camada física** — grave o `hsm_diag` |
 | adaptador USB enumera e cai em < 1 s | contato ou entrega de corrente |
 | CPU parada, fabric vivo, mesmo bitstream que já funcionou | inicialização de BRAM — grave pela flash |
@@ -235,6 +236,53 @@ corrente; suspeitar do hub antes do cabo já custou tempo aqui.
 `ugrep` desta máquina trata entrada com NUL como binária — `-q` devolve
 "não encontrei" mesmo havendo casamento. Sempre `| tr -d '\0'` antes. Já
 produziu falsos "nenhum FPGA na cadeia" com o link perfeito.
+
+---
+
+## Ethernet (fase 9)
+
+A rede de bancada é `10.10.10.0/24`. O cabo vai direto da placa à placa de
+rede `enp3s0` do PC, que fica em `10.10.10.1/24`. O equipamento, sem
+configuração gravada, fica em `10.10.10.10/24`, porta 1500, MAC
+`02:48:53:4D:00:01`.
+
+**Dois instrumentos, do mais baixo para o mais alto:**
+
+| Instrumento | Grava | O que prova |
+|---|---|---|
+| `build/eth_diag.bit` (`scripts/build-eth-diag.tcl`) | na SRAM, pelo JTAG: não tem CPU, então a armadilha da BRAM não se aplica | PHY, MII e MAC, sem firmware. A UART mostra `ETH-DIAG ... L1 ...`; `sudo python3 scripts/eth_diag.py enp3s0` manda 100 quadros e confere o eco |
+| firmware de teste (`make -C fw HSM_TESTE_ETH=1 image` + `scripts/build.tcl`) | na flash | o MAC pela CPU, o decodificador e a pilha: `ping 10.10.10.10` e o eco TCP na porta 1500 |
+
+O firmware de teste escreve na UART, depois do boot:
+
+```
+[eth] id ok        o MAC responde com o ID certo
+[eth] dec ok       o decodificador recusa leitura, escrita e busca fora da janela
+[eth] link ok      link a 100 Mbit/s em até 5 s  (ou "link FALHA")
+[eth] rede ok      a pilha está ligada
+```
+
+Para ver essas linhas, abra a serial **antes** de apertar o SW1: elas saem
+uma vez só, no boot.
+
+⚠ **O PHY real leva de 2 a 3 s para negociar o link; o modelo da simulação,
+cerca de 140 ms.** O PHY anuncia 1000 Mbit/s pelos resistores da placa, e o
+FPGA o reconfigura para 100 e reinicia a negociação. Uma espera calibrada na
+simulação é curta demais na placa. O firmware de teste espera 5 s e liga a
+pilha mesmo sem link: um link que sobe depois serve.
+
+**Discriminadores:**
+
+| sintoma | causa provável |
+|---|---|
+| `ping` responde `Destination Host Unreachable`, e `ip neigh` mostra `10.10.10.10 FAILED` | ninguém respondeu ao ARP: a pilha não está ligada. Veja as linhas `[eth]` na UART |
+| `[eth] link FALHA` | o cabo, a placa de rede do PC desligada, ou o link mais lento que a espera |
+| `[eth] id ok` não aparece | o firmware não é o de teste, ou o bitstream não tem o MAC: confira com `hsmtool build` |
+| a placa de rede do PC diz 1000 Mbit/s | o GBCR não foi escrito: o link sobe e nenhum quadro passa |
+| o display apagado | normal com o `eth_diag.bit`: ele não tem firmware |
+
+⚠ **`sudo` não funciona pelo `!` do Claude Code**: ele não tem terminal para
+pedir a senha. `eth_diag.py` e `pilha_tap.py` rodam num terminal comum.
 
 ---
 

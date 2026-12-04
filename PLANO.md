@@ -109,13 +109,24 @@ os componentes passam pelo host.
 
 *Ideias registradas em 2026-11-25, a pedido do usuário; não implementadas:*
 
-- *Porta host em Ethernet, com TCP/IP na placa (o PHY RTL8211EG está na
-  daughterboard, sem uso). Fecharia este desvio: host na rede, console sozinho
-  na UART. O limite é a BRAM. Candidata mais forte a uma fase 9. Análise em
-  `doc/ideia-ethernet.md`.*
+- *Porta host em Ethernet, com TCP/IP na placa. Fecharia este desvio: host
+  na rede, console sozinho na UART. **Virou a fase 9** (2026-11-30), abaixo.
+  Análise em `doc/ideia-ethernet.md`.*
 - *Cartão EMV de teste num Java Card, com o leitor PC/SC do usuário, para o
   ARQC de ponta a ponta num chip de verdade. Depende da 8.10. Análise em
   `doc/ideia-cartao-emv.md`.*
+- *A pilha TCP/IP fora da memória das chaves: um segundo processador só para
+  a rede, ou a proteção de memória (PMP) da CPU. Registrada em 2026-11-30;
+  neste hardware não vale a pena, por decisão do usuário (faltam de 1 a 2
+  BRAM, e custa semanas). Análise em `doc/ideia-processador-rede.md`.*
+- *O console com o controle fino da categoria: identidade de cada officer,
+  várias LMKs e a troca da LMK com tradução dos key blocks, autorização por
+  atividade com prazo, configurações de segurança. Registrada em 2026-12-03.
+  Análise em `doc/ideia-console-comercial.md`.*
+- *Autenticação na porta host da rede: lista de clientes permitidos, TLS com
+  autenticação mútua, comandos liberados por cliente. Hoje qualquer máquina
+  da sub-rede conecta. Registrada em 2026-12-03. Análise em
+  `doc/ideia-autenticacao-rede.md`.*
 
 ⚠ **Limite de fidelidade, e ele é deliberado.** Mnemônicos, códigos de erro
 e esquemas de LMK de fabricante **não** entram — nem de memória, nem de
@@ -166,23 +177,30 @@ exatamente o comportamento do HSM comercial cuja bateria descarregou.
 ## 1. Arquitetura alvo
 
 ```
-                    ┌───────────────── FPGA ─────────────────┐
-   host (PC)        │                                        │
-   ┌────────┐  UART │  ┌──────────┐      ┌────────────────┐  │
-   │hsmtool │◄─────►│  │ NEORV32  │◄────►│ AES-256 (CFS)  │  │
-   │  .py   │ 115k2 │  │  RV32IMC │      │ SHA-256        │  │
-   └────────┘       │  │          │      │ TRNG           │  │
-   ┌────────┐       │  └────┬─────┘      └────────────────┘  │
-   │libhsm  │       │       │                                │
-   │  .so   │       │  ┌────▼──────────────────────────────┐ │
-   └────────┘       │  │ Key store  (BRAM — NUNCA DDR3)    │ │
-                    │  │ LMK + 16 slots + estado           │ │
-                    │  └───────────────────────────────────┘ │
-                    │       │                                │
-                    │  ┌────▼─────┐  ┌─────────┐  ┌────────┐ │
-                    │  │SPI flash │  │ 2 botões│  │ 7-seg  │ │
-                    │  │blobs+log │  │dual ctrl│  │ estado │ │
-                    └──┴──────────┴──┴─────────┴──┴────────┴─┘
+                    ┌───────────────────── FPGA ───────────────────────┐
+                    │                                                  │
+  console (PC)      │                                                  │
+  ┌─────────┐ UART  │  ┌──────────┐     ┌───────────────────────────┐  │
+  │ hsmtool │◄─────►│  │ NEORV32  │◄───►│ CFS: AES-256, SHA-256,    │  │
+  │   .py   │ 115k2 │  │ RV32IMC  │     │ TRNG, Montgomery (RSA,    │  │
+  └─────────┘       │  │ IMEM ROM │     │ ECC), DNA, XADC           │  │
+                    │  └─┬──────┬─┘     └───────────────────────────┘  │
+                    │    │      │ XBUS                                 │
+                    │    │    ┌─▼──────────┐  ┌──────────────┐         │          host (PC)
+                    │    │    │ decodif.:  ├─►│ MAC Ethernet │◄────────┼── PHY ── hsmhost.py
+                    │    │    │ uma janela │  │ (fase 9)     │         │          TCP 1500
+                    │    │    └────────────┘  └──────────────┘         │
+                    │  ┌─▼────────────────────────────────────┐        │
+                    │  │ key store (BRAM, NUNCA DDR3)         │        │
+                    │  │ LMK, 16 slots, slot efêmero, estado  │        │
+                    │  └─┬────────────────────────────────────┘        │
+                    │  ┌─▼────────────┐ ┌──────────┐ ┌────────┐        │
+                    │  │ SPI flash    │ │ 2 botões │ │ 7-seg  │        │
+                    │  │ ≥ 4 MB: LMK, │ │ dual     │ │ estado │        │
+                    │  │ slots, rede, │ │ control  │ └────────┘        │
+                    │  │ log          │ └──────────┘                   │
+                    │  └──────────────┘          DDR3: sem ligação     │
+                    └──────────────────────────────────────────────────┘
 ```
 
 **Decisões e o porquê:**
@@ -201,6 +219,9 @@ exatamente o comportamento do HSM comercial cuja bateria descarregou.
   `doc/fase4-notas.md`.
 - **UART antes de Ethernet.** Canal simples, observável com analisador lógico —
   o que permite *provar* que material de chave em claro nunca cruza a fronteira.
+  A Ethernet entrou na fase 9, pelo XBUS e só para o MAC, atrás de um
+  decodificador de uma janela, sem DMA e sem busca de instrução. A DDR3
+  continua sem ligação.
 
 ### Fronteira criptográfica
 
@@ -736,6 +757,212 @@ resposta, ponto a ponto:*
 - *Nos testes, o "chip" é um programa no PC com uma MK derivada de uma IMK de
   teste e um PAN `999999…`.*
 
+**Fase 9 — porta host em Ethernet.** *Iniciada em 2026-11-30, no branch
+`ethernet`. O `master` continua sendo o sistema principal e só recebe esta fase
+por merge, se ela der certo (decisão do usuário).* O objetivo é o desvio que a
+seção 0 chama de aderência: host na Ethernet, console sozinho na UART, como no
+equipamento comercial. Análise, recursos e riscos em `doc/ideia-ethernet.md`,
+"Plano proposto".
+
+*Decisões do usuário (2026-11-30):*
+
+- *D1: o MAC liga à CPU pelo XBUS do NEORV32, com um decodificador que só
+  mapeia o MAC. A DDR3 continua inacessível.*
+- *D2: pilha uIP, uma conexão TCP por vez, IP fixo, porta 1500.*
+- *D3: MAC de um core aberto de terceiros, como submódulo fixado em tag.*
+- *D4 ("o que for melhor"): o ASCII sai da UART no fim da fase, como no
+  equipamento comercial. Até a 9.4 a UART fica como está. A forma de levar os
+  testbenches para a Ethernet se decide na 9.4, com o tempo de simulação
+  medido.*
+- *D4, feita em 2026-12-03 (aprovada pelo usuário): a UART recusa o ASCII
+  com `UNKNOWN_CMD`; os testbenches de porta host usam um cliente TCP comum
+  (`sim/tb/inc/rede_host.vh`); saem o `hsm_ponte.py` e o `hsmhost.py
+  --serial`.*
+- *D3, escolha do core: `verilog-ethernet` (MIT, Verilog-2001), fixado no
+  commit `77320a9` porque não tem tags. O sucessor do mesmo autor, `taxi`, é
+  SystemVerilog e usa a licença CERN-OHL-S, que é copyleft forte. O
+  `verilog-ethernet` não recebe mais manutenção. Isso basta para um
+  submódulo fixo: o MAC MII dele é estável.*
+- *DDR3, se for necessária (2026-11-30): pode guardar buffers de rede e
+  dados da pilha. Nunca chave, nem em claro nem embrulhada: a regra nº 2
+  continua valendo. "Não é necessário ter as proteções comerciais, porque é
+  fisicamente impossível, mas o principal das proteções deve existir, para
+  simbolizar os conceitos de segurança." Com a uIP, a DMEM deve bastar, e a
+  DDR3 fica fora enquanto bastar.*
+- *D5: configuração de rede (2026-11-30), entra na 9.3. Só pelo console:
+  comandos binários `NET_SET` e `NET_READ`, com opcodes acima de `0x80`, e
+  `net-set` e `net-show` no `hsmtool`. Não há comando de rede pela rede. Os
+  campos são IP, máscara, gateway e porta TCP. O comando é permitido em
+  `UNINITIALIZED` e `OPERATIONAL` e recusado em `TAMPERED`. Não tem dual
+  control. Entra no log antes de executar. Recusa valores impossíveis. A
+  configuração nova vale no próximo boot. Ela fica num par A/B próprio na
+  região segura da flash, gravado pelo `flash.c`, e sobrevive ao `ZEROIZE`
+  porque não é segredo. Padrão de fábrica, sem configuração na flash:
+  `10.10.10.10/24`, sem gateway, porta 1500, MAC `02:48:53:4D:00:01`. A rede
+  de bancada é `10.10.10.0/24`: o laptop é `.1` e o NAS é `.2`. DHCP fica
+  fora (D2). A lista de clientes permitidos fica para depois.*
+
+| Etapa | Conteúdo | Estado |
+|---|---|---|
+| 9.1 | pinagem do PHY e bitstream de diagnóstico sem CPU, que ecoa quadros | validada na placa em 2026-11-30 |
+| 9.2 | MAC no SoC pelo XBUS, modelo de PHY MII, `tb_eth_xbus` e `tb_eth_soc` | suíte completa em 2026-12-01: 38 testbenches, sem `FAIL` (`tb_pin0` e `tb_cvv` no timeout, sem falha); na placa em 2026-12-02, com o firmware de teste da 9.3 |
+| 9.3 | uIP: ARP, IPv4, ICMP eco, TCP na porta 1500; primeiro no PC, depois `tb_eth_tcp` | pilha com 9 patches, provada no PC (`host/test_pilha.py`, fuzzing), no `tb_eth_tcp` e na placa em 2026-12-02 (`ping`, eco TCP, regressão com eco em paralelo); produção `0.9.0` na placa, regressão PASS; `pilha_tap.py` PASS. ✅ Completa em 2026-12-02 |
+| 9.4 | porta host na Ethernet; ASCII fora da UART; `hsmhost.py` direto na placa | porta host na produção (`fw/src/porta_host.c`), conexões no log com o IP (decisão de 2026-12-02); `tb_eth_host` PASS; na placa em 2026-12-02: `porta_rede.py` e `regressao.py --rede` PASS (273 s). Log de 8 MB por causa do desgaste (0.9.1, 2026-12-03, regressão pela rede PASS em 295 s). D4 feita (0.9.2, 2026-12-03): a UART recusa o ASCII, os testbenches usam a rede, regressão PASS em 306 s |
+| 9.5 | robustez: pacotes malformados, segunda conexão, rajada de broadcast | prazo de inatividade de 60 s (decisão do usuário, 2026-12-03), motivo 4 no log; `test_pilha.py` (grupo ROBUSTEZ), `tb_eth_robusto` e `porta_rede.py` PASS; `0.9.3` na placa em 2026-12-03: `hsmtool build` CONFERE, `regressao.py` PASS (407 s), `confere` de 1000 voltas numa conexão. ✅ Completa |
+| fechamento | suíte completa e regressão | 40 testbenches, 4 por vez, em 21 h 34, sem `FAIL`; o firmware de teste da rede não compilava desde a 9.4 (inicializador de `ocupado` em `rede_eco.c`), consertado, e `tb_eth_soc`/`tb_eth_tcp` PASS; `regressao.py` PASS (23 passos, 429 s). ✅ Fase fechada em 2026-12-04 |
+
+**Fase 10 — duas aplicações de teste: compra e saque.** *Pedida pelo
+usuário em 2026-12-03; arquitetura aprovada no mesmo dia, no lugar de uma
+primeira ideia (base de dados com campos cifrados), que virou uma parte
+desta. Começa depois do fechamento da fase 9.* O objetivo é ver o HSM agir
+como num ambiente real: no meio de uma transação de cartão, e não só
+cifrando dados.
+
+*Decisão do usuário (2026-12-04):* são **duas aplicações de teste**, sobre a
+mesma infraestrutura (cerimônias, emissor, base de cartões, página web):
+
+- **Aplicação 1 — compra** num terminal de loja: terminal, adquirente,
+  bandeira e emissor (atos 1 a 4);
+- **Aplicação 2 — saque** num caixa eletrônico do emissor, com cartão, PIN e
+  biometria simulada (ato 5).
+
+*Decisões do usuário (2026-12-03):* Python e SQLite, como o resto de
+`host/`; página web local; dados de portador fictícios (PAN com o prefixo
+`999999`). A bandeira entra como personagem. Há uma placa só: as três
+instituições dividem o mesmo HSM, num "on-us geral".
+
+Os personagens são programas Python no PC; a placa é o HSM:
+
+```
+ TERMINAL ──▶ ADQUIRENTE ──▶ BANDEIRA ──▶ EMISSOR (base de cartões)
+ DUKPT, chip,     │             │            │
+ PIN digitado     ▼             ▼            ▼
+             HSM (a placa), porta 1500, uma LMK
+             console (UART): cerimônias, log
+```
+
+Na vida real, adquirente, bandeira e emissor têm cada um o seu HSM e a sua
+LMK. Aqui os três dividem a placa ("on-us geral"), mas cada par de
+instituições tem a sua chave de zona, trocada como entre instituições
+separadas. A página diz isso, para não ensinar o caso particular como o
+geral.
+
+**Aplicação 1 — compra.** O roteiro:
+
+1. **Cerimônias, no console.** LMK; BDK do adquirente por componentes; duas
+   chaves de zona (KEK), adquirente–bandeira e bandeira–emissor, por
+   componentes, com um custodiante de cada lado; as chaves de PIN de cada
+   zona, trocadas sob a KEK da zona (`K4`/`K6`); chave de
+   verificação de PIN, chave de CVV, IMK do chip e chave de dados da base do
+   emissor. Todas saem como key block.
+2. **Emissão do cartão, no emissor.** CVV (`W0`), PVV do PIN escolhido
+   (`V4`), MK do chip (`A2`). A base guarda o PAN cifrado (`C0`), o PVV e o
+   CVV.
+3. **Injeção da chave no terminal.** IPEK derivada da BDK (`I0`).
+4. **Uma compra.** O terminal monta o PIN block DUKPT, o chip gera o ARQC e o
+   terminal faz o MAC do pedido. O adquirente confere o MAC (`M4`) e traduz
+   o PIN da chave do terminal para a zona adquirente–bandeira (`P2`). A
+   bandeira traduz o PIN para a zona bandeira–emissor (`P0`). O emissor confere
+   o PIN pelo PVV (`V6`), confere o ARQC e gera o ARPC (`A0`); sem cartão
+   presente, confere o CVV2 (`W2`); abre o PAN na base (`C2`). O adquirente
+   faz o MAC da resposta (`M6`). O PIN nunca aparece em claro fora do HSM e
+   do terminal.
+
+O que a página mostra:
+
+- o diagrama, com cada mensagem acendendo no caminho por onde passa;
+- em cada salto, o que viaja cifrado e o que viaja em claro;
+- cada chamada ao HSM: comando, campos, resposta e tempo;
+- o log de auditoria, lido pelo console;
+- cenários de recusa: PIN errado, ARQC forjado, MAC adulterado no caminho,
+  CVV2 errado, key block alterado, chave de PIN usada para decifrar dados.
+  Cada um mostra em que passo o HSM recusa.
+
+Firmware novo: nenhum. A fase também é uma prova: o que as fases 1 a 9
+construíram deve bastar para uma operação que simula a real (objetivo do
+usuário desde o começo). Um comando que faltar é um achado, como o
+`DELETE_KEY` e os componentes da fase 3: entra registrado, com o motivo, e
+a decisão volta ao usuário. O terminal e o chip usam os módulos Python que já existem
+(`host/dukpt.py`, `host/pinblock.py`, `host/emv.py`). O formato das
+mensagens entre os personagens é nosso, simplificado, inspirado na ISO 8583
+(pública). O HSM atende uma conexão por vez: um processo só fala com a placa
+pelos dois personagens, em fila, e a página mostra esse limite.
+
+**Aplicação 2 — saque no caixa eletrônico, com biometria simulada (ato 5).** *Pedido pelo
+usuário em 2026-12-04. Decisões dele: cartão + PIN + dedo (a biometria soma
+ao PIN, não o substitui); o caixa usa 3DES e PIN block formato 0, como a maior
+parte dos caixas do mercado.*
+
+O caixa é do próprio emissor ("on-us"): é onde o mercado oferece biometria.
+O saque não passa pelo adquirente nem pela bandeira.
+
+```
+ CAIXA ELETRÔNICO ──▶ EMISSOR (autorizador) ──▶ SERVIDOR BIOMÉTRICO
+ teclado de PIN cifrado,  conta, saldo            base própria de
+ leitor biométrico        │ M2 V6 A0 M0           templates cifrados
+ (simulado), chip         ▼                       │ C2
+                     HSM (a placa)  ◀─────────────┘
+```
+
+O emissor e o servidor biométrico são clientes do HSM, cada um com os seus
+comandos. Na vida real podem ter HSMs separados; aqui dividem a placa, como
+no resto da fase.
+
+A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
+**mestre/sessão**:
+
+1. **Cerimônia no caixa.** Dois custodiantes carregam a chave mestra do
+   terminal (TMK), 3DES, por componentes. No HSM ela é uma KEK
+   (`comp-load --uso K0 --alg T2`).
+2. **Chaves de sessão.** O emissor gera a chave de PIN (TPK), a de MAC (TAK) e
+   a de dados (TDK), 3DES, e as manda ao caixa sob a TMK (`K4`, key block
+   versão B).
+3. **Emissão.** Além do ato 2, o template biométrico de referência entra na
+   base do **servidor biométrico**, cifrado pelo HSM (`C0`) sob uma chave de
+   dados própria, que existe só como key block sob a LMK. A base de templates
+   fica separada da base de contas: dado biométrico é dado sensível, com
+   acesso restrito.
+4. **O saque.** O chip gera o ARQC. O teclado cifra o PIN em formato 0 sob a
+   TPK. O caixa cifra a captura biométrica sob a TDK, junto com o número da
+   transação, e faz o MAC do pedido (retail MAC, TAK). O emissor confere o MAC
+   (`M2`), o PIN pelo PVV (`V6`) e o ARQC com o ARPC (`A0`), e repassa a
+   captura, ainda cifrada, ao servidor biométrico. O servidor biométrico
+   decifra a captura e o template de referência (`C2`), compara e devolve só o
+   veredito. O emissor confere o saldo e debita. A resposta volta com MAC (`M0`), e o caixa entrega
+   as notas.
+5. **Estorno.** Se a entrega das notas falha depois da autorização, o caixa
+   manda um estorno, e o emissor devolve o valor à conta.
+
+A biometria é só simulada: nenhum hardware e nenhum dado biométrico real. O
+template é um vetor sintético gerado por uma semente para cada cliente
+fictício. A captura OK é o template do cliente com ruído pequeno; a captura
+não OK é o template de outra pessoa. A comparação é uma nota de semelhança
+contra um limiar, e a página mostra a nota, o falso aceite e a falsa
+rejeição.
+
+⚠ **O HSM não compara biometria**, e não é para criar comando que compare. Um
+HSM de pagamento compara por igualdade (PIN, MAC), e uma captura nunca é igual
+à outra. Quem compara é o servidor biométrico (Python), e nele o template
+existe em claro, na memória, só durante a comparação. O emissor nunca vê um
+template em claro. A página mostra esse limite e o contraste com o
+PIN, que nunca sai do HSM em claro.
+
+Cenários de recusa do ato 5: biometria não OK com PIN certo, PIN errado,
+saldo insuficiente, MAC adulterado, captura antiga reenviada (o número da
+transação vai cifrado junto) e falha na entrega das notas (estorno).
+
+A conferir na etapa: o `V6` com a TPK do caixa direto, sem tradução. Comando
+que faltar é achado registrado, e a decisão volta ao usuário.
+
+| Etapa | Conteúdo | Estimativa | Estado |
+|---|---|---|---|
+| 10.1 | roteiro de cerimônias e inventário das chaves (atos 1 e 3) | 1 dia | |
+| 10.2 | emissão e base do emissor (ato 2) | 1 dia | |
+| 10.3 | aplicação 1: o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | |
+| 10.4 | a página web (as duas aplicações) | 2 dias | |
+| 10.5 | cenários de recusa e ataque; capítulo no manual | 1 a 2 dias | |
+| 10.6 | aplicação 2: saque no caixa eletrônico, com biometria simulada (ato 5), recusas e seção no manual | 2 a 3 dias | |
+
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser
 exercício.
@@ -762,22 +989,25 @@ observável, e é só dele que a inspiração vem.
 hsm-a7/
 ├── PLANO.md                  este arquivo
 ├── constraints/
-│   └── qmtech_a35t.xdc       pinos (core board verificado; daughterboard TODO)
+│   ├── qmtech_a35t.xdc       pinos, verificados em hardware
+│   └── eth.xdc               pinos do PHY Ethernet (fase 9)
 ├── rtl/
-│   ├── top/hsm_top.v         toplevel
-│   ├── soc/                  NEORV32 + wrappers de periférico
-│   └── crypto/               aes, sha256, trng (cores externos + CFS)
-├── sim/tb/                   testbenches (KAT em simulação)
-├── fw/
-│   ├── src/                  main, cmd, keystore, tr31, kat, drbg
-│   └── include/
-├── host/
-│   ├── hsmtool.py            CLI
-│   ├── tr31.py               implementação independente (cross-check)
-│   └── audit.py              verificação de vazamento na UART
-├── scripts/build.tcl         build não-interativo da Vivado
-├── vectors/                  KAT: CAVP, FIPS 180-4, RFC 4231
-└── doc/                      relatórios de utilização e notas
+│   ├── top/hsm_top.v         toplevel: a lista de portas da fronteira
+│   ├── soc/                  NEORV32, clock e reset, debounce, xbus_dec
+│   ├── crypto/               CFS: AES, SHA, TRNG, Montgomery, XADC
+│   ├── eth/                  registradores do MAC, MDIO, partida do PHY
+│   ├── diag/                 bitstreams de diagnóstico sem CPU
+│   └── puf/                  o experimento de RO-PUF
+├── sim/tb/, sim/models/      testbenches; modelos da flash e do PHY
+├── fw/src/, fw/include/      firmware: comandos, key store, cripto, rede
+├── host/                     hsmtool (console), hsmhost (host, pela rede),
+│                             as segundas implementações em Python e os
+│                             testes no PC, inclusive os da pilha TCP/IP
+├── patches/                  patches de terceiros: sha256, uip
+├── third_party/              NEORV32, AES, SHA, verilog-ethernet, uIP: iguais ao upstream
+├── scripts/                  sim, build, gravação, vetores, PDF
+├── vectors/                  vetores de teste, com procedência e hash
+└── doc/                      manual, notas de fase, bancada, relatórios
 ```
 
 ## 8. Ordem de trabalho

@@ -237,14 +237,11 @@ if echo "$stat" | grep -qE '^CRC Error[[:space:]]+CRC error'; then
     echo "  Os bytes se corromperam a caminho do FPGA. O arquivo em disco" >&2
     echo "  esta bom -- o problema e o link JTAG." >&2
     echo >&2
-    echo "  Causa mais comum aqui: adaptador JTAG num hub USB. O FT232H em" >&2
-    echo "  modo MPSSE faz milhares de transferencias pequenas para empurrar" >&2
-    echo "  1,25 MB; hub encadeado, ou dividido com a USB da placa, acrescenta" >&2
-    echo "  latencia e disputa de corrente. Ligar o JTAG direto numa porta da" >&2
-    echo "  placa-mae resolve." >&2
-    echo >&2
-    echo "  Sinal de confirmacao: o numero do Device em 'lsusb' mudando" >&2
-    echo "  sozinho e re-enumeracao." >&2
+    echo "  Causas vistas nesta bancada (doc/bancada.md, Discriminadores):" >&2
+    echo "    - mau contato no cabo flat de 6 pinos do JTAG" >&2
+    echo "    - mau contato no plug de alimentacao da placa" >&2
+    echo "  Reencaixar os dois e gravar de novo. O hub USB NAO e causa" >&2
+    echo "  provavel: o USB tem CRC proprio, e este CRC Error e do FPGA." >&2
     exit 1
 fi
 

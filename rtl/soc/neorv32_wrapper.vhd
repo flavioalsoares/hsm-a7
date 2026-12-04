@@ -37,7 +37,19 @@ entity neorv32_wrapper is
     spi_clk_o   : out std_logic;
     spi_dat_o   : out std_logic;
     spi_dat_i   : in  std_logic;
-    spi_csn_o   : out std_logic
+    spi_csn_o   : out std_logic;
+    -- XBUS -- fase 9, etapa 9.2. Vai so ao decodificador (rtl/soc/xbus_dec.v),
+    -- que mapeia o MAC e mais nada.
+    xbus_adr_o  : out std_logic_vector(31 downto 0);
+    xbus_dat_o  : out std_logic_vector(31 downto 0);
+    xbus_tag_o  : out std_logic_vector(2 downto 0);
+    xbus_we_o   : out std_logic;
+    xbus_sel_o  : out std_logic_vector(3 downto 0);
+    xbus_stb_o  : out std_logic;
+    xbus_cyc_o  : out std_logic;
+    xbus_dat_i  : in  std_logic_vector(31 downto 0);
+    xbus_ack_i  : in  std_logic;
+    xbus_err_i  : in  std_logic
   );
 end entity;
 
@@ -48,6 +60,11 @@ architecture rtl of neorv32_wrapper is
   signal spi_csn_v  : std_ulogic_vector(7 downto 0);
   signal spi_clk_u  : std_ulogic;
   signal spi_dat_u  : std_ulogic;
+  signal xbus_adr_u : std_ulogic_vector(31 downto 0);
+  signal xbus_dat_u : std_ulogic_vector(31 downto 0);
+  signal xbus_tag_u : std_ulogic_vector(2 downto 0);
+  signal xbus_sel_u : std_ulogic_vector(3 downto 0);
+  signal xbus_we_u, xbus_stb_u, xbus_cyc_u : std_ulogic;
 
 begin
 
@@ -59,6 +76,14 @@ begin
   spi_csn_o <= std_logic(spi_csn_v(0));
   spi_clk_o <= std_logic(spi_clk_u);
   spi_dat_o <= std_logic(spi_dat_u);
+
+  xbus_adr_o <= std_logic_vector(xbus_adr_u);
+  xbus_dat_o <= std_logic_vector(xbus_dat_u);
+  xbus_tag_o <= std_logic_vector(xbus_tag_u);
+  xbus_sel_o <= std_logic_vector(xbus_sel_u);
+  xbus_we_o  <= std_logic(xbus_we_u);
+  xbus_stb_o <= std_logic(xbus_stb_u);
+  xbus_cyc_o <= std_logic(xbus_cyc_u);
 
   u_neorv32: neorv32_top
   generic map (
@@ -162,12 +187,19 @@ begin
     DCACHE_EN        => false,
 
     -- ---------------------------------------------------------------
-    -- Barramento externo -- DESLIGADO
+    -- Barramento externo -- LIGADO na fase 9, e so para o MAC
     -- ---------------------------------------------------------------
-    -- Sem XBUS nao existe caminho fisico para material de chave sair do
-    -- die. Reforca em hardware a regra "chaves so em BRAM" do PLANO.
-    -- A DDR3 da placa fica deliberadamente inacessivel.
-    XBUS_EN          => false,
+    -- Ate a fase 8 ficava desligado: sem XBUS nao havia caminho fisico
+    -- para material de chave sair do die. A Ethernet precisa de um
+    -- (decisao D1 do usuario, 2026-11-30, PLANO.md fase 9). O que limita o
+    -- caminho e o decodificador, rtl/soc/xbus_dec.v: uma janela de 8 KB
+    -- para o MAC, erro de barramento no resto, e erro em toda busca de
+    -- instrucao. A DDR3 continua sem ligacao nenhuma.
+    --
+    -- O MAC nao e mestre de barramento (sem DMA): nao alcanca a DMEM.
+    -- Timeout: o padrao (2048 ciclos); o decodificador responde todo
+    -- pedido em um ciclo.
+    XBUS_EN          => true,
     SMC_EN           => false,
 
     -- ---------------------------------------------------------------
@@ -222,7 +254,18 @@ begin
     spi_clk_o   => spi_clk_u,
     spi_dat_o   => spi_dat_u,
     spi_dat_i   => std_ulogic(spi_dat_i),
-    spi_csn_o   => spi_csn_v
+    spi_csn_o   => spi_csn_v,
+    xbus_adr_o  => xbus_adr_u,
+    xbus_dat_o  => xbus_dat_u,
+    xbus_cti_o  => open,
+    xbus_tag_o  => xbus_tag_u,
+    xbus_we_o   => xbus_we_u,
+    xbus_sel_o  => xbus_sel_u,
+    xbus_stb_o  => xbus_stb_u,
+    xbus_cyc_o  => xbus_cyc_u,
+    xbus_dat_i  => std_ulogic_vector(xbus_dat_i),
+    xbus_ack_i  => std_ulogic(xbus_ack_i),
+    xbus_err_i  => std_ulogic(xbus_err_i)
   );
 
 end architecture;

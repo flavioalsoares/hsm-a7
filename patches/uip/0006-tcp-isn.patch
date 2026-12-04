@@ -1,0 +1,22 @@
+diff -ruN a/uip.c b/uip.c
+--- a/uip.c	2026-12-01 00:07:33.471095574 -0300
++++ b/uip.c	2026-12-01 00:07:33.474729067 -0300
+@@ -1346,6 +1346,18 @@
+      TIME_WAIT are kept track of and we'll use the oldest one if no
+      CLOSED connections are found. Thanks to Eddie C. Dost for a very
+      nice algorithm for the TIME_WAIT search. */
++  /* hsm-a7, patch 0006: o numero de sequencia inicial vem de fora, a cada
++     conexao (UIP_CONF_ISS, em uip-conf.h; no HSM, do DRBG). O original
++     somava 1 a cada chamada periodica: quem sabia a hora sabia o numero, e
++     podia injetar segmentos sem ver o trafego (RFC 6528). Sem numero
++     aleatorio, a conexao nao abre. */
++#ifndef UIP_CONF_ISS
++#error "UIP_CONF_ISS precisa estar em uip-conf.h (patch 0006)"
++#endif
++  if(UIP_CONF_ISS(iss) != 0) {
++    goto drop;
++  }
++
+   uip_connr = 0;
+   for(c = 0; c < UIP_CONNS; ++c) {
+     if(uip_conns[c].tcpstateflags == UIP_CLOSED) {

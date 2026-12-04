@@ -118,4 +118,47 @@ ifdef HSM_TESTE_MR
 USER_FLAGS += -DHSM_TESTE_MR
 endif
 
+# Build de TESTE da Ethernet -- make HSM_TESTE_ETH=1 image
+#
+# Depois do boot, prova o decodificador do XBUS pela CPU, espera o link, e
+# acrescenta ao laco principal um eco de quadros com EtherType 0x88B5
+# (fw/src/eth_teste.c). NAO E BUILD DE PRODUCAO, pelo mesmo motivo do
+# HSM_DIAG. Quem o usa e o tb_eth_soc, pela diretiva sim-firmware, e a
+# bancada, com o scripts/eth_diag.py.
+ifdef HSM_TESTE_ETH
+USER_FLAGS += -DHSM_TESTE_ETH
+endif
+
+# ---------------------------------------------------------------------
+# Pilha TCP/IP uIP 1.0 (fase 9, etapa 9.3)
+#
+# Codigo de terceiros: third_party/uip, fixado na tag uip-1-0. Os patches de
+# patches/uip/ (falhas publicadas do AMNESIA:33 e outros defeitos) sao
+# aplicados numa COPIA em build/uip/ por scripts/uip-prep.sh, como o RTL de
+# terceiros em build/patched/. Nunca editar third_party/.
+#
+# Compila sem -Werror: o codigo e do upstream, e dois avisos dele (um rotulo
+# e uma constante sem uso nesta configuracao) nao sao defeito. Os avisos
+# continuam aparecendo. O nosso codigo, inclusive fw/src/rede.c, segue com
+# -Werror.
+#
+# O ligador descarta o que ninguem chama (--gc-sections): enquanto so o
+# firmware de teste usa a pilha, a imagem de producao nao muda.
+# ---------------------------------------------------------------------
+UIP_DIR  = ../build/uip
+UIP_SRC  = uip.c uip_arp.c timer.c
+UIP_OBJ  = $(addprefix build/uip_,$(UIP_SRC:.c=.c.o))
+APP_INC += -I $(UIP_DIR)
+APP_OBJ += $(UIP_OBJ)
+
 include $(NEORV32_HOME)/sw/common/common.mk
+
+$(UIP_DIR)/.pronto: ../scripts/uip-prep.sh $(wildcard ../patches/uip/*.patch)
+	$(Q)../scripts/uip-prep.sh $(abspath $(UIP_DIR))
+
+$(BUILD_DIR)/uip_%.c.o: $(UIP_DIR)/.pronto | $(BUILD_DIR)
+	$(Q)$(CC) -c $(filter-out -Werror,$(NEO_CFLAGS)) -MMD -MP -MF $(BUILD_DIR)/uip_$*.c.d -I $(NEORV32_INC_PATH) $(APP_INC) $(UIP_DIR)/$*.c -o $@
+
+# Todo objeto do firmware espera a uIP preparada: rede.c e os que o usam
+# incluem os headers dela.
+$(filter-out $(UIP_OBJ),$(OBJ)): | $(UIP_DIR)/.pronto

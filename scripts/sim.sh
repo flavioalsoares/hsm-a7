@@ -97,7 +97,9 @@ compile_neorv32() {
         fw_desatualizado=1
     else
         local src
-        for src in "$ROOT"/fw/src/*.c "$ROOT"/fw/include/*.h "$ROOT"/fw/Makefile; do
+        # a uIP (fase 9) entra pelos patches e pelo script que os aplica
+        for src in "$ROOT"/fw/src/*.c "$ROOT"/fw/include/*.h "$ROOT"/fw/Makefile \
+                   "$ROOT"/patches/uip/*.patch "$ROOT"/scripts/uip-prep.sh; do
             [ -f "$src" ] || continue
             if [ "$src" -nt "$fw_image" ]; then
                 fw_desatualizado=1
@@ -211,12 +213,24 @@ run_one() (
     [ -d "$ROOT/build/patched/aes" ]    && cripto+=("$ROOT"/build/patched/aes/*.v)
     [ -d "$ROOT/build/patched/sha256" ] && cripto+=("$ROOT"/build/patched/sha256/*.v)
 
+    # MAC Ethernet do verilog-ethernet (fase 9): lista unica em
+    # scripts/eth-files.txt, a mesma dos scripts de build.
+    local eth=() f
+    if [ -f "$ROOT/scripts/eth-files.txt" ]; then
+        while read -r f; do
+            case "$f" in ''|'#'*) continue ;; esac
+            eth+=("$ROOT/third_party/verilog-ethernet/$f")
+        done < "$ROOT/scripts/eth-files.txt"
+    fi
+    local reth=()
+    [ -d "$ROOT/rtl/eth" ] && reth=("$ROOT"/rtl/eth/*.v)
+
     # Testbench de bitstream separado: o proprio arquivo pede o define.
     local defs=() d
     for d in $(sed -n 's/.*sim-define: *//p' "$src"); do defs+=(-d "$d"); done
 
-    if ! xvlog "${defs[@]}" -i "$WORK/../vectors" \
-               "${cripto[@]}" \
+    if ! xvlog "${defs[@]}" -i "$WORK/../vectors" -i "$ROOT/sim/tb/inc" \
+               "${cripto[@]}" "${eth[@]}" "${reth[@]}" \
                "$ROOT"/rtl/crypto/*.v \
                "$ROOT"/rtl/soc/*.v "$ROOT"/rtl/top/*.v \
                "$ROOT"/rtl/diag/*.v "$ROOT"/rtl/puf/*.v "$ROOT"/sim/models/*.v "$src" \

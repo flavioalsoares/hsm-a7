@@ -9,7 +9,6 @@ host/
                    para cada comando do dispositivo
   hsmhost.py       a porta HOST (fase 5): command set ASCII, key block no
                    comando
-  hsm_ponte.py     ponte TCP <-> UART da porta host; repassa sem entender
   tr31.py          key block ANSI X9.143 (TR-31 versões D e B), segunda implementação
   test_hsmtool.py  testes do transporte, sem placa (pty + dispositivo falso)
   test_tr31.py     testes do key block, sem placa
@@ -98,6 +97,7 @@ dicionário `handlers` dentro de `main()`. Os grupos:
 | Uso de chave | `encrypt`, `decrypt`, `mac`, `mac-verify` | `0x27`–`0x2A` |
 | Fase 4 | `audit` | `0x2D` |
 | Fase 6 | `env` | `0x2E` |
+| Fase 9 | `net-set`, `net-show` | `0x81`, `0x82` |
 | Destruição | `zeroize` | `0x2F` |
 | Bancada | `keycycle`, `raw` | vários |
 | Sem placa | `selftest`, `kcv` | nenhum |
@@ -123,6 +123,11 @@ Pontos que valem uma leitura no código:
   que começou e não terminou. Os registros de boot (`BOOT`) mostram se o
   POST passou, se a flash respondeu e se o registro persistente foi
   restaurado.
+- **`net-set`** monta os 14 bytes (`net_empacota()`) e só confere a forma:
+  a regra de quais endereços são possíveis é do firmware (`redecfg_valida()`).
+  Ele mostra o `net-show` em seguida, e o `net-show` avisa quando a
+  configuração gravada difere da que está em vigor, porque a nova só vale no
+  próximo boot.
 - **`bench`** é o critério de aceitação da fase 1: 10 000 pings, nenhum erro,
   nenhum acima de 50 ms.
 
@@ -195,7 +200,40 @@ python3 host/test_cmac_tdes.py      # CMAC-TDES, vetores do NIST
 python3 host/test_dukpt.py          # DUKPT TDES e AES, valores publicados
 python3 host/test_retail_mac.py     # retail MAC e 3DES-CBC, duas fontes e o NIST
 python3 host/test_emv.py            # ARQC e ARPC, duas fontes
+python3 host/test_log.py            # log de auditoria: anel de 8 MB, boot, migração
+python3 host/test_pilha.py          # pilha TCP/IP do firmware, contra o scapy
+python3 host/test_pilha.py --sem-patch   # a uIP original: os ataques TEM de pegar
+python3 host/fuzz_pilha.py -t 600   # fuzzing da pilha (clang, libFuzzer)
 ```
+
+- **`test_pilha.py`** compila `fw/src/rede.c`, `rede_eco.c`, `redecfg.c` e a
+  uIP com os patches para o PC (`host/pilha/pc.c`), com AddressSanitizer e
+  UBSan, e conduz a pilha quadro a quadro. O `scapy` monta os quadros e
+  confere as respostas. Também roda `host/pilha/test_redecfg.c`, as regras
+  do `NET_SET`. Com `--sem-patch`, os casos de ataque têm de falhar: um caso
+  que passa sem o patch não testa nada. Desde a etapa 9.4, roda também a
+  porta host (`fw/src/porta_host.c`) sobre a mesma pilha, com um despachante
+  ASCII de mentira em `pc.c`: 10 casos de enquadramento, recusa, prazo e log.
+  Desde a 9.5, o grupo ROBUSTEZ: segunda conexão, RST no pedido e na
+  resposta, cliente que some, conexão ociosa (60 s), lixo no meio da conversa
+  e rajada de broadcast.
+- **`test_log.py`** compila `fw/src/audit_log.c` com `host/log/test_log.c`,
+  uma flash de mentira com as regras da NOR (gravar só desce bits, apagar
+  volta a `0xFF`), e conta os apagamentos por setor. Prova o que a simulação
+  não alcança: uma volta e meia do anel de 8 MB com boots no caminho, as
+  bordas dos setores, a energia caindo depois de apagar o setor 0 na
+  virada, e a migração do anel antigo. Leva cerca de 1 s.
+- **`fuzz_pilha.py`** compila `host/pilha/fuzz.c` com o libFuzzer. Cada
+  entrada é uma sessão de vários quadros. Corpus em `build/fuzz_pilha/corpus`,
+  achados em `build/fuzz_pilha/achados/`. Defeito achado vira patch em
+  `patches/uip/` e caso fixo no `test_pilha.py`.
+- **`scripts/pilha_tap.py`** (com `sudo`) liga a mesma pilha a uma interface
+  tap e a confere contra o TCP do Linux.
+- **`porta_rede.py [--tcp IP:PORTA] [--sem-ociosa]`** confere, na placa, o
+  que fecha a conexão da porta host (opcode de console, LEN impossível), os
+  prazos de 5 s (pedido incompleto) e de 60 s (conexão ociosa), que a
+  simulação não alcança, e a robustez: segunda conexão, RST no meio do
+  pedido, 2000 broadcasts. Leva cerca de 75 s, e 12 s com `--sem-ociosa`.
 
 - **`test_hsmtool.py`** liga o cliente a um **pty** e põe do outro lado um
   `FakeDevice`, um dispositivo mínimo em Python que responde certo ou com
@@ -213,9 +251,10 @@ python3 host/test_emv.py            # ARQC e ARPC, duas fontes
 
 ---
 
-## 5. A porta host: `hsmhost.py` e `hsm_ponte.py` (fase 5)
+## 5. A porta host: `hsmhost.py` (fase 5)
 
-Desde a fase 5 o dispositivo tem dois papéis na mesma UART:
+Desde a fase 5 o dispositivo tem dois papéis. Desde a D4 da fase 9, cada um
+tem a sua porta: o console é a UART, e a porta host é a rede.
 
 | | Ferramenta | Protocolo | Para quê |
 |---|---|---|---|
@@ -227,14 +266,11 @@ key block sob a LMK, e é o **host** que o guarda (aqui, quem chamou o script)
 e o manda de volta em cada `encrypt`, `mac` etc. Formato e erros:
 `doc/fase5-notas.md`.
 
-- **`hsm_ponte.py`** escuta em TCP (`127.0.0.1:1500`) e repassa cada mensagem
-  à UART com o mesmo `LEN` de 2 bytes. **Não interpreta nada**: quem entende o
-  ASCII é o firmware, dentro da fronteira. A única coisa que ela recusa é uma
-  mensagem cujo primeiro byte faria o dispositivo lê-la como frame binário do
-  console — a ponte é a porta host e não deixa o console passar por ela.
-- **`hsmhost.py`** fala com a ponte (`--tcp`, o padrão) ou direto com a serial
-  (`--serial`, com `--porta` opcional). As camadas são as mesmas do `hsmtool`: codec (`monta`,
-  `analisa`), transporte (`Tcp`, `Serial`) e os comandos (`Host`).
+- **`hsmhost.py`** fala com a placa pela rede (`--tcp`, padrão
+  `10.10.10.10:1500`). Até a D4 da fase 9 havia também a ponte
+  `hsm_ponte.py` e a opção `--serial`; as duas saíram com o ASCII da UART.
+  As camadas são as mesmas do `hsmtool`: codec (`monta`, `analisa`),
+  transporte (`Tcp`) e os comandos (`Host`).
 - **`hsmhost.py export KEK BLOCO`** / **`import KEK BLOCO`** são o `K4` e o
   `K6`: a troca de chave com outra instituição sob uma KEK de uso `K0`.
 - **`hsmhost.py confere --lmk`** é o equivalente do `keycycle` para a porta
@@ -419,15 +455,17 @@ e o manda de volta em cada `encrypt`, `mac` etc. Formato e erros:
   contra os 18 casos de terceiros, e os dois entre si em 500 casos ao acaso
   (manual, seção 43.12). Leva cerca de 3 s.
 
-- **`host/regressao.py --lmk LMK [--rapido]`** é a regressão na placa: roda o
+- **`host/regressao.py --lmk LMK [--rapido] [--tcp IP:PORTA]`** é a
+  regressão na placa. Os comandos ASCII vão pela rede (padrão
+  `10.10.10.10:1500`), o `porta_rede.py` entra como passo, e o console fica
+  na serial. Roda o
   `ping`, o `post`, os sensores, todos os `confere`, os vetores do CAVP e o
   log, e dá um veredito. Leva cerca de 5 minutos; com `--rapido`, menos de 1.
   Exige a placa em `OPERATIONAL`. Não substitui a simulação: ver "Quanto
   simular antes de gravar a placa", no `CLAUDE.md`.
 
-⚠ **Só um processo abre a serial.** Com a ponte rodando, o `hsmtool` não
-consegue falar com o console. É a consequência prática de console e host
-dividirem a UART; para a cerimônia, pare a ponte.
+⚠ **Só um processo abre a serial**, e a serial é só do console. O
+`hsmhost.py` fala pela rede e pode rodar junto com o `hsmtool`.
 
 ---
 

@@ -14,6 +14,9 @@
 #include "cmd.h"
 #include "flash.h"
 #include "persist.h"
+#include "redecfg.h"
+#include "eth.h"
+#include "porta_host.h"
 #include "dualctl.h"
 #include "hsm_cfs.h"
 #include "kat.h"
@@ -22,6 +25,9 @@
 #ifdef HSM_TESTE_MR
 #include "kat_mr.h"
 #include "rsa.h"
+#endif
+#ifdef HSM_TESTE_ETH
+#include "eth_teste.h"
 #endif
 
 /* PLANO.md secao 2. Nao confundir com os 19200 do bootloader do NEORV32. */
@@ -180,6 +186,14 @@ int main(void)
     (void)flash_init();
     log_init();
 
+    /* Fase 9, D5: a configuracao de rede da flash, ou a de fabrica. Nao
+     * depende do POST nem do estado: nao e segredo, e o ZEROIZE nao a
+     * apaga. */
+    {
+        rede_cfg_t rc;
+        (void)redecfg_carrega(&rc);
+    }
+
     unsigned post   = kat_post();
     uint8_t  achou  = 0u;
 
@@ -255,11 +269,32 @@ int main(void)
     }
 #endif
 
+#ifdef HSM_TESTE_ETH
+    /* Firmware de TESTE (make HSM_TESTE_ETH=1). Ver fw/src/eth_teste.c. */
+    eth_teste_inicio();
+#else
+    /* Fase 9, etapa 9.4: a porta host na Ethernet, com a configuracao em
+     * vigor. Depois do POST e do registro de boot, em qualquer estado: o
+     * despachante ASCII recusa o que o estado nao permite. Nao espera o
+     * link (o PHY real leva de 2 a 3 s): a pilha atende quando ele subir.
+     * Sem o MAC (ID errado), o dispositivo segue so com a UART. */
+    if (eth_presente()) {
+        rede_cfg_t rc;
+        (void)redecfg_vigor(&rc);
+        porta_host_inicio(&rc);
+    }
+#endif
+
     /* Laco principal. Nao ha interrupcao: o caminho de comando e sincrono e
      * de passo unico, que e mais facil de auditar do que um handler de IRQ
      * mexendo nos mesmos buffers. */
     while (1) {
         cmd_poll();
+#ifdef HSM_TESTE_ETH
+        eth_teste_poll();
+#else
+        porta_host_poll();
+#endif
 
         /* Fase 6. Entre comandos: nao ha interrupcao, entao um comando em
          * curso termina antes. O mais longo e o R0 (gerar RSA-2048), de

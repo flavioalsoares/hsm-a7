@@ -113,6 +113,9 @@ MISO `J14`, `W#` `K15`, `HOLD#` `K16`.
 0x410000  log de auditoria         64 KB, 4096 registros em anel
 ```
 
+*Desde a etapa 9.4 (2026-12-02), o log mora em `0x800000`, com 8 MB, por
+causa do desgaste. Ver `doc/fase9-notas.md`, "O log de 8 MB".*
+
 ⚠ **A guarda do bitstream mora no driver** (`fw/src/flash.c`), no único lugar
 por onde toda escrita passa. Qualquer `ERASE` ou `PROGRAM` abaixo de
 `0x400000` é recusado ali. O modelo de simulação conta qualquer tentativa

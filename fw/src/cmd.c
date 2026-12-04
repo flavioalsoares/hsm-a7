@@ -21,6 +21,8 @@
 #include "cmd_ascii.h"
 #include "audit_log.h"
 #include "persist.h"
+#include "porta_host.h"
+#include "redecfg.h"
 #include "flash.h"
 #include "drbg.h"
 #include "des.h"
@@ -1421,11 +1423,52 @@ static hsm_status_t h_tabela_autoriza(const uint8_t *in, uint16_t in_len,
     return STATUS_OK;
 }
 
+/* NET_SET -- ver o checklist em cmd.h.
+ *
+ * FRONTEIRA: dentro, sem material de chave. */
+static hsm_status_t h_net_set(const uint8_t *in, uint16_t in_len,
+                              uint8_t *out, uint16_t *out_len)
+{
+    (void)out;
+    *out_len = 0u;
+    if ((in_len != REDECFG_LEN) || (redecfg_valida(in) != 0)) {
+        return STATUS_BAD_PARAM;
+    }
+    if (redecfg_salva(in) != 0) {
+        return STATUS_STORE_FAIL;
+    }
+    return STATUS_OK;
+}
+
+/* NET_READ -- ver o checklist em cmd.h.
+ *
+ * FRONTEIRA: dentro, sem material de chave. */
+static hsm_status_t h_net_read(const uint8_t *in, uint16_t in_len,
+                               uint8_t *out, uint16_t *out_len)
+{
+    rede_cfg_t c;
+    uint32_t   i;
+
+    (void)in;
+    *out_len = 0u;
+    if (in_len != 0u) {
+        return STATUS_BAD_PARAM;
+    }
+    out[0] = (uint8_t)redecfg_vigor(&c);
+    redecfg_serializa(&c, &out[1]);
+    redecfg_gravada(&out[1u + REDECFG_LEN]);
+    for (i = 0u; i < 6u; i++) {
+        out[1u + 2u * REDECFG_LEN + i] = c.mac[i];
+    }
+    *out_len = (uint16_t)(1u + 2u * REDECFG_LEN + 6u);
+    return STATUS_OK;
+}
+
 /* AUDIT_READ -- ver o checklist em cmd.h. */
 static hsm_status_t h_audit_read(const uint8_t *in, uint16_t in_len,
                                  uint8_t *out, uint16_t *out_len)
 {
-    uint32_t seq, prox, n = 0u;
+    uint32_t seq, prox, n = 0u, tent = 0u;
 
     *out_len = 0u;
     if (in_len != 4u) {
@@ -1442,11 +1485,19 @@ static hsm_status_t h_audit_read(const uint8_t *in, uint16_t in_len,
     if ((prox > LOG_N_REG) && (seq < prox - LOG_N_REG)) {
         seq = prox - LOG_N_REG;
     }
-    while ((seq < prox) && (n < CMD_AUDIT_MAX_REG)) {
+    /* Teto de leituras por pedido: o host continua de `seq`. O log_pula()
+     * atravessa subsetores vazios de 256 em 256. */
+    while ((seq < prox) && (n < CMD_AUDIT_MAX_REG) && (tent < 4096u)) {
+        tent++;
         if (log_le(seq, &out[8u + n * LOG_REG_LEN]) == 0) {
             n++;
+            seq++;
+        } else {
+            seq = log_pula(seq);
         }
-        seq++;
+    }
+    if (seq > prox) {
+        seq = prox;
     }
     out[0] = (uint8_t)(prox >> 24); out[1] = (uint8_t)(prox >> 16);
     out[2] = (uint8_t)(prox >> 8);  out[3] = (uint8_t)prox;
@@ -1559,6 +1610,10 @@ static const cmd_entry_t g_cmds[] = {
     /* Fase 8, etapa 8.5. Autoriza uma tabela de decimalizacao; dual control
      * dentro do handler -- ver cmd.h. */
     { CMD_TABELA_AUTORIZA, ST_OPER, h_tabela_autoriza, L },
+
+    /* Fase 9, D5. Configuracao de rede, so pelo console -- ver cmd.h. */
+    { CMD_NET_SET,    ST_UNINIT | ST_OPER,     h_net_set, L },
+    { CMD_NET_READ,   ST_NORMAL | ST_TAMPERED, h_net_read, I },
 };
 
 #undef L
@@ -1725,25 +1780,40 @@ static void dispatch(void)
     rx_reset();
 }
 
-/* Fase 5 -- a mensagem e da porta HOST (ASCII). Sem CRC: o formato da
- * categoria nao tem, porque viaja por TCP (doc/fase5-notas.md). A resposta
- * volta com o mesmo LEN de 2 bytes e nada mais -- e o que a ponte TCP
- * repassa sem entender. */
-static void dispatch_ascii(void)
+/* ------------------------------------------------------------------ */
+/* Porta host na Ethernet (fase 9, etapa 9.4)                          */
+/* ------------------------------------------------------------------ */
+
+/* O que fw/src/porta_host.c pede da plataforma. O pedido que chega pela
+ * rede vai para o despachante ASCII, e a resposta usa o mesmo
+ * g_out: o laco e unico, e um pedido termina antes de o outro comecar. */
+uint16_t porta_host_executa(const uint8_t *msg, uint16_t n,
+                            const uint8_t **resp)
 {
-    uint16_t n = 0u;
+    uint16_t rn = 0u;
 
-    ascii_despacha(&g_rx[2], g_rx_len, g_out, (uint16_t)sizeof g_out, &n);
+    ascii_despacha(msg, n, g_out, (uint16_t)sizeof g_out, &rn);
+    *resp = g_out;
+    return rn;
+}
 
-    neorv32_uart0_putc((char)(n >> 8));
-    neorv32_uart0_putc((char)(n & 0xFFu));
-    for (uint16_t i = 0u; i < n; i++) {
-        neorv32_uart0_putc((char)g_out[i]);
-    }
-
+void porta_host_limpa(void)
+{
     wipe(g_out, sizeof(g_out));
-    wipe(g_rx, sizeof(g_rx));
-    rx_reset();
+}
+
+/* Abrir e fechar a conexao vao para o log com o IP do outro lado. O
+ * resultado e gravado logo: o registro conta o evento, nao um comando. */
+int porta_host_registra(int abriu, const uint8_t ip[4], uint8_t motivo)
+{
+    uint32_t seq;
+    uint8_t  cmd = abriu ? LOG_CMD_TCP_ABRE : LOG_CMD_TCP_FECHA;
+
+    if (log_registra_extra(cmd, (uint8_t)state_get(), abriu ? 0u : motivo,
+                           ip, &seq) != 0) {
+        return -1;
+    }
+    return (log_resultado(seq, 0x00u) == 0) ? 0 : -1;
 }
 
 static void rx_byte(uint8_t b)
@@ -1781,13 +1851,16 @@ static void rx_byte(uint8_t b)
         g_rx[2u + g_rx_got] = b;
         g_rx_got++;
         if (g_rx_got == g_rx_len) {
-            /* O primeiro byte do corpo separa os dois protocolos: cabecalho
-             * ASCII (host) e imprimivel a partir de '0'; todo o resto e
-             * opcode binario (console), inclusive os desconhecidos acima
-             * de 0x7E. So o binario tem CRC a seguir. */
+            /* Ate a etapa 9.4, um primeiro byte de '0' a '~' era um pedido
+             * da porta host (ASCII, sem CRC). Desde a D4 da fase 9 a porta
+             * host e so a rede (porta_host.c), e a UART e so o console: a
+             * mensagem ASCII e recusada aqui, logo, sem esperar CRC -- o
+             * remetente nao manda CRC, e esperar so faria a recusa chegar
+             * pelo timeout. Nenhum opcode binario cai nessa faixa (cmd.h),
+             * entao nenhum comando de console e recusado por isto. */
             if ((g_rx[2] >= ASCII_PRIMEIRO_MIN) &&
                 (g_rx[2] <= ASCII_PRIMEIRO_MAX)) {
-                dispatch_ascii();
+                fail(STATUS_UNKNOWN_CMD);
                 break;
             }
             g_rx_got   = 0u;

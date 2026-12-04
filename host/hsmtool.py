@@ -119,6 +119,8 @@ CMD_TABELA_AUTORIZA = 0x80     # fase 8, etapa 8.5
 CMD_ZEROIZE = 0x2F
 CMD_AUDIT_READ = 0x2D
 CMD_ENV_READ = 0x2E
+CMD_NET_SET = 0x81             # fase 9, D5
+CMD_NET_READ = 0x82
 
 LMK_N_COMPONENTES = 3
 LMK_KEY_LEN = 32
@@ -995,7 +997,8 @@ OPCODE_NAMES = {
     0x26: "SET_STATE", 0x27: "ENCRYPT", 0x28: "DECRYPT",
     0x29: "MAC_GENERATE", 0x2A: "MAC_VERIFY", 0x2B: "DELETE_KEY",
     0x2C: "KEY_FROM_COMPONENTS", 0x2F: "ZEROIZE", 0x2E: "ENV_READ",
-    0x0F: "TAMPER", 0x80: "TABELA_AUTORIZA",
+    0x0D: "TCP_ABRE", 0x0E: "TCP_FECHA",
+    0x0F: "TAMPER", 0x80: "TABELA_AUTORIZA", 0x81: "NET_SET",
 }
 ESTADO_NOMES = {0: "Uni", 1: "Aut", 2: "OPE", 3: "tPr"}
 
@@ -1020,6 +1023,52 @@ def env_decodifica(p):
         "vccint": vint * 3 / 4096, "vccaux": vaux * 3 / 4096,
         "vccbram": vbram * 3 / 4096,
     }
+
+
+def net_empacota(ip, mascara, gateway, porta):
+    """Os 14 bytes do NET_SET. A mascara pode vir como /24 ou 255.255.255.0.
+    A validacao de verdade e a do dispositivo; aqui so a forma."""
+    import ipaddress
+    if mascara.startswith("/"):
+        mascara = str(ipaddress.IPv4Network("0.0.0.0" + mascara).netmask)
+    b = b""
+    for a in (ip, mascara, gateway):
+        b += ipaddress.IPv4Address(a).packed
+    if not 0 <= porta <= 0xFFFF:
+        raise ValueError("porta fora de 0..65535")
+    return b + struct.pack(">H", porta)
+
+
+def net_desempacota(b):
+    import ipaddress
+    ip, m, gw = (str(ipaddress.IPv4Address(b[i:i + 4])) for i in (0, 4, 8))
+    pref = bin(struct.unpack(">I", b[4:8])[0]).count("1")
+    return "%s/%d  gateway %s  porta %d" % (
+        ip, pref, gw if gw != "0.0.0.0" else "nenhum",
+        struct.unpack(">H", b[12:14])[0])
+
+
+def cmd_net_set(client, args):
+    """Grava a configuracao de rede. Vale no proximo boot."""
+    client.command(CMD_NET_SET, net_empacota(args.ip, args.mascara,
+                                             args.gateway, args.porta))
+    print("gravada; vale no proximo boot")
+    return cmd_net_show(client, args)
+
+
+def cmd_net_show(client, args):
+    """A configuracao de rede em vigor e a gravada."""
+    p = client.command(CMD_NET_READ)
+    if len(p) != 35:
+        print("resposta de %d bytes, esperado 35" % len(p))
+        return 1
+    print("em vigor : %s  (%s)" % (net_desempacota(p[1:15]),
+                                  "da flash" if p[0] else "de fabrica"))
+    print("gravada  : %s%s" % (net_desempacota(p[15:29]),
+                               "" if p[1:15] == p[15:29]
+                               else "  <- vale no proximo boot"))
+    print("MAC      : %s" % ":".join("%02X" % x for x in p[29:35]))
+    return 0
 
 
 def cmd_env(client, args):
@@ -1059,6 +1108,15 @@ def cmd_audit(client, args):
                 detalhe = ", ".join(extra)
             elif op == 0x0F:
                 detalhe = ", ".join(env_causas(arg))
+            elif op in (0x0D, 0x0E):
+                # Porta host na Ethernet (etapa 9.4): o IP do outro lado
+                # nos bytes 8..11; no fechamento, o motivo.
+                detalhe = "%d.%d.%d.%d" % tuple(r[8:12])
+                if op == 0x0E:
+                    detalhe += {0: "", 1: ", pedido recusado",
+                                2: ", prazo", 3: ", sem log",
+                                4: ", ociosa"}.get(
+                                    arg, ", motivo %d" % arg)
             elif 0x30 <= op <= 0x7E:
                 # Porta host (fase 5): os dois caracteres do comando ASCII
                 # e o codigo de erro dele, em decimal.
@@ -1486,6 +1544,17 @@ def main(argv=None):
 
     sub.add_parser("env", help="temperatura, tensoes e alarmes de ambiente")
 
+    p_ns = sub.add_parser("net-set",
+                          help="grava IP, mascara, gateway e porta "
+                               "(vale no proximo boot)")
+    p_ns.add_argument("--ip", required=True)
+    p_ns.add_argument("--mascara", default="/24",
+                      help="/24 ou 255.255.255.0 (padrao /24)")
+    p_ns.add_argument("--gateway", default="0.0.0.0",
+                      help="padrao: nenhum (0.0.0.0)")
+    p_ns.add_argument("--porta", type=int, default=1500)
+    sub.add_parser("net-show", help="configuracao de rede em vigor e gravada")
+
     p_tab = sub.add_parser("tabela-autoriza",
                            help="autoriza uma tabela de decimalizacao "
                                 "(dual control)")
@@ -1551,6 +1620,8 @@ def main(argv=None):
         "zeroize": cmd_zeroize,
         "audit": cmd_audit,
         "env": cmd_env,
+        "net-set": cmd_net_set,
+        "net-show": cmd_net_show,
     }
 
     try:

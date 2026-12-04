@@ -31,7 +31,9 @@ E a LMK de desenvolvimento desta placa. Um host de verdade nunca a tem.
 ⚠ O `post` zera a BRAM e restaura da flash. O script grava registros no
 log de auditoria. Nao apaga chave nenhuma.
 
-⚠ Com a ponte TCP rodando, a serial esta ocupada: pare a ponte antes.
+Os comandos ASCII vao pela Ethernet, direto ao IP da placa (--tcp, padrao
+10.10.10.10:1500), e o console vai pela serial. Desde a D4 da fase 9 a UART
+recusa o ASCII.
 """
 
 import argparse
@@ -61,12 +63,13 @@ def main(argv=None):
     ap.add_argument("--rapido", action="store_true",
                     help="menos voltas em cada teste")
     ap.add_argument("--porta", default=None, help="porta serial")
+    ap.add_argument("--tcp", default="10.10.10.10:1500", metavar="IP:PORTA",
+                    help="a porta host da placa (padrao 10.10.10.10:1500)")
     a = ap.parse_args(argv)
 
     porta = ["--port", a.porta] if a.porta else []
-    porta_h = ["--porta", a.porta] if a.porta else []
     tool = ["hsmtool.py"] + porta
-    host = ["hsmhost.py", "--serial"] + porta_h
+    host = ["hsmhost.py", "--tcp", a.tcp]
     n = (lambda cheio, curto: str(curto if a.rapido else cheio))
 
     # (nome, comando, prazo em s, textos que a saida TEM de conter)
@@ -77,7 +80,13 @@ def main(argv=None):
         ("POST", tool + ["post"], 60, ["POST: OK"]),
         ("sensores, antes", tool + ["env"], 20,
          ["agora       : nada", "retido      : nada"]),
+        # So leitura: gravar mudaria a rede da placa a cada regressao. O
+        # NET_SET e provado no tb_eth_tcp.
+        ("configuracao de rede (NET_READ)", tool + ["net-show"], 20,
+         ["em vigor", "MAC      : 02:48:53:4D:00:01"]),
         ("porta host", host + ["diag"], 20, ["OPERATIONAL"]),
+        ("porta host na rede: recusas, prazos de 5 s e 60 s, robustez",
+         ["porta_rede.py", "--tcp", a.tcp], 150, ["PASS"]),
         ("chaves simetricas (K0 K2 K4 K6 C0 C2 M0 M2)",
          host + ["confere", "--lmk", a.lmk, "-n", n(50, 5)], 900,
          ["voltas conferidas"]),

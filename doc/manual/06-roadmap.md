@@ -2,7 +2,16 @@
 
 Esta parte descreve o que cada fase acrescentou ao equipamento, e o conceito
 por trás de cada função. As medidas, os testes e o histórico da construção
-ficam nas notas de fase, em `doc/fase1-notas.md` a `doc/fase7-notas.md`.
+ficam nas notas de fase, em `doc/fase1-notas.md` a `doc/fase9-notas.md`.
+
+Uma regra vale para todas as fases:
+
+> **Nada vai para a placa sem passar antes no testbench.**
+
+Depurar criptografia por UART, no hardware, sem visibilidade interna, é a
+forma mais lenta possível de descobrir que faltou um byte no preenchimento.
+Um erro de enquadramento em simulação custa segundos; o mesmo erro na bancada
+custa uma tarde e várias hipóteses erradas.
 
 ## 25. Fase 2 — engines e self-test
 
@@ -50,8 +59,9 @@ trocando qual arquivo o build compila, sem patch e sem tocar no submódulo.
 
 O CFS, e não um barramento externo, por um motivo de arquitetura: o
 coprocessador precisa estar **dentro da fronteira criptográfica** (seção 5),
-não pendurado num barramento que sai do die. Coerente com `XBUS_EN => false`,
-que é a mesma decisão vista do outro lado.
+não pendurado num barramento que sai do die. O barramento externo (XBUS)
+ficou desligado até a fase 9, e quando ligou foi para o MAC Ethernet e só para
+ele, atrás de um decodificador (seção 32.2).
 
 Três escolhas do mapa de registradores merecem nota, porque cada uma é um
 conceito da Parte II virando linha de RTL:
@@ -424,7 +434,10 @@ custodiante, **nunca pela mesma porta por onde o host fala**. Aqui o console
 e o host são protocolos diferentes na mesma UART (seção 28), e o componente
 passa pela máquina do host. O dual control impede *carregar*; não impede
 *observar*. É a maior distância entre este projeto e o modelo — e está
-escrita, não escondida.
+escrita, não escondida. Na fase 9, os comandos ASCII passaram para a rede
+(seção 32.6), e a UART passou a recusá-los: ela é só do console. A
+distância diminui, mas não fecha: os componentes da cerimônia ainda passam
+pelo PC ligado à UART.
 
 ## 27. Fase 4 — armazenamento não-volátil
 
@@ -469,19 +482,23 @@ pareceria proteger e não protegeria.
 
 
 <figure class="fig">
-<svg viewBox="0 0 680 230" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 680 256" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxc" x="60" y="20" width="200" height="90"/><text x="160" y="58" text-anchor="middle" class="tb">bitstream</text><text x="160" y="76" text-anchor="middle" class="ts">intocável: a escrita é recusada</text>
 <rect class="cxd" x="60" y="110" width="200" height="26"/><text x="160" y="127" text-anchor="middle" class="ts">registro A</text>
 <rect class="cxd" x="60" y="136" width="200" height="26"/><text x="160" y="153" text-anchor="middle" class="ts">registro B</text>
-<rect class="cx" x="60" y="162" width="200" height="40"/><text x="160" y="180" text-anchor="middle" class="ts">log de auditoria</text><text x="160" y="194" text-anchor="middle" class="ts">64 KB, 4096 registros, anel</text>
-<g class="tm" text-anchor="end"><text x="52" y="24">000000</text><text x="52" y="114">400000</text><text x="52" y="140">401000</text><text x="52" y="166">410000</text></g>
+<rect class="cxa" x="60" y="162" width="200" height="26"/><text x="160" y="179" text-anchor="middle" class="ts">rede A e B (fase 9)</text>
+<rect class="cxd" x="60" y="188" width="200" height="26"/><text x="160" y="205" text-anchor="middle" class="ts">log antigo, 64 KB (só lido no boot)</text>
+<rect class="cx" x="60" y="214" width="200" height="36"/><text x="160" y="230" text-anchor="middle" class="ts">log de auditoria</text><text x="160" y="244" text-anchor="middle" class="ts">8 MB, 524 288 registros, anel</text>
+<g class="tm" text-anchor="end"><text x="52" y="24">000000</text><text x="52" y="114">400000</text><text x="52" y="140">401000</text><text x="52" y="166">402000</text><text x="52" y="192">410000</text><text x="52" y="218">800000</text></g>
 <line class="lnd" x1="40" y1="110" x2="280" y2="110"/><text x="290" y="114" class="ts td">guarda de 4 MB, num lugar só (flash.c)</text>
 <text x="290" y="140" class="ts">LMK em claro, estado, slots embrulhados</text>
 <text x="290" y="154" class="ts">duas cópias: grava na mais velha; vale a mais nova com CRC certo</text>
 <path class="lnt" d="M268,123 C285,130 285,140 268,149" marker-end="url(#seta-t)"/>
-<text x="290" y="186" class="ts">registro gravado antes de executar; resultado depois, por cima do FF</text>
+<text x="290" y="179" class="ts">IP, máscara, gateway, porta (402000 e 403000); o ZEROIZE não apaga</text>
+<text x="290" y="205" class="ts">o anel até a etapa 9.4; o boot continua a numeração dele</text>
+<text x="290" y="236" class="ts">registro gravado antes de executar; resultado depois, por cima do FF</text>
 </svg>
-<figcaption>Figura 27.1 — O mapa da flash. A região a partir de 4 MB faz o papel da memória com bateria de um HSM comercial.</figcaption>
+<figcaption>Figura 27.1 — O mapa da flash. A região a partir de 4 MB faz o papel da memória com bateria de um HSM comercial. A configuração de rede entrou na fase 9 (seção 32.5), e o log passou de 64 KB para 8 MB na mesma fase, por causa do desgaste.</figcaption>
 </figure>
 - **Chave anunciada é chave guardada.** Se a flash falhar, `GEN_KEY` e
   parentes desfazem o slot e devolvem `STORE_FAIL`.
@@ -490,6 +507,23 @@ pareceria proteger e não protegeria.
   byte de resultado é programado por cima. Um registro que ficou pendente é
   um comando que começou e não terminou. E se o log não puder ser gravado, o
   comando não executa. A exceção é o `ZEROIZE`.
+- **O desgaste do log.** Gravar um registro quase não gasta a flash; o que
+  gasta é **apagar**. Um setor de flash NOR aguenta da ordem de 100 000
+  apagamentos, e o anel apaga cada setor uma vez por volta. A conta é
+  simples: tamanho do anel dividido pela taxa de registros dá o tempo de
+  uma volta, e 100 000 voltas dão a vida do log. Com o anel de 64 KB (4096
+  registros) e um comando em laço pela rede, a 545 registros por segundo
+  (medido na placa), uma volta levava 7,5 s, e o log se gastaria em cerca
+  de 9 dias. Com 8 MB (524 288 registros), uma volta leva 16 min, e o mesmo
+  laço levaria cerca de 3 anos. Log gasto não perde chave: toda gravação
+  falha, e o dispositivo recusa os comandos que entram no log (`LOG_FAIL`).
+  É negação de serviço permanente, e por isso o tamanho do anel é uma
+  decisão de segurança, não só de capacidade.
+- **Achar o fim do log no boot.** O anel é escrito em ordem, e um setor só
+  é apagado quando a escrita entra nele. Então a numeração do primeiro
+  registro de cada setor cresce de 256 em 256 até o setor mais novo, e
+  depois cai. Uma busca binária acha o setor mais novo em 11 leituras, em
+  vez de ler os 2048 setores.
 
 ### Anti-rollback: fora, de propósito
 
@@ -533,7 +567,9 @@ ASCII é o *host*, e não tem nenhum comando de cerimônia — quem opera não
 administra. Os dois dividem a mesma UART (o primeiro byte de cada mensagem
 diz qual é qual), então a separação é de papéis, não física; a distância em
 relação a um equipamento comercial, que tem portas separadas, continua
-registrada.
+registrada. Na fase 9, a porta host passou para a rede (seção 32.6), a
+ponte saiu, e a UART passou a recusar o ASCII. A figura 28.1 mostra a
+ligação da fase 5 até a fase 9; a de hoje está na figura 24.7.
 
 
 <figure class="fig">
@@ -554,7 +590,7 @@ registrada.
 <line class="ln" x1="545" y1="105" x2="563" y2="140" marker-end="url(#seta)"/>
 <text x="220" y="196" text-anchor="middle" class="ts">a separação é de papéis, e não física: o componente passa pela máquina do host</text>
 </svg>
-<figcaption>Figura 28.1 — Console e host na mesma porta. O primeiro byte decide o protocolo; nenhum opcode binário cai entre 0x30 e 0x7E.</figcaption>
+<figcaption>Figura 28.1 — Console e host na mesma porta, da fase 5 até a fase 9. O primeiro byte decide o protocolo; nenhum opcode binário cai entre 0x30 e 0x7E. Hoje o mesmo byte faz a UART recusar o ASCII e a rede recusar o binário.</figcaption>
 </figure>
 
 **A chave de trabalho viaja no comando.** Esta é a mudança de modelo mental
@@ -1726,7 +1762,7 @@ ECDSA no `R2`, responde `11`: é confusão de tipo de chave.
 ## 31. Fase 8 — criptografia de pagamento
 
 O modelo de referência do projeto é a categoria dos HSMs de pagamento. Esta
-fase é a última porque depende de
+fase vem depois das outras porque depende de
 tudo o que vem antes: sem hierarquia de chaves (Fase 3) e sem API de serviço
 (Fase 5), não há onde encaixar um comando de tradução de PIN.
 
@@ -1747,13 +1783,479 @@ O conteúdo dela é a **Parte VII** deste manual. O critério da fase é um só:
 O item que mais ensina é o **ataque de tabela de decimalização** (seção
 35.3): ele é um ataque sobre a **API**, e não sobre a cifra.
 
-## 32. Ordem de trabalho, e a regra que a sustenta
+## 32. Fase 9 — porta Ethernet
 
-Uma regra vale para todas as fases:
+A seção 24.14 compara as duas ligações. No equipamento comercial a porta host
+é Ethernet, e o console é uma porta separada. Até a fase 9, neste
+equipamento os dois dividiam uma UART, e uma ponte no PC levava o TCP até
+ela. A fase 9 põe a Ethernet dentro da placa, para que a porta host e o
+console fiquem em portas físicas diferentes.
 
-> **Nada vai para a placa sem passar antes no testbench.**
+O preço é o que a seção 5 diz: uma UART tem dois fios, e um analisador lógico
+vê tudo o que passa por eles. Uma pilha TCP/IP é código que lê mensagens de
+qualquer máquina da rede. Ela fica **dentro** da fronteira criptográfica,
+porque roda na mesma CPU que as chaves. Esta seção explica cada peça, o que
+ela protege e o que ainda fica exposto.
 
-Depurar criptografia por UART, no hardware, sem visibilidade interna, é a
-forma mais lenta possível de descobrir que faltou um byte no preenchimento.
-Um erro de enquadramento em simulação custa segundos; o mesmo erro na bancada
-custa uma tarde e várias hipóteses erradas.
+**O que existe hoje:**
+
+| Peça | Estado |
+|---|---|
+| O MAC no SoC, ligado à CPU pelo barramento externo, com o decodificador | no bitstream de produção |
+| A configuração de rede pelo console (`NET_SET`, `NET_READ`) | no firmware de produção; o boot a carrega |
+| A pilha TCP/IP | no firmware de produção; liga no boot |
+| A porta host: os comandos ASCII pela rede, na porta 1500 | no firmware de produção (seção 32.6) |
+| Os comandos ASCII pela UART | recusados com `UNKNOWN_CMD`: a UART é só do console |
+| O serviço de eco na porta 1500 | só no firmware de teste da rede |
+
+### 32.1 As camadas: do cabo à CPU
+
+Uma porta Ethernet tem três peças, e cada uma fala com a seguinte por uma
+interface padronizada:
+
+- **O PHY** é um chip fora do FPGA. Ele transforma o sinal elétrico do cabo
+  em bits e negocia com a outra ponta a velocidade e o modo (*full duplex*
+  ou *half duplex*). Ele não entende quadros.
+- **A MII** (*Media Independent Interface*) liga o PHY ao FPGA: 4 bits por
+  ciclo, a 25 MHz em cada sentido, o que dá 100 Mbit/s. Por um segundo par de
+  fios, o **MDIO**, o FPGA lê e escreve os registradores do PHY.
+- **O MAC** fica no FPGA. Ele monta e desmonta os quadros: o preâmbulo, os
+  endereços, e o FCS, um CRC de 32 bits no fim de cada quadro. Um quadro com
+  FCS errado é descartado no MAC, e a CPU nunca o vê.
+
+Neste equipamento o MAC é um core aberto de terceiros, fixado num commit,
+como o NEORV32 (apêndice D). O MDIO e os registradores que a CPU vê são deste
+projeto.
+
+O PHY desta placa anuncia 1000 Mbit/s, por resistores na placa. Com um
+computador gigabit do outro lado, ele negociaria 1000 Mbit/s e passaria a
+outra interface, de 8 bits a 125 MHz, que o projeto não usa. Por isso o
+FPGA, logo depois do reset, escreve no PHY pelo MDIO que ele não anuncie
+1000, e reinicia a negociação. A negociação leva de 2 a 3 segundos.
+
+O endereço Ethernet do equipamento é fixo, `02:48:53:4D:00:01`. O bit 1 do
+primeiro byte (`02`) diz "endereço administrado localmente": é um endereço
+que nenhum fabricante de placa de rede recebeu, e por isso não colide com
+nenhum.
+
+> **Dois MAC.** Neste manual, MAC sem adjetivo é o código de autenticação de
+> mensagem da seção 8. Nesta seção, MAC é o controlador Ethernet. O contexto
+> separa os dois, e o glossário tem os dois.
+
+### 32.2 O MAC no barramento: três proteções
+
+O NEORV32 tem um barramento externo, o XBUS. Até a fase 8 ele ficou
+desligado (seção 24.3): sem barramento, não há caminho da CPU até a DDR3. O
+MAC precisava de um barramento, e a escolha foi ligar o XBUS com um
+**decodificador** entre a CPU e o MAC.
+
+<figure class="fig">
+<svg viewBox="0 0 680 230" xmlns="http://www.w3.org/2000/svg">
+<rect class="fr" x="150" y="10" width="520" height="210"/>
+<text x="660" y="26" text-anchor="end" class="ts td">FPGA: a fronteira</text>
+<rect class="cxa" x="10" y="80" width="110" height="50"/><text x="65" y="101" text-anchor="middle" class="tb">PHY</text><text x="65" y="117" text-anchor="middle" class="ts">chip na placa</text>
+<line class="ln" x1="120" y1="98" x2="178" y2="98" marker-end="url(#seta)"/>
+<line class="ln" x1="178" y1="114" x2="120" y2="114" marker-end="url(#seta)"/>
+<text x="135" y="90" text-anchor="middle" class="ts">MII</text>
+<rect class="cx" x="180" y="75" width="120" height="60"/><text x="240" y="96" text-anchor="middle" class="tb">MAC</text><text x="240" y="112" text-anchor="middle" class="ts">quadros, FCS,</text><text x="240" y="125" text-anchor="middle" class="ts">filtro de destino</text>
+<rect class="cx" x="330" y="75" width="110" height="60"/><text x="385" y="96" text-anchor="middle" class="tb">buffers</text><text x="385" y="112" text-anchor="middle" class="ts">2 KB entrada</text><text x="385" y="125" text-anchor="middle" class="ts">2 KB saída</text>
+<line class="ln" x1="300" y1="105" x2="328" y2="105" marker-end="url(#seta)"/>
+<rect class="cxd" x="470" y="75" width="80" height="60"/><text x="510" y="96" text-anchor="middle" class="tb">decodi-</text><text x="510" y="110" text-anchor="middle" class="tb">ficador</text><text x="510" y="126" text-anchor="middle" class="ts">8 KB</text>
+<line class="ln" x1="468" y1="105" x2="442" y2="105" marker-end="url(#seta)"/>
+<rect class="cx" x="580" y="60" width="80" height="90"/><text x="620" y="96" text-anchor="middle" class="tb">CPU</text><text x="620" y="112" text-anchor="middle" class="ts">copia cada</text><text x="620" y="125" text-anchor="middle" class="ts">quadro</text>
+<line class="ln" x1="578" y1="105" x2="552" y2="105" marker-end="url(#seta)"/>
+<text x="565" y="98" text-anchor="middle" class="ts">XBUS</text>
+<rect class="cxv" x="580" y="165" width="80" height="40"/><text x="620" y="182" text-anchor="middle" class="tb">DMEM</text><text x="620" y="196" text-anchor="middle" class="ts">chaves</text>
+<line class="ln" x1="620" y1="150" x2="620" y2="163" marker-end="url(#seta)"/>
+<rect class="cxc" x="330" y="160" width="220" height="50"/><text x="440" y="178" text-anchor="middle" class="ts">fora da janela: erro de barramento</text><text x="440" y="192" text-anchor="middle" class="ts">busca de instrução: erro, sempre</text><text x="440" y="206" text-anchor="middle" class="ts">o MAC não acessa a DMEM</text>
+<line class="ln" x1="510" y1="135" x2="500" y2="158" marker-end="url(#seta)"/>
+<rect class="cx" x="10" y="165" width="110" height="40"/><text x="65" y="182" text-anchor="middle" class="tb">DDR3</text><text x="65" y="196" text-anchor="middle" class="ts">sem ligação</text>
+</svg>
+<figcaption>Figura 32.1 — O MAC no barramento. A CPU copia cada quadro; o MAC não alcança a memória das chaves, e nada que chega pela rede executa.</figcaption>
+</figure>
+
+O decodificador dá três proteções:
+
+1. **Uma janela só.** O XBUS responde a 8 KB de endereços, onde estão os
+   registradores e os buffers do MAC. Qualquer outro endereço responde erro,
+   e a CPU toma uma exceção. A DDR3 continua sem ligação, e não há endereço
+   que a alcance.
+2. **Nada executa da rede.** Uma busca de instrução no XBUS responde erro,
+   mesmo dentro da janela. Sem isso, um salto errado para o buffer de entrada
+   executaria os bytes que chegaram pela rede. Junto com a memória de código
+   em ROM (seção 24.10), isso quer dizer que o código que a CPU executa é só
+   o que está no bitstream.
+3. **Sem DMA.** O MAC não lê nem escreve a memória: a CPU copia cada quadro,
+   palavra a palavra, entre o buffer do MAC e a DMEM. Um MAC com DMA
+   (*Direct Memory Access*) seria mestre de barramento e alcançaria a DMEM,
+   onde moram as chaves. A fronteira passaria a depender de um descritor que
+   o firmware escreveu certo.
+
+O DMA como caminho de ataque é conhecido nos computadores: uma placa
+ligada a um barramento com DMA lê a memória do sistema sem passar pelo
+processador. Os computadores se defendem com uma IOMMU, que limita o que
+cada dispositivo alcança. Aqui a defesa é mais simples: não há DMA.
+
+O custo é desempenho. A CPU gasta tempo copiando cada quadro, tempo em que
+ela não atende outro comando. Com uma conexão por vez e mensagens de poucos
+quilobytes, isso não pesa.
+
+O MAC também tem um **filtro de destino** em hardware. Um quadro para outro
+endereço Ethernet, ou para um grupo (*multicast*), é descartado antes de
+chegar ao buffer. Os quadros para todos (*broadcast*) passam, porque o ARP
+(seção 32.3) precisa deles.
+
+### 32.3 A pilha TCP/IP
+
+Uma pilha TCP/IP transforma quadros em conexões. Em quatro camadas:
+
+| Camada | Protocolo | O que faz aqui |
+|---|---|---|
+| Enlace | Ethernet | o quadro, com os endereços de 6 bytes |
+| Rede | IPv4, ARP, ICMP | o endereço IP; o ARP acha o endereço Ethernet de um IP; o ICMP responde ao `ping` |
+| Transporte | TCP | a conexão: ordem, confirmação e retransmissão |
+| Aplicação | o serviço da porta 1500 | na produção, a porta host (seção 32.6); no firmware de teste, um eco |
+
+A pilha deste equipamento é a **uIP**, uma pilha escrita para
+microcontroladores de poucos quilobytes. O que ela não faz é tão importante
+quanto o que faz. Cada função que não existe é código que um atacante não
+alcança:
+
+- **Uma conexão TCP por vez.** A segunda recebe silêncio até a primeira
+  fechar.
+- **IP fixo, sem DHCP.** O endereço vem do console (seção 32.5).
+- **Sem UDP.** Sem UDP, o cliente DNS da pilha não entra no firmware.
+- **Sem remontagem de fragmentos IP.** Um pacote fragmentado é descartado.
+
+A uIP tem um problema: ela não recebe mais manutenção. Em 2020, um estudo
+público de pilhas TCP/IP embarcadas, chamado **AMNESIA:33**, achou 33 falhas
+em quatro pilhas abertas. Várias delas estão na uIP, e um alerta de governo
+(CISA, ICSA-20-343-01) diz que a pilha está no fim da vida e que as falhas
+não serão corrigidas pelo autor.
+
+O projeto usou a uIP mesmo assim, e corrigiu cada defeito por um **patch**
+próprio, aplicado na hora do build sobre uma cópia, como os patches de RTL do
+apêndice D. As falhas de DNS e de fragmentos ficam fora sem patch, porque o
+código delas não entra.
+
+### 32.4 Os defeitos de uma pilha embarcada
+
+Quase todas as falhas do AMNESIA:33 são da mesma família: **um campo de
+comprimento que vem da rede, e em que a pilha confia**. Um pacote IP diz o
+próprio comprimento; um segmento TCP diz onde começam os dados; uma opção TCP
+diz quantos bytes ocupa. Se a pilha usa o número sem o comparar com o que
+chegou de verdade, ela lê ou escreve fora do pacote.
+
+Um exemplo numérico, com o defeito que o patch `0001` corrige. Um `ping`
+legítimo com 32 bytes de dados é um quadro de 74 bytes:
+
+```
+cabeçalho Ethernet   14 bytes
+cabeçalho IP         20 bytes   campo "comprimento total" = 60
+cabeçalho ICMP        8 bytes
+dados                32 bytes
+                     --
+quadro               74 bytes
+```
+
+A uIP original conferia se o comprimento total do IP cabia no quadro, mas
+comparava com o quadro **inteiro**, cabeçalho Ethernet incluído. Um atacante
+manda o mesmo quadro de 74 bytes com o campo em **74**, e não em 60. A
+conferência passa (74 ≤ 74). A pilha responde ao `ping` com 74 − 20 − 8 =
+46 bytes de dados: os 32 que chegaram e mais **14 bytes que não chegaram**,
+lidos do buffer da pilha. Esses 14 bytes são o fim do quadro anterior.
+
+Num HSM com a porta host na rede, o quadro anterior pode ser a resposta a
+outro cliente. A falha não precisa entregar uma chave para ser grave: ela
+entrega um pedaço do que o equipamento disse a outra pessoa.
+
+Os nove patches, por classe:
+
+| Classe | Patches | O defeito |
+|---|---|---|
+| Comprimento sem conferência | `0001` a `0004` | comprimento IP, deslocamento TCP, opções TCP, ponteiro urgente. Leitura fora do pacote, laço sem fim, ou conexão que abre e nunca envia |
+| Mensagem sem conferência | `0005`, `0009` | soma do ICMP não conferida; ARP com formato errado respondido |
+| Conexão previsível | `0006` | o número de sequência inicial do TCP era um contador |
+| Conexão sem defesa contra quem está fora | `0007`, `0008` | qualquer RST com as portas certas derrubava a conexão; dados aceitos com qualquer confirmação |
+
+**O número de sequência inicial.** O TCP numera cada byte de uma conexão, a
+partir de um número inicial que cada lado escolhe. Quem adivinha esse número
+manda pacotes que o outro lado aceita como da conexão, sem ver nenhum pacote
+dela. Foi assim o ataque de Mitnick, em 1994. Na uIP original, o número
+inicial era um contador, e sem tráfego ele era sempre `00000000`. O patch
+`0006` o tira do gerador aleatório do equipamento (o CTR_DRBG da seção 10) a
+cada conexão, como pede a RFC 6528. Sem bytes aleatórios, a conexão não
+abre.
+
+**O RST.** Um segmento TCP com o bit RST fecha a conexão na hora. Na uIP
+original, bastava acertar as duas portas. O patch `0007` faz o que a RFC 5961
+pede: o RST fecha só se tiver o número de sequência exato. Se o número estiver
+dentro da janela, mas não for o exato, a pilha responde com uma confirmação
+(o *challenge ACK*), e só o dono legítimo da conexão sabe o que fazer com
+ela. Fora da janela, o RST é descartado. Com uma janela de 1460 bytes, um
+atacante cego tem 1 chance em 2³² por pacote, e não mais 1 em 1.
+
+### 32.5 A configuração de rede: só pelo console
+
+O endereço IP, a máscara, o gateway e a porta TCP mudam por um comando de
+console, `NET_SET`, e se leem por outro, `NET_READ` (apêndice B). **Não há
+comando de rede pela rede.** É a prática da categoria, e a razão é simples:
+quem muda o endereço pela própria rede pode se trancar do lado de fora, ou
+desviar o tráfego para outro lugar.
+
+<figure class="fig">
+<svg viewBox="0 0 680 170" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxd" x="10" y="20" width="140" height="50"/><text x="80" y="41" text-anchor="middle" class="tb">operador</text><text x="80" y="57" text-anchor="middle" class="ts">hsmtool net-set</text>
+<line class="ln" x1="150" y1="45" x2="238" y2="45" marker-end="url(#seta)"/><text x="194" y="38" text-anchor="middle" class="ts">console</text>
+<rect class="fr" x="240" y="10" width="430" height="150"/>
+<rect class="cx" x="255" y="25" width="110" height="44"/><text x="310" y="43" text-anchor="middle" class="ts tb">NET_SET</text><text x="310" y="58" text-anchor="middle" class="ts">confere, log antes</text>
+<rect class="cx" x="395" y="25" width="120" height="44"/><text x="455" y="43" text-anchor="middle" class="ts tb">flash 0x402000</text><text x="455" y="58" text-anchor="middle" class="ts">cópia A ou B</text>
+<line class="ln" x1="365" y1="47" x2="393" y2="47" marker-end="url(#seta)"/>
+<rect class="cxa" x="545" y="25" width="110" height="44"/><text x="600" y="43" text-anchor="middle" class="ts tb">próximo boot</text><text x="600" y="58" text-anchor="middle" class="ts">a pilha a usa</text>
+<line class="ln" x1="515" y1="47" x2="543" y2="47" marker-end="url(#seta)"/>
+<rect class="cxa" x="10" y="100" width="140" height="50"/><text x="80" y="121" text-anchor="middle" class="tb">cliente da rede</text><text x="80" y="137" text-anchor="middle" class="ts">porta 1500</text>
+<line class="ln" x1="150" y1="125" x2="238" y2="125" marker-end="url(#seta)"/><text x="194" y="118" text-anchor="middle" class="ts">rede</text>
+<rect class="cxc" x="255" y="100" width="400" height="44"/><text x="455" y="118" text-anchor="middle" class="ts">nenhum comando muda a rede pela rede:</text><text x="455" y="133" text-anchor="middle" class="ts">quem muda o endereço pela rede pode se trancar fora ou desviar o tráfego</text>
+</svg>
+<figcaption>Figura 32.2 — A configuração de rede entra só pelo console, e vale no boot seguinte.</figcaption>
+</figure>
+
+As regras do `NET_SET`:
+
+- **Vale no próximo boot.** A pilha não troca de endereço com uma conexão
+  aberta. O `NET_READ` mostra as duas, a que vale agora e a gravada, e o
+  `hsmtool net-show` avisa quando elas diferem.
+- **Recusa o impossível.** Máscara não contígua, ou fora de /1 a /30; IP em
+  0/8, em 127/8, em multicast ou em 240/4; IP igual ao endereço da rede ou ao
+  de broadcast; gateway fora da sub-rede ou igual ao IP; porta 0.
+- **Entra no log antes de executar**, inclusive quando é recusado, como os
+  demais comandos de console (seção 13).
+- **Não pede dual control.** É administração, e não cerimônia.
+- **É permitido em `UNINITIALIZED` e em `OPERATIONAL`.** Em `TAMPERED`, o
+  dispositivo só responde ao que explica a violação.
+
+A configuração mora num par de cópias A/B na região segura da flash, como o
+registro persistente da seção 27, com o mesmo princípio: cada gravação vai
+para a cópia que não está em uso, e uma cópia corrompida faz valer a outra.
+Sem cópia válida, vale a de fábrica: `10.10.10.10/24`, sem gateway, porta
+1500.
+
+**O `ZEROIZE` não apaga a configuração de rede.** Ela não é segredo, e um
+equipamento zerado continua precisando de um endereço para receber a
+cerimônia nova. O log de auditoria também sobrevive, pelo mesmo motivo.
+
+### 32.6 A porta host na rede
+
+No firmware de produção, a pilha liga no boot, com a configuração em vigor
+(seção 32.5). O serviço da porta TCP é a **porta host**: os mesmos comandos
+ASCII do apêndice B, com o enquadramento `LEN(2)` + mensagem. A aplicação
+conecta direto na placa.
+
+O console continua na UART, e só ele. Um comando ASCII que chega pela UART é
+recusado com o status `UNKNOWN_CMD`, num frame binário de console: a porta
+host é só a rede, como no equipamento comercial.
+
+<figure class="fig">
+<svg viewBox="0 0 680 262" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="10" y="92" width="110" height="56"/><text x="65" y="113" text-anchor="middle" class="tb">aplicação</text><text x="65" y="128" text-anchor="middle" class="ts">hsmhost.py, nc,</text><text x="65" y="141" text-anchor="middle" class="ts">um autorizador</text>
+<rect class="fr" x="140" y="10" width="530" height="226"/>
+<text x="405" y="252" text-anchor="middle" class="ts td">fronteira criptográfica: a pilha e o serviço rodam na mesma CPU que as chaves</text>
+<rect class="cx" x="155" y="95" width="65" height="50"/><text x="187.5" y="116" text-anchor="middle" class="tb">MAC</text><text x="187.5" y="131" text-anchor="middle" class="ts">quadros</text>
+<rect class="cx" x="235" y="95" width="75" height="50"/><text x="272.5" y="116" text-anchor="middle" class="tb">pilha uIP</text><text x="272.5" y="131" text-anchor="middle" class="ts">TCP, porta 1500</text>
+<rect class="cx" x="325" y="78" width="130" height="84"/><text x="390" y="97" text-anchor="middle" class="tb">porta host</text><text x="390" y="113" text-anchor="middle" class="ts">monta LEN + mensagem</text><text x="390" y="127" text-anchor="middle" class="ts">1º byte de '0' a '~'</text><text x="390" y="141" text-anchor="middle" class="ts">LEN possível</text><text x="390" y="155" text-anchor="middle" class="ts">prazo de 5 s</text>
+<rect class="cx" x="470" y="95" width="90" height="50"/><text x="515" y="116" text-anchor="middle" class="tb">despachante</text><text x="515" y="131" text-anchor="middle" class="ts">ASCII, o da UART</text>
+<rect class="cxd" x="575" y="95" width="85" height="50"/><text x="617.5" y="116" text-anchor="middle" class="tb">key store</text><text x="617.5" y="131" text-anchor="middle" class="ts">as chaves</text>
+<rect class="cxv" x="470" y="22" width="190" height="44"/><text x="565" y="40" text-anchor="middle" class="tb">log de auditoria</text><text x="565" y="55" text-anchor="middle" class="ts">abrir e fechar, com o IP; cada comando</text>
+<rect class="cx" x="325" y="180" width="130" height="44"/><text x="390" y="198" text-anchor="middle" class="tb">fila de saída</text><text x="390" y="213" text-anchor="middle" class="ts">a resposta inteira</text>
+<line class="ln" x1="120" y1="112" x2="153" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="220" y1="112" x2="233" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="310" y1="112" x2="323" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="455" y1="112" x2="468" y2="112" marker-end="url(#seta)"/>
+<line class="ln" x1="560" y1="120" x2="573" y2="120" marker-end="url(#seta)"/>
+<line class="ln" x1="420" y1="78" x2="500" y2="68" marker-end="url(#seta)"/>
+<path class="ln" d="M515,145 V202 H457" marker-end="url(#seta)"/>
+<path class="ln" d="M325,202 H272 V147" marker-end="url(#seta)"/>
+<path class="ln" d="M155,138 H120" marker-end="url(#seta)"/>
+<text x="65" y="178" text-anchor="middle" class="ts td">opcode de console,</text><text x="65" y="191" text-anchor="middle" class="ts td">LEN impossível, prazo:</text><text x="65" y="204" text-anchor="middle" class="ts td">a conexão fecha,</text><text x="65" y="217" text-anchor="middle" class="ts td">sem resposta</text>
+</svg>
+<figcaption>Figura 32.3 — O caminho de um pedido pela rede. O despachante e as chaves são os mesmos que a porta host usava na UART até a fase 9; o que mudou é a porta.</figcaption>
+</figure>
+
+#### Um pedido, byte a byte
+
+Um comando ASCII não é texto puro: os 2 primeiros bytes são o comprimento do
+resto, em binário, *big-endian*. Com o `printf` do shell, o `D0` vai assim:
+
+```
+$ printf '\x00\x060000D0' | nc -q 1 10.10.10.10 1500 | tail -c +3
+0000D1002909558000901
+```
+
+| Bytes | Valor | O que é |
+|---|---|---|
+| `00 06` | 6 | o comprimento do pedido: `0000D0` |
+| `0000` | | o cabeçalho, 4 caracteres do host, que voltam iguais |
+| `D0` | | o comando |
+| `00 15` | 21 | o comprimento da resposta (o `tail -c +3` o tira) |
+| `D1` | | a resposta: o comando com o segundo caractere mais um |
+| `00` | | o código de erro: sucesso |
+| `2` `909558` `000901` | | o estado (`OPERATIONAL`), o KCV da LMK e a versão 0.9.1 |
+
+Um comando que não existe também tem resposta: o pedido `ZZ` volta como `Z[`
+com o erro `21`. Comandos com key block passam de cem caracteres, e montar o
+comprimento à mão deixa de ser prático. O `hsmtool`, o `hsmhost.py` e
+qualquer aplicação fazem essa conta.
+
+#### Um pedido por vez
+
+O laço principal (seção 24.15) executa um comando inteiro antes de olhar a
+rede de novo. Enquanto um pedido executa, e enquanto a resposta não foi
+confirmada pelo outro lado, o serviço anuncia **janela zero**. No TCP, a
+janela é quantos bytes o receptor aceita agora; zero quer dizer "espere". O
+cliente espera, e nenhum byte se perde. Quando a resposta é confirmada, a
+janela abre, e o pedido seguinte entra.
+
+<figure class="fig">
+<svg viewBox="0 0 680 236" xmlns="http://www.w3.org/2000/svg">
+<text x="130" y="20" text-anchor="middle" class="tb">aplicação</text>
+<text x="550" y="20" text-anchor="middle" class="tb">placa</text>
+<line class="lnt" x1="130" y1="28" x2="130" y2="226"/>
+<line class="lnt" x1="550" y1="28" x2="550" y2="226"/>
+<line class="ln" x1="130" y1="44" x2="548" y2="60" marker-end="url(#seta)"/><text x="340" y="44" text-anchor="middle" class="tm">LEN + K2 …</text>
+<line class="ln" x1="550" y1="72" x2="132" y2="88" marker-end="url(#seta)"/><text x="340" y="74" text-anchor="middle" class="ts">confirmação, janela 0: espere</text>
+<rect class="cxd" x="560" y="94" width="110" height="40"/><text x="615" y="111" text-anchor="middle" class="ts tb">executa o K2</text><text x="615" y="125" text-anchor="middle" class="ts">até o fim</text>
+<line class="lnd" x1="130" y1="104" x2="548" y2="118"/><text x="340" y="102" text-anchor="middle" class="ts td">o pedido seguinte espera no PC</text>
+<line class="ln" x1="550" y1="146" x2="132" y2="162" marker-end="url(#seta)"/><text x="340" y="148" text-anchor="middle" class="tm">LEN + K3 00 …</text>
+<line class="ln" x1="130" y1="176" x2="548" y2="192" marker-end="url(#seta)"/><text x="340" y="178" text-anchor="middle" class="ts">confirmação da resposta</text>
+<line class="ln" x1="550" y1="204" x2="132" y2="220" marker-end="url(#seta)"/><text x="340" y="206" text-anchor="middle" class="ts">janela aberta: o próximo pedido entra</text>
+</svg>
+<figcaption>Figura 32.4 — Um pedido por vez. A janela zero do TCP segura o cliente enquanto o comando executa; nada se perde e nada se acumula na placa.</figcaption>
+</figure>
+
+A resposta vai inteira para uma fila de saída de 3076 bytes, onde cabe a
+maior resposta do apêndice B. Assim o comando termina, e os buffers dele são
+apagados, antes de a rede confirmar os segmentos.
+
+A consequência é a da seção 32.3: um comando longo segura a porta inteira.
+Um `R0`, que gera um par RSA, leva de 13 a 44 s, e nesse tempo nenhum outro
+pedido entra, nem de outra conexão.
+
+**A rede é mais rápida que a UART, mas a conta é da CPU.** Um `K2` de 150
+bytes, a 115 200 baud, leva cerca de 13 ms só na linha, em cada sentido. A
+100 Mbit/s, os mesmos bytes levam 12 µs. Medido na simulação, o `K2` inteiro
+levou 1,98 ms pela rede e 16,43 ms pela UART: pela rede, quase todo o tempo é
+o do comando.
+
+#### O que fecha a conexão
+
+O serviço não confia no comprimento que vem da rede, como a pilha não confia
+nos campos da seção 32.4: ele confere antes de usar. Cinco casos fecham a
+conexão, **sem resposta**:
+
+| Caso | Por que fecha |
+|---|---|
+| O primeiro byte da mensagem não está entre `'0'` e `'~'` | é um opcode de console. A cerimônia, o `ZEROIZE` e o `NET_SET` são só do console, e o console é a UART |
+| `LEN` igual a 0, ou maior que 3073 | o comprimento é impossível. Depois dele, a placa não sabe onde começa o próximo pedido, e responder seria adivinhar |
+| O pedido não termina em 5 s | com uma conexão só, um cliente que manda metade de um pedido e para prende a porta para todos. É o ataque lento, publicado em 2009 com o nome *Slowloris* contra servidores web |
+| Chegam mais bytes do que cabem num pedido máximo, enquanto o anterior executa | o buffer tem lugar para um pedido. O resto teria de ser descartado em silêncio |
+| Nenhum pedido em 60 s | com uma conexão só, uma conexão aberta e parada prende a porta para todos, como a do pedido pela metade. Ver "A conexão ociosa", abaixo |
+
+Fechar sem resposta é de propósito. Uma resposta de erro diria ao outro lado
+qual regra ele quebrou; o fechamento só diz que a conversa acabou. O log diz
+o motivo a quem pode lê-lo, no console.
+
+#### A conexão ociosa
+
+O TCP não obriga nenhum lado a mandar nada. Uma conexão aberta e parada pode
+durar para sempre: o protocolo não tem prazo de inatividade. Duas coisas
+diferentes podem estar do outro lado de uma conexão parada:
+
+- **um cliente morto**: a máquina desligou, o cabo saiu. Ninguém vai mandar
+  FIN nem RST;
+- **um cliente vivo que não pede nada**: uma aplicação com a conexão aberta
+  à espera de trabalho, ou alguém que a abre de propósito para ocupar a
+  porta.
+
+O *keepalive* do TCP manda, de tempos em tempos, um segmento vazio que exige
+confirmação. Ele descobre o cliente morto, mas não o vivo: o vivo confirma.
+Só um prazo de inatividade, da aplicação, fecha os dois.
+
+| | Pilha de um sistema operacional comum | Equipamento comercial | Este equipamento |
+|---|---|---|---|
+| Conexões ao mesmo tempo | milhares | dezenas a centenas | uma |
+| Prazo de inatividade | não há; é decisão de cada aplicação | em geral não: as aplicações mantêm um conjunto de conexões abertas o dia todo | 60 s sem pedido fecham a conexão |
+| Keepalive | desligado por padrão; ligado, a primeira sonda sai depois de 2 h | configurável | não há |
+| O que uma conexão parada custa | um lugar entre milhares | um lugar entre muitos | a porta inteira |
+
+O comercial não fecha a conexão ociosa porque ela ocupa só um lugar entre
+muitos. Aqui ela ocupa o único: um cliente que abre a conexão e não pede
+nada deixa todos os outros sem resposta. Por isso o prazo. Com resposta
+pendente, sem confirmação, o relógio para; quem decide se o outro lado
+ainda está lá é a retransmissão do TCP, que desiste depois de cerca de
+124 s. Um cliente legítimo que passa de 60 s sem pedir nada reconecta.
+
+#### O log das conexões
+
+Abrir e fechar uma conexão entram no log de auditoria (seção 13), com o IP do
+outro lado nos bytes do registro que antes eram reservados. O fechamento
+leva o motivo. Cada comando ASCII entra como `HOST` e os dois caracteres. No console:
+
+```
+$ python3 host/hsmtool.py audit --desde 530810
+530810  TCP_ABRE             OPE  10.10.10.1                   OK
+530811  HOST K0              OPE                               erro 16
+530812  TCP_FECHA            OPE  10.10.10.1                   OK
+530813  TCP_ABRE             OPE  10.10.10.1                   OK
+530814  TCP_FECHA            OPE  10.10.10.1, prazo            OK
+```
+
+Aqui a primeira conexão mandou um `D0`, que não entra no log, e um `K0` com
+campos errados, recusado com `16`. A segunda mandou metade de um pedido e
+parou: 5 s depois, a placa fechou.
+
+| Motivo | No `hsmtool audit` |
+|---|---|
+| 0 — a conexão acabou normalmente | só o IP |
+| 1 — pedido recusado: o primeiro byte, o `LEN` ou bytes demais | `, pedido recusado` |
+| 2 — prazo de 5 s | `, prazo` |
+| 3 — o log não pôde gravar a abertura | `, sem log` |
+| 4 — nenhum pedido em 60 s | `, ociosa` |
+
+A regra é a dos comandos: **sem log, sem execução**. Se o registro de
+abertura não grava, a conexão fecha antes de atender qualquer pedido.
+
+Cada conexão custa dois registros, e qualquer máquina da sub-rede pode abrir
+conexões em laço. É uma das razões de o log ter 8 MB (seção 27): um log de
+64 KB, escrito nessa taxa, gastaria os setores da flash em meses.
+
+#### O equipamento comercial e este
+
+| | Equipamento comercial | Este equipamento |
+|---|---|---|
+| Porta host | Ethernet, várias conexões, várias unidades em grupo | Ethernet, uma conexão e um pedido por vez |
+| Enquadramento | `LEN(2)` + ASCII | o mesmo |
+| Console | porta própria | a UART, só para o console |
+| Comando de console pela porta host | recusado | a conexão fecha, sem resposta |
+| Comando ASCII pela porta de console | recusado | `UNKNOWN_CMD`, num frame binário |
+| Conexões no log | em geral, sim | abrir e fechar, com o IP e o motivo |
+| Quem pode conectar | lista de clientes permitidos, e em geral TLS | qualquer máquina da sub-rede (seção 32.7) |
+
+### 32.7 O risco que fica: a pilha ao lado das chaves
+
+A pilha roda na mesma CPU e na mesma DMEM que as chaves. Ela não chama o key
+store, e as proteções da seção 32.2 impedem que ela execute código vindo da
+rede. Mas um defeito de memória na pilha, que os patches e o fuzzing (seção
+43.13) não acharam, escreve em qualquer lugar da DMEM. É um risco aceito,
+por decisão do projeto, e está escrito aqui para não ser esquecido.
+
+| | Equipamento comercial | Este equipamento |
+|---|---|---|
+| Onde roda a pilha de rede | em geral num processador separado, fora do módulo que guarda as chaves | na mesma CPU que o key store |
+| Separação de memória | processadores separados, ou proteção de memória por hardware | nenhuma: a pilha alcança a DMEM inteira |
+| Conexões | várias, ao mesmo tempo | uma por vez |
+| Quem pode conectar | lista de clientes permitidos, e em geral TLS | qualquer máquina da sub-rede |
+| Configuração de rede | pelo console | pelo console (`NET_SET`) |
+
+Separar a pilha das chaves exige um segundo processador só para a rede, ou a
+proteção de memória (PMP) da CPU, que a seção 24.3 diz que o equipamento não
+usa.

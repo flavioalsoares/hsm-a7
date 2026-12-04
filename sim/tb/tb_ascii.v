@@ -6,8 +6,9 @@
 //
 // O que este teste prende, contra o firmware real rodando no NEORV32:
 //
-//   1. os dois protocolos dividem a UART: frames binarios (console) e
-//      mensagens ASCII (host) se alternam sem se atrapalhar;
+//   1. o console fica na UART e a porta host na rede (fase 9, D4): os dois
+//      se alternam sem se atrapalhar, e uma mensagem ASCII na UART e
+//      recusada com UNKNOWN_CMD, em frame binario;
 //   2. o estado manda: antes da cerimonia, so o diagnostico responde;
 //   3. K0 gera chave e a devolve SO embrulhada, e K2 confere o bloco com o
 //      mesmo KCV;
@@ -54,6 +55,7 @@ module tb_ascii;
 
     localparam [7:0] ST_OK        = 8'h00;
     localparam [7:0] ST_BAD_PARAM = 8'h11;
+    localparam [7:0] ST_UNKNOWN_CMD = 8'h10;
 
     reg  sys_clk = 1'b0;
     reg  rst_n   = 1'b0;
@@ -73,6 +75,7 @@ module tb_ascii;
     reg [7:0] resp [0:511];
     integer   resp_len;
     reg [7:0] st;
+    real      t_uart;
 
     reg [7:0] req [0:511];
     integer   req_len;
@@ -98,6 +101,9 @@ module tb_ascii;
     always #10 sys_clk = ~sys_clk;
     wire flash_csn, flash_mosi, flash_miso;
 
+    `include "rede_fios.vh"
+
+
     hsm_top #(
         .CLK_HZ (TB_CLK_HZ)
     ) dut (
@@ -114,7 +120,8 @@ module tb_ascii;
         .flash_mosi_o   (flash_mosi),
         .flash_miso_i   (flash_miso),
         .flash_wp_n_o   (),
-        .flash_hold_n_o ()
+        .flash_hold_n_o (),
+        `HSM_ETH_PORTAS
     );
 
     spi_flash_model flash (
@@ -210,26 +217,8 @@ module tb_ascii;
     endtask
 
     // ---- porta HOST: LEN(2) + mensagem, sem CRC ----------------------
-    task ascii_troca;
-        reg [15:0] len;
-        reg [7:0]  b;
-        integer    k;
-        begin
-            len = req_len;
-            uart_put(len[15:8]);
-            uart_put(len[7:0]);
-            for (k = 0; k < req_len; k = k + 1)
-                uart_put(req[k]);
-
-            uart_get(b); len[15:8] = b;
-            uart_get(b); len[7:0]  = b;
-            resp_len = len;
-            for (k = 0; k < len; k = k + 1) begin
-                uart_get(b);
-                resp[k] = b;
-            end
-        end
-    endtask
+    // fase 9, D4: a porta host e so a rede (sim/tb/inc/rede_host.vh)
+    `include "rede_host.vh"
 
     // Confere cabecalho devolvido, codigo de resposta e erro.
     task confere(input [7:0] r0, input [7:0] r1, input integer erro,
@@ -249,6 +238,46 @@ module tb_ascii;
                          nome, resp[6], resp[7], erro);
                 errors = errors + 1;
             end
+        end
+    endtask
+
+    // ---- o ASCII na UART: recusado (fase 9, D4) ------------------------
+    // Manda LEN(2) + mensagem ASCII, sem CRC, como fazia a porta host ate a
+    // etapa 9.4, e espera um frame binario de console: so o status
+    // UNKNOWN_CMD, com CRC certo, sem esperar o timeout de inter-byte.
+    task uart_ascii;
+        reg [31:0] crc, crc_rx;
+        reg [15:0] len;
+        reg [7:0]  b;
+        integer    k;
+        begin
+            len = req_len;
+            uart_put(len[15:8]);
+            uart_put(len[7:0]);
+            for (k = 0; k < req_len; k = k + 1)
+                uart_put(req[k]);
+
+            uart_get(b); len[15:8] = b;
+            uart_get(b); len[7:0]  = b;
+            crc = 32'hFFFFFFFF;
+            crc = crc32_update(crc, len[15:8]);
+            crc = crc32_update(crc, len[7:0]);
+            resp_len = len;
+            for (k = 0; k < len; k = k + 1) begin
+                uart_get(b);
+                resp[k] = b;
+                crc = crc32_update(crc, b);
+            end
+            crc = ~crc;
+            uart_get(b); crc_rx[31:24] = b;
+            uart_get(b); crc_rx[23:16] = b;
+            uart_get(b); crc_rx[15:8]  = b;
+            uart_get(b); crc_rx[7:0]   = b;
+            if (crc !== crc_rx) begin
+                $display("[tb_ascii] FAIL: ASCII na UART -- CRC da recusa invalido");
+                errors = errors + 1;
+            end
+            st = resp[0];
         end
     endtask
 
@@ -395,6 +424,31 @@ module tb_ascii;
         end
         if (errors == erros_antes)
             $display("[tb_ascii] antes da cerimonia: D0 responde (estado 0), K0 recusado com 20");
+
+        // ---- 1b. o ASCII nao entra pela UART ---------------------------
+        erros_antes = errors;
+        t_uart = $realtime;
+        inicio("D", "0");
+        uart_ascii();
+        if (resp_len !== 1 || st !== ST_UNKNOWN_CMD) begin
+            $display("[tb_ascii] FAIL: D0 na UART -- len=%0d status=0x%02h, esperado 1 / 0x10",
+                     resp_len, st);
+            errors = errors + 1;
+        end
+        if (($realtime - t_uart) > 20.0e6) begin
+            $display("[tb_ascii] FAIL: a recusa na UART levou %0.1f ms: esperou o timeout?",
+                     ($realtime - t_uart) / 1.0e6);
+            errors = errors + 1;
+        end
+        limpa();
+        console(CMD_GET_VERSION);
+        if (st !== ST_OK) begin
+            $display("[tb_ascii] FAIL: o console nao respondeu depois da recusa");
+            errors = errors + 1;
+        end
+        if (errors == erros_antes)
+            $display("[tb_ascii] ASCII na UART: UNKNOWN_CMD em %0.1f ms; o console segue",
+                     ($realtime - t_uart) / 1.0e6);
 
         // ---- 2. cerimonia pelo console, e a porta host ve -----------
         erros_antes = errors;

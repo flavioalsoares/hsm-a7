@@ -2,12 +2,19 @@
 
 ## A. Glossário
 
+**AddressSanitizer** — detector de erro de memória que o compilador põe no
+programa: para a execução no primeiro acesso fora de um buffer. Usado nos
+testes da pilha TCP/IP no PC. Seção 43.13.
+
 **AES-128** — o AES com chave de 16 bytes. O coprocessador só faz AES-256;
 o AES-128 existe aqui como motor em C, só para o DUKPT AES: a BDK, a IK e as
 chaves da transação. Seção 37.3.
 
 **APT** — *Adaptive Proportion Test*. Teste de saúde de fonte de entropia
 (SP 800-90B) que dispara quando um valor domina uma janela de amostras.
+
+**ARP** — *Address Resolution Protocol*. Acha o endereço Ethernet de um
+endereço IP, por um pedido em broadcast. Não tem autenticação. Seção 32.3.
 
 **ARQC / ARPC** — *Authorization Request / Response Cryptogram*. O ARQC são
 8 bytes que o chip do cartão calcula sobre os dados da transação, com a
@@ -73,6 +80,10 @@ Seção 36.
 para dígitos decimais, para formar um PIN. A tabela que faz esse mapeamento
 foi a origem do ataque de Bond e Zieliński (seções 15.2 e 35.3).
 
+**DMA** — *Direct Memory Access*. Um periférico que lê e escreve a memória
+sem passar pela CPU. O MAC Ethernet deste equipamento não tem DMA, de
+propósito: ele não alcança a memória das chaves. Seção 32.2.
+
 **DRBG** — *Deterministic Random Bit Generator*. Gerador determinístico
 semeado por entropia física, especificado na SP 800-90A.
 
@@ -111,6 +122,10 @@ também em formatos legados. Não limita o uso da chave. Seção 8.
 **Fronteira criptográfica** — o limite físico e lógico dentro do qual
 material de chave em claro existe. Ver seção 5.
 
+**Fuzzing** — teste que gera e muta entradas aos milhões, observa o caminho
+que cada uma percorre no código, e acusa quando o programa quebra. Seção
+43.13.
+
 **Glitch** — pulso de clock, ou de tensão, fora do normal, que faz o
 circuito errar uma operação. É a forma mais comum de injeção de falha.
 Aqui, só num bitstream de ataque separado. Seções 17.3 e 29.
@@ -140,6 +155,10 @@ emissor: pedido de autorização, resposta, estorno. O HSM não a lê: a
 aplicação tira da mensagem os campos de que a conta precisa e monta o
 comando do HSM. Seção 24.14.
 
+**ISN** — *Initial Sequence Number*. O número com que o TCP começa a
+contar os bytes de uma conexão. Tem de ser imprevisível (RFC 6528); aqui vem
+do DRBG. Seção 32.4.
+
 **KAT** — *Known Answer Test*. Vetor de teste com entrada e saída conhecidas,
 usado nos autotestes.
 
@@ -163,6 +182,13 @@ rederiva a chave usada. Tem 10 bytes no DUKPT TDES e 12 no AES. Seção 37.
 
 **LMK** — *Local Master Key*. A chave mestra do módulo, no topo da
 hierarquia. Nunca sai, nem embrulhada.
+
+**MAC (Ethernet)** — *Media Access Controller*. O bloco que monta e
+desmonta os quadros Ethernet e confere o FCS. Não confundir com o MAC de
+autenticação de mensagem (CMAC, HMAC, retail MAC). Seção 32.1.
+
+**MII** — *Media Independent Interface*. A ligação entre o MAC e o PHY: 4 bits
+por ciclo, a 25 MHz, para 100 Mbit/s. Seção 32.1.
 
 **Miller-Rabin** — teste probabilístico de primalidade. Cada rodada deixa
 passar um número composto com chance de no máximo 1/4, e várias rodadas com
@@ -196,6 +222,9 @@ corrompida; a cifra não o usa. Seção 39.3.
 **PCI** — *Payment Card Industry*. O conselho das bandeiras que escreve as
 normas de segurança de pagamento, entre elas a PCI PTS HSM (o equipamento) e
 a PCI PIN (a operação). Seção 20.
+
+**PHY** — o chip que liga o MAC Ethernet ao cabo: converte o sinal
+elétrico em bits e negocia a velocidade com a outra ponta. Seção 32.1.
 
 **PIN block** — formato que combina PIN e número da conta para transporte.
 Os formatos da ISO 9564 e suas fraquezas estão na seção 33; os ataques
@@ -260,6 +289,9 @@ de pagamento, porque é um oráculo por construção. Seção 34.
 **TRNG** — gerador de números aleatórios verdadeiro, baseado em fenômeno
 físico.
 
+**uIP** — pilha TCP/IP pequena, para microcontroladores, que o equipamento
+usa com nove patches próprios. O autor não a mantém mais. Seção 32.3.
+
 **Variante (de chave)** — chave obtida de outra por XOR com uma constante
 fixa, uma constante para cada uso. No DUKPT TDES, a chave da transação dá
 assim a chave de PIN, a de MAC e a de dados. Seções 37.2 e 37.4.
@@ -267,6 +299,9 @@ assim a chave de PIN, a de MAC e a de dados. Seções 37.2 e 37.4.
 **XADC** — o conversor analógico-digital do FPGA Xilinx, com sensores
 internos de temperatura e de tensão. Aqui, é o monitor de ambiente: limites
 do datasheet e alarme retido pelo circuito. Seção 29.
+
+**XBUS** — o barramento externo do NEORV32. Desligado até a fase 8; desde a
+fase 9 leva ao MAC Ethernet, e só a ele, por um decodificador. Seção 32.2.
 
 **Zeroização** — destruição de material de chave de forma verificável. Ver
 seção 12.
@@ -470,9 +505,16 @@ checada; a qualidade do componente é responsabilidade do custodiante.
 | `0x2D` | `AUDIT_READ` | seq inicial (4) | próximo (4) ‖ continuar (4) ‖ até 16 registros de 16 bytes | todos |
 
 Cada registro: `seq(4) | comando(1) | estado(1) | argumento(1) | resultado(1)
-| reservado(4) | crc32(4)`. Comando `0x00` é o boot; resultado `0xFF` é
+| extra(4) | crc32(4)`. Comando `0x00` é o boot; resultado `0xFF` é
 "pendente", um comando que começou e não terminou. Comando `0x0F` é uma
-violação de ambiente, com a causa no argumento.
+violação de ambiente, com a causa no argumento. Os comandos `0x0D` e `0x0E`
+são a abertura e o fechamento de uma conexão da porta host na rede (fase 9):
+o IP do outro lado vai no `extra`, e o fechamento leva o motivo no argumento
+(0 normal, 1 pedido recusado, 2 prazo, 3 sem log, 4 ociosa; seção 32.6). Nos demais
+registros, o `extra` é zero.
+
+O log é um anel de 524 288 registros (8 MB). O registro mais velho se perde
+quando o anel dá a volta.
 
 ### Comando da Fase 6 — sensores
 
@@ -493,10 +535,28 @@ em 32 caracteres, que é o bloco que os comandos `V0` e `V2` da porta host
 pedem. O bloco vale só com a chave `V1` daquele KCV. A seção 35.4 explica por
 que a tabela precisa de autorização, e por que o KCV entra.
 
+### Comandos da Fase 9 — configuração de rede
+
+| Opcode | Nome | Pedido | Resposta | Estados |
+|---|---|---|---|---|
+| `0x81` | `NET_SET` | IP (4) ‖ máscara (4) ‖ gateway (4) ‖ porta (2) | vazia | `UNINITIALIZED`, `OPERATIONAL` |
+| `0x82` | `NET_READ` | vazio | fonte (1) ‖ em vigor (14) ‖ gravada (14) ‖ MAC (6) | todos |
+
+Os campos vão em *big-endian*, a ordem da rede. Gateway `0.0.0.0` quer dizer
+"sem gateway". `fonte` é 1 quando a configuração em vigor veio da flash, e 0
+quando é a de fábrica. A gravada vale no próximo boot.
+
+O `NET_SET` responde `BAD_PARAM` a valores impossíveis (seção 32.5), não pede
+dual control e entra no log antes de executar, inclusive quando é recusado.
+O `NET_READ` não entra no log, como os demais comandos de leitura. Não há
+comando de rede pela rede.
+
 ### Porta host — command set ASCII (Fase 5)
 
-Tudo acima é o **console**. A porta **host** usa a mesma UART com mensagens
-ASCII, enquadradas pelo mesmo `LEN` de 2 bytes e **sem CRC**:
+Tudo acima é o **console**, e chega só pela UART. A porta **host** usa
+mensagens ASCII, enquadradas pelo mesmo `LEN` de 2 bytes e **sem CRC**. Ela
+atende só na rede, na porta TCP da configuração (1500 de fábrica; seção
+32.6). Pela UART, uma mensagem ASCII é recusada com `UNKNOWN_CMD`:
 
 ```
 pedido     LEN(2) | cabeçalho(4) | comando(2) | campos
@@ -504,8 +564,13 @@ resposta   LEN(2) | cabeçalho(4) | resposta(2) | erro(2) | campos
 ```
 
 O primeiro byte do corpo separa os protocolos: de `'0'` a `'~'` é ASCII, e
-qualquer outro é opcode binário. O cabeçalho é do host e volta igual; a
-resposta é o comando com o segundo caractere mais um.
+qualquer outro é opcode binário. Na rede, um opcode binário fecha a conexão,
+sem resposta. O cabeçalho é do host e volta igual; a resposta é o comando
+com o segundo caractere mais um.
+
+Na rede, a conexão fecha também com `LEN` igual a 0 ou maior que 3073, com
+um pedido que não termina em 5 s, e com mais bytes do que cabem num pedido
+máximo. Abrir e fechar a conexão entram no log, com o IP.
 
 
 <figure class="fig">
@@ -695,12 +760,19 @@ em `doc/pinout.md`.
 | LEDs D1–D5 | R6, T5, R7, T7, R8 | verificados; **ativos baixos**; todos vermelhos |
 | 7 segmentos | T10, K13, P11, R11, R10, N9, K12, P9 | `a`…`g`, `dp`; **acende com 0** |
 | Dígitos (varredura) | T9, P10, T8 | 3 dígitos; **habilita com 1** |
+| Ethernet, recepção (MII) | RXCLK F5, RXD F4 E1 F2 E5, RXDV F3, RXER B1 | verificado em hardware (fase 9) |
+| Ethernet, transmissão (MII) | TXCLK A4, TXD C3 D4 A3 B4, TXEN C2, TXER C7 | verificado em hardware; A4 **não é pino de clock** |
+| Ethernet, gerência e reset | MDC G4, MDIO G5, PHYRSTB C4 | verificado em hardware |
 
 **Armadilha registrada:** com o gravador ligado existem **duas** portas
 seriais. O adaptador JTAG usado é um FT232H que também cria `/dev/ttyUSB*`, e
 costuma enumerar **antes** da placa. Escolher a porta por ordem alfabética
 acerta o cabo de gravação, e o sintoma é um timeout sem explicação. A
 ferramenta de host escolhe por identificador USB por causa disso.
+
+O PHY Ethernet fica na daughterboard, e todos os pinos dele estão no banco
+35, em 3,3 V. O clock de transmissão chega num pino comum, e não num pino de
+clock: a 25 MHz há folga para isso.
 
 **Nenhuma pendência de pinagem.** As três que existiam — cores dos LEDs,
 polaridade do display e ordem física dos botões — foram fechadas por medida
@@ -727,6 +799,7 @@ git clone --recurse-submodules <url>
 
 sudo apt install -y gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
 sudo apt install -y python3-serial openfpgaloader
+sudo apt install -y python3-scapy clang     # só para os testes da pilha TCP/IP
 ```
 
 Vivado 2026.1 (o `xsim` também é usado na simulação, por causa das primitivas
@@ -1377,7 +1450,31 @@ flash em seguida, e o dispositivo volta ao estado em que estava. Só o
 `zeroize` apaga de vez: ele limpa a LMK e as chaves da flash e mantém o log,
 que é o registro de quem zeroizou.
 
-### E.9 O que ainda não existe
+### E.9 A configuração de rede *(fase 9)*
+
+A configuração de rede muda só pelo console. Ela não pede os botões.
+
+```bash
+python3 host/hsmtool.py net-show
+#   em vigor : 10.10.10.10/24  gateway nenhum  porta 1500  (de fabrica)
+#   gravada  : 10.10.10.10/24  gateway nenhum  porta 1500
+#   MAC      : 02:48:53:4D:00:01
+
+python3 host/hsmtool.py net-set --ip 10.10.10.20 --mascara /24 --porta 1600
+#   gravada; vale no proximo boot
+#   em vigor : 10.10.10.10/24  gateway nenhum  porta 1500  (de fabrica)
+#   gravada  : 10.10.10.20/24  gateway nenhum  porta 1600  <- vale no proximo boot
+```
+
+A configuração nova vale depois do próximo boot: aperte o SW1, ou desligue e
+ligue a placa. Um valor impossível volta como `STATUS_BAD_PARAM`, e a
+configuração gravada não muda. O `zeroize` não apaga a configuração de rede.
+
+Hoje, só o firmware de teste da rede liga a pilha TCP/IP. Com ele, o
+equipamento responde ao `ping` e devolve, na porta TCP configurada, cada byte
+que recebe. O PHY leva de 2 a 3 segundos para negociar o link depois do boot.
+
+### E.10 O que ainda não existe
 
 Honestidade sobre o estado do projeto, para que ninguém procure um comando
 que não foi escrito:
@@ -1399,6 +1496,13 @@ que não foi escrito:
 - **`hsmtool keycycle` precisa da LMK em claro**, o que um HSM de verdade
   nunca permitiria. Serve para as duas implementações do formato de key
   block se conferirem; é bancada, não operação.
+- **Os componentes da cerimônia passam pelo PC.** O console tem porta
+  própria, a UART, e a porta host está na rede (seção 32.6). Mas o PC ligado
+  à UART vê os componentes que os custodiantes digitam (seção 26).
+- **A porta host atende uma conexão e um pedido por vez.** Um comando longo,
+  como a geração de um par RSA, segura a porta inteira.
+- **A rede não tem controle de acesso.** Qualquer máquina da sub-rede abre
+  uma conexão; não há lista de clientes permitidos nem TLS.
 
 ## F. Os programas
 
@@ -1407,36 +1511,33 @@ ele lista os programas que o usuário roda e explica cada subcomando, cada
 parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
 
 <figure class="fig">
-<svg viewBox="0 0 680 250" xmlns="http://www.w3.org/2000/svg">
-<rect class="cx" x="10" y="20" width="300" height="210" rx="6"/>
+<svg viewBox="0 0 680 235" xmlns="http://www.w3.org/2000/svg">
+<rect class="cx" x="10" y="20" width="300" height="170" rx="6"/>
 <text x="160" y="40" text-anchor="middle" class="tb">PC</text>
-<rect class="cxa" x="30" y="55" width="130" height="34"/><text x="95" y="77" text-anchor="middle" class="tm">hsmtool.py</text>
-<text x="170" y="70" class="ts">console:</text><text x="170" y="82" class="ts">protocolo binário</text>
-<rect class="cxd" x="30" y="110" width="130" height="34"/><text x="95" y="132" text-anchor="middle" class="tm">hsmhost.py</text>
-<text x="170" y="125" class="ts">host:</text><text x="170" y="137" class="ts">command set ASCII</text>
-<rect class="cxc" x="30" y="170" width="130" height="34"/><text x="95" y="192" text-anchor="middle" class="tm">hsm_ponte.py</text>
-<text x="170" y="185" class="ts">TCP 1500 ↔ serial,</text><text x="170" y="197" class="ts">sem entender</text>
-<line x1="95" y1="144" x2="95" y2="170" class="ln"/>
-<text x="100" y="161" class="ts">TCP</text>
-<rect class="cxv" x="450" y="80" width="210" height="110" rx="6"/>
-<text x="555" y="105" text-anchor="middle" class="tb">placa</text>
-<text x="555" y="128" text-anchor="middle" class="ts">uma UART, 115 200 8N1</text>
-<text x="555" y="146" text-anchor="middle" class="ts">o 1º byte separa</text>
-<text x="555" y="160" text-anchor="middle" class="ts">binário de ASCII</text>
-<line x1="310" y1="72" x2="450" y2="120" class="ln"/>
-<line x1="310" y1="187" x2="450" y2="150" class="ln"/>
-<text x="318" y="70" class="ts">serial (CP2102)</text>
-<text x="318" y="200" class="ts">serial (CP2102)</text>
-<text x="340" y="242" text-anchor="middle" class="ts">só um programa abre a serial por vez: com a ponte rodando, o hsmtool não fala</text>
+<rect class="cxa" x="30" y="60" width="130" height="34"/><text x="95" y="82" text-anchor="middle" class="tm">hsmtool.py</text>
+<text x="170" y="75" class="ts">console:</text><text x="170" y="87" class="ts">protocolo binário</text>
+<rect class="cxd" x="30" y="130" width="130" height="34"/><text x="95" y="152" text-anchor="middle" class="tm">hsmhost.py</text>
+<text x="170" y="145" class="ts">host:</text><text x="170" y="157" class="ts">command set ASCII</text>
+<rect class="cxv" x="450" y="50" width="210" height="130" rx="6"/>
+<text x="555" y="75" text-anchor="middle" class="tb">placa</text>
+<text x="555" y="100" text-anchor="middle" class="ts">UART, 115 200 8N1:</text>
+<text x="555" y="114" text-anchor="middle" class="ts">só o console</text>
+<text x="555" y="144" text-anchor="middle" class="ts">Ethernet, TCP 1500:</text>
+<text x="555" y="158" text-anchor="middle" class="ts">só ASCII</text>
+<line x1="310" y1="77" x2="450" y2="105" class="ln"/>
+<line x1="310" y1="147" x2="450" y2="150" class="ln"/>
+<text x="318" y="72" class="ts">serial (CP2102)</text>
+<text x="318" y="140" class="ts">rede</text>
+<text x="340" y="222" text-anchor="middle" class="ts">cada porta recusa o protocolo da outra: a UART responde UNKNOWN_CMD, a rede fecha</text>
 </svg>
-<figcaption>Figura F.1 — Os dois clientes e a ponte. O hsmhost fala pela ponte (padrão) ou direto na serial (--serial).</figcaption>
+<figcaption>Figura F.1 — Os dois clientes. O hsmtool fala pela serial; o hsmhost, pela rede.</figcaption>
 </figure>
 
 | Programa | Para quê | Precisa da placa |
 |---|---|---|
 | `host/hsmtool.py` | o console: cerimônia, estado, chaves de slot, log, diagnóstico | sim, menos `selftest` e `kcv` |
 | `host/hsmhost.py` | a porta host: os comandos ASCII e as conferências contra o Python | sim, menos `selftest` |
-| `host/hsm_ponte.py` | a ponte TCP ↔ UART que o `hsmhost.py` usa | sim |
+| `host/porta_rede.py` | confere o que fecha a conexão da porta host, os prazos de 5 s e de 60 s, e a robustez | sim, pela rede |
 | `host/regressao.py` | a regressão inteira na placa | sim |
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
@@ -1479,10 +1580,12 @@ Os valores de chave, de mensagem e de MAC entram em hexadecimal. Um
 | `build` | o SHA-256 da memória de código, comparado com `fw/elf.bin`: `CONFERE` diz que o firmware gravado é o que foi compilado |
 | `post` | roda o autoteste de novo e mostra cada teste. Reprovar leva a `TAMPERED`, como no boot |
 | `env` | temperatura, tensões e alarmes de ambiente |
+| `net-show` | a configuração de rede em vigor e a gravada, e o endereço Ethernet |
+| `net-set --ip IP [--mascara M] [--gateway G] [--porta P]` | grava a configuração de rede, que vale no próximo boot. `--mascara` aceita `/24` ou `255.255.255.0` (padrão `/24`); `--gateway`, padrão nenhum; `--porta`, padrão 1500 |
 | `sha256 [HEX]` | o SHA-256 de uma mensagem, calculado no coprocessador |
 | `random [-n N] [-o ARQ]` | N bytes do gerador aleatório (padrão 32). `-o` grava num arquivo |
 | `bench [-n N] [--limit MS]` | N pings (padrão 10 000), com o limite por ping (padrão 50 ms): o teste de aceitação da fase 1 |
-| `audit [--desde SEQ]` | lê o log de auditoria, do registro `SEQ` em diante (padrão: o mais antigo guardado) |
+| `audit [--desde SEQ]` | lê o log de auditoria, do registro `SEQ` em diante (padrão: o mais antigo guardado). As conexões da porta host aparecem como `TCP_ABRE` e `TCP_FECHA`, com o IP e o motivo do fechamento |
 
 **Cerimônia e estado** (todos exigem os dois botões, salvo `lmk-status`)
 
@@ -1533,14 +1636,12 @@ As opções de chave valem para o `gen-key` e o `comp-load`:
 ### F.2 `hsmhost.py`, a porta host
 
 ```
-python3 host/hsmhost.py [--tcp HOST:PORTA | --serial [--porta PORTA]] [--cab CCCC] SUBCOMANDO ...
+python3 host/hsmhost.py [--tcp HOST:PORTA] [--cab CCCC] SUBCOMANDO ...
 ```
 
 | Opção | Padrão | O que faz |
 |---|---|---|
-| `--tcp` | `127.0.0.1:1500` | fala pela ponte (F.3) |
-| `--serial` | | fala direto na serial, sem a ponte |
-| `--porta` | a do CP2102 | a porta serial, com `--serial` |
+| `--tcp` | `10.10.10.10:1500` | o IP e a porta TCP da placa, pela rede |
 | `--cab` | `0000` | o cabeçalho de 4 caracteres, que volta igual na resposta (apêndice B) |
 
 O programa não guarda nada. Os key blocks entram e saem pela linha de
@@ -1592,42 +1693,39 @@ chave mestra. Os PANs são inventados, com o prefixo `999999`.
 Os comandos `V*`, `W*`, `P2`, `I0`, `M4` a `C6`, `A0` e `A2` não têm
 subcomando avulso: eles entram pelas conferências e pelo `regressao.py`.
 
-### F.3 `hsm_ponte.py`, a ponte
+### F.3 `regressao.py`
 
 ```
-python3 host/hsm_ponte.py [--endereco IP] [--porta N] [--serial DEV]
-```
-
-| Opção | Padrão | O que faz |
-|---|---|---|
-| `--endereco` | `127.0.0.1` | onde escutar. O padrão aceita só esta máquina |
-| `--porta` | 1500 | a porta TCP |
-| `--serial` | a do CP2102 | a porta serial da placa |
-
-A ponte repassa `LEN(2)` + mensagem nos dois sentidos e não interpreta
-nada. Quem interpreta o ASCII é o firmware, dentro da fronteira. Com a
-ponte rodando, a serial fica com ela: pare a ponte antes de usar o
-`hsmtool.py`. Ctrl+C a encerra.
-
-### F.4 `regressao.py`
-
-```
-python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV]
+python3 host/regressao.py --lmk HEX [--rapido] [--porta DEV] [--tcp IP:PORTA]
 ```
 
 | Opção | O que faz |
 |---|---|
 | `--lmk` | a LMK de desenvolvimento, em hex. Obrigatória |
 | `--rapido` | menos voltas em cada passo |
-| `--porta` | a porta serial |
+| `--porta` | a porta serial do console |
+| `--tcp` | a porta host da placa (padrão `10.10.10.10:1500`). Os comandos ASCII vão por ela, e o `porta_rede.py` entra como passo |
 
 Roda na placa o que a seção 48 descreve: os subcomandos do `hsmtool.py` e
 do `hsmhost.py`, um passo por função, e confere o resultado de cada um. A
-placa tem de estar em `OPERATIONAL`, e a ponte, parada. Ele não aperta
-botão, não provoca falha e não vê sinal interno: não substitui a simulação.
-Leva cerca de 7 minutos.
+placa tem de estar em `OPERATIONAL`. Ele não aperta botão, não provoca
+falha e não vê sinal interno: não substitui a simulação. Leva cerca de 5
+minutos.
 
-### F.5 Os testes no PC
+```
+python3 host/porta_rede.py [--tcp IP:PORTA] [--sem-ociosa]
+```
+
+Confere na placa o que fecha a conexão da porta host: um opcode de console,
+`LEN` 0 e `LEN` acima do limite, um pedido incompleto, que tem de fechar
+entre 5 e 7 s, e uma conexão ociosa, que tem de fechar entre 60 e 62 s.
+Confere também a robustez: a segunda conexão espera a primeira fechar, um
+cliente que cai no meio do pedido não deixa sobra, e uma rajada de 2000
+broadcasts não atrapalha. Antes e depois, o `D0` responde. Leva cerca de
+75 s, e cerca de 12 s com `--sem-ociosa`. Não precisa da LMK. Os prazos só
+se provam aqui e no PC: na simulação, 5 s custariam cerca de 30 horas.
+
+### F.4 Os testes no PC
 
 Rodam sem placa e sem parâmetro: `python3 host/test_X.py`. Cada um
 imprime `PASS` ou a lista de falhas. Os que conferem o firmware compilam o
@@ -1642,8 +1740,15 @@ C com o `gcc` do PC.
 | `test_pinblock.py`, `test_pinverif.py`, `test_cvv.py` | PIN block, verificação de PIN, CVV |
 | `test_dukpt.py` | o DUKPT TDES e AES |
 | `test_emv.py` | o ARQC e o ARPC |
+| `test_pilha.py [--sem-patch]` | a pilha TCP/IP do firmware, quadro a quadro, contra o `scapy`, e as regras do `NET_SET`. Também a porta host, com um despachante de teste: pedido em pedaços, pedido e resposta máximos, recusas, prazo e log. `--sem-patch` roda a uIP original, e os casos de ataque têm de falhar. Precisa do `scapy` |
+| `test_log.py` | o log de auditoria do firmware contra uma flash simulada: uma volta e meia do anel de 8 MB, o boot que acha o fim, a energia caindo na virada, e quantas vezes cada setor é apagado |
+| `fuzz_pilha.py [-t S] [--sem-patch] [--repro ARQ]` | o fuzzing da pilha por S segundos (padrão 600). `--repro` roda uma entrada achada. Precisa do `clang` |
 
-### F.6 Construir, simular e gravar
+Um programa da pilha precisa de root, e por isso não roda sozinho:
+`sudo python3 scripts/pilha_tap.py` liga a pilha a uma interface virtual do
+Linux e a confere contra o TCP do sistema. Nenhuma placa participa.
+
+### F.5 Construir, simular e gravar
 
 | Comando | O que faz | Controles |
 |---|---|---|
@@ -1653,10 +1758,14 @@ C com o `gcc` do PC.
 | `./scripts/program.sh [flash]` | grava o bitstream: sem argumento, na RAM de configuração; com `flash`, na flash SPI, que é o modo certo nesta placa | `BIT` (padrão `build/hsm_top.bit`), `CABLE` (padrão `digilent_hs2`), `CABLE_FREQ` (padrão 1 MHz) |
 | `python3 scripts/mkkat.py` | gera `fw/include/kat_vectors.h` a partir de `vectors/` | |
 | `./scripts/fetch-vectors.sh [--check]` | baixa os vetores das fontes e confere o hash. `--check` só confere o que já está no repositório | |
+| `make -C fw HSM_TESTE_ETH=1 image` | o firmware de teste da rede: a pilha TCP/IP e o eco na porta 1500. Não é o de produção | |
+| `make -C fw HSM_TESTE_MR=1 image` | o firmware de teste da primalidade: depois do boot, testa três números do CAVP com o Miller-Rabin. Não é o de produção (seção 41.3) | |
+| `vivado -mode batch -source scripts/build-eth-diag.tcl` | o bitstream de diagnóstico da Ethernet, sem CPU: ecoa quadros e escreve o estado na UART | |
+| `sudo python3 scripts/eth_diag.py IF [-n N]` | manda N quadros (padrão 100) pela placa de rede IF do PC e confere o eco do diagnóstico ou do firmware de teste | |
 | `./scripts/mkpdf.sh` | gera este manual em PDF | |
 | `python3 scripts/entstat.py ARQ` | estatística simples sobre bytes do `random`. Não valida o gerador | |
 
-### F.7 As medidas de ataque e do PUF
+### F.6 As medidas de ataque e do PUF
 
 Os dois programas pedem bitstreams próprios, que não são o de produção (seção
 29).
@@ -1684,6 +1793,73 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 | `compara A B` | quantos bits diferem entre as respostas de referência de duas medidas |
 | `corretor --ber P [--uniformidade U] [--falha F]` | escolhe o código BCH(255) que corrige a taxa de erro P (%) com probabilidade de falha F (padrão 10⁻⁶), e conta a entropia que sobra com a uniformidade U (padrão 50 %) |
 
+### F.7 Os testbenches
+
+Um testbench é um programa que simula uma parte do circuito, ou o circuito
+inteiro, e confere o que ela faz. Todos rodam pelo `./scripts/sim.sh`
+(F.5). A coluna "Firmware" diz o que roda no processador simulado:
+
+- **sem CPU**: o testbench testa um bloco de hardware sozinho, e faz ele
+  mesmo o papel do processador;
+- **produção**: o circuito inteiro, com o firmware que vai para a placa;
+- **teste**: o circuito inteiro, com um firmware de teste (seção 41.3).
+
+| Testbench | Firmware | O que prova | Teoria |
+|---|---|---|---|
+| **Relógio, reset e placa** | | | |
+| `tb_clk_rst` | sem CPU | o clock sai a 100 MHz, e o reset só termina depois de o clock estabilizar | 24 |
+| `tb_debounce` | sem CPU | o ressalto de um botão não vira um aperto. Um aperto falso seria uma autorização falsa | 45.3 |
+| `tb_seg` | sem CPU | cada estado acende os três dígitos certos no display, com o ponto decimal só quando o dual control está satisfeito | 45.3 |
+| `tb_hsm_top` | produção | a fiação do circuito de topo: LEDs e botões ativos em nível baixo, na polaridade certa | 24 |
+| `tb_soc_silent` | produção | o equipamento não manda nada pela serial sem que alguém pergunte, e está vivo | 45.5 |
+| `tb_uart_frame` | produção | o protocolo do console byte a byte, com CRC calculado pelo testbench, e a cerimônia da LMK com os dois botões | 43.6 |
+| `tb_diag` | sem CPU | o bitstream de diagnóstico da serial: mensagem, eco e LEDs | — |
+| **Coprocessador e algoritmos** | | | |
+| `tb_aes_kat` | sem CPU | o AES-256 contra os 1620 vetores do NIST | 42.1 |
+| `tb_sha256_kat` | sem CPU | o SHA-256 contra 65 mensagens do NIST | 42.2 |
+| `tb_cfs` | sem CPU | os mesmos vetores pelo barramento do processador, e o apagamento da chave expandida | 42.1 |
+| `tb_rsa_mont` | sem CPU | o produto de Montgomery contra inteiros do Python, em tempo constante, e a verificação RSA com vetores do CAVP | 42.4 |
+| `tb_rsa_mr` | teste | o Miller-Rabin aceita o primo e recusa os compostos do CAVP | 42.6 |
+| `tb_tr31_block` | produção | o key block X9.143 em C, no processador real, contra um bloco de terceiros | 43.1 |
+| **Gerador aleatório e ambiente** | | | |
+| `tb_trng_health` | sem CPU | os testes de saúde da fonte reprovam na amostra exata, nem uma antes nem uma depois | 44 |
+| `tb_post_tamper` | produção | a fonte travada reprova o autoteste, e o equipamento vai para `TAMPERED` e recusa comandos | 47 |
+| `tb_xadc` | sem CPU | cada limite de temperatura e de tensão dispara o alarme certo, e o alarme retido sobrevive ao reset | 46.4 |
+| `tb_tamper` | produção | a temperatura sobe sem comando nenhum: a LMK some da flash, o log registra a causa, e o reset não tira o equipamento de `TAMPERED` | 46.4 |
+| `tb_confere` | produção | uma falha imitada na segunda execução: nada sai, o status é de erro, e a chave continua | 46.2 |
+| `tb_glitch` | produção, com o injetor | o injetor de falha solta o pulso de clock na largura e no instante pedidos | 46.3 |
+| `tb_puf` | sem CPU | o experimento do PUF: contador, protocolo e as travas de temperatura | 29 |
+| **Chaves e persistência** | | | |
+| `tb_keystore` | produção | gerar, exportar, reimportar e achar o mesmo KCV; a chave `N` não sai; um bit trocado no bloco é recusado | 43.1 |
+| `tb_zeroize` | produção | o `ZEROIZE` apagou a LMK: a mesma cerimônia dá o mesmo KCV do NIST, sem resíduo | 45.1 |
+| `tb_persist` | produção | desligar e religar: a mesma LMK, os mesmos handles e KCVs, o log contínuo, a cópia antiga quando a nova está corrompida | 45.4 |
+| **Porta host** | | | |
+| `tb_ascii` | produção | os comandos de chave, cifra e MAC; o estado e o uso da chave mandam; nada fica no slot temporário entre comandos | 28 |
+| `tb_rsa` | produção | a verificação de assinatura RSA (`R4`) com um vetor do CAVP | 42.4 |
+| `tb_ecdsa` | produção | o ECDSA P-256: verificação com vetores do CAVP, chave pública fora da curva recusada, assinatura conferida | 42.5 |
+| `tb_tdes` | produção | chaves 3DES duplas e triplas: geração, KCV e o autoteste de primeiro uso | 42.3 |
+| `tb_kek3` | produção | a KEK 3DES por componentes, e a troca de chaves em bloco versão B, com blocos de terceiros | 43.7 |
+| `tb_mac3` | produção | o retail MAC e o 3DES-CBC contra valores publicados | 43.10 |
+| **Pagamento** | | | |
+| `tb_pin` | produção | a tradução de PIN block formato 4: o PIN chega igual, e o bloco muda a cada pedido | 43.2 |
+| `tb_pin0` | produção | o formato 0 e a tradução entre formatos, comparados inteiros com o Python | 43.2 |
+| `tb_pinv` | produção | o offset e o PVV; a tabela de decimalização só vale com o MAC dela | 43.3 |
+| `tb_cvv` | produção | o CVV, o CVV2 e o iCVV contra valores de três fontes | 43.4 |
+| `tb_dukpt` | produção | o DUKPT TDES: o PIN de um terminal e a IPEK, contra o anexo da norma | 43.8 |
+| `tb_dukpt_aes` | produção | o DUKPT AES: o mesmo, com BDK AES-128 e AES-256 | 43.9 |
+| `tb_dukpt_mac` | produção | o MAC e os dados com DUKPT, contra duas fontes | 43.11 |
+| `tb_arqc` | produção | o ARQC e o ARPC, contra duas fontes | 43.12 |
+| **Rede** | | | |
+| `tb_eth_diag` | sem CPU | o bitstream de diagnóstico da Ethernet: o PHY sobe em 100 Mbit/s, e o eco de quadros | 32 |
+| `tb_eth_xbus` | sem CPU | o MAC pelo barramento: filtro de endereço, FCS, quadro máximo, e a busca de instrução recusada | 32 |
+| `tb_eth_soc` | teste | o mesmo caminho pela CPU, com o driver do firmware e o eco de quadros | 32 |
+| `tb_eth_tcp` | teste | a pilha TCP/IP no processador: ARP, `ping`, conexão e eco; a configuração de rede pelo console | 43.13 |
+| `tb_eth_host` | produção | a porta host pela rede, com a cerimônia pelo console ao mesmo tempo | 43.13 |
+| `tb_eth_robusto` | produção | quadros forjados, curtos, gigantes e em rajada não mudam nada | 43.13 |
+
+`tb_hmac_kat` existe só como registro: o HMAC é firmware, não circuito, e é
+testado pelo autoteste do boot (seção 47). A suíte o pula.
+
 ## G. Leitura
 
 ### Normas
@@ -1704,6 +1880,11 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
   da autorização
 - **ISO/IEC 9797-1** — os MACs de cifra de bloco; o algoritmo 3 é o *retail
   MAC* (seção 39.10), a mesma conta do CVV
+- **RFC 791, 793, 826 e 792** — IPv4, TCP, ARP e ICMP; **RFC 1122** — o que
+  uma máquina da rede tem de conferir em cada camada
+- **RFC 6528** — o número de sequência inicial do TCP, imprevisível;
+  **RFC 5961** — as defesas do TCP contra RST e dados injetados por quem
+  está fora da conexão
 
 ### Ataques
 
@@ -1734,6 +1915,13 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 - Bleichenbacher, D. — falsificação de assinaturas RSA com `e = 3` contra
   verificadores que interpretam o enchimento (2006); registro público:
   CVE-2006-4339
+- Bellovin, S. — *Defending Against Sequence Number Attacks*, RFC 1948
+  (1996) — a previsão do número de sequência do TCP, e por que ele tem de
+  ser aleatório
+- dos Santos, D., Dashevskyi, S., Wetzels, J. e Amri, A. — *AMNESIA:33: How
+  TCP/IP Stacks Breed Critical Vulnerabilities in IoT, OT and IT Devices*,
+  Forescout (2020) — as falhas da uIP e de outras três pilhas embarcadas;
+  alerta da CISA ICSA-20-343-01
 
 ### Aritmética
 
@@ -1753,13 +1941,17 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 - **NEORV32** — processador RISC-V em VHDL, `github.com/stnolting/neorv32`
 - **secworks/aes** e **secworks/sha256** — cores criptográficos para a Fase 2
 - **openFPGALoader** — gravação por JTAG
+- **verilog-ethernet** — o MAC Ethernet MII, `github.com/alexforencich/verilog-ethernet`
+- **uIP 1.0** — a pilha TCP/IP, com os patches de `patches/uip/`
+- **scapy** e **libFuzzer** — os testes da pilha
 
 ---
 
 ::: {.fecho}
 
-*Este documento acompanha o repositório `hsm-a7`. A Parte V reflete o estado
-ao fim da Fase 1, validada em hardware. As Partes I a IV são independentes do
-projeto e valem por si.*
+*Este documento acompanha o repositório `hsm-a7`. As Partes V a VIII
+descrevem o equipamento como ele é hoje: fases 1 a 8 fechadas e validadas em
+hardware, e a fase 9 (a porta Ethernet) em andamento. As Partes I a IV são
+independentes do projeto e valem por si.*
 
 :::

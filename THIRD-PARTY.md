@@ -8,7 +8,7 @@ alguma restrição sobre o que o projeto implementa**.
 
 ## Componentes de terceiros
 
-Nenhum deles é *vendorizado*: os três entram como **submódulos git**
+Nenhum deles é *vendorizado*: todos entram como **submódulos git**
 apontando para o repositório original, fixados por tag ou por SHA de commit.
 Este repositório **não redistribui** o código deles — quem clona busca
 direto na fonte.
@@ -18,11 +18,15 @@ direto na fonte.
 | NEORV32 | `github.com/stnolting/neorv32` | BSD-3-Clause | tag `v1.13.3` |
 | AES | `github.com/secworks/aes` | BSD-2-Clause | commit `80dc471` |
 | SHA-256 | `github.com/secworks/sha256` | BSD-2-Clause | commit `837c5cc` |
+| verilog-ethernet (fase 9) | `github.com/alexforencich/verilog-ethernet` | MIT | commit `77320a9` |
+| uIP (fase 9) | `github.com/adamdunkels/uip` | BSD-3-Clause | tag `uip-1-0` |
 
 Copyright dos cores de cripto: Joachim Strömbergson (2013, 2014).
 Copyright do NEORV32: Stephan Nolting e contribuidores.
+Copyright do verilog-ethernet: Alex Forencich (2014-2019).
+Copyright da uIP: Adam Dunkels (2001-2003).
 
-As três licenças são permissivas e compatíveis entre si e com qualquer
+As licenças são permissivas e compatíveis entre si e com qualquer
 licença permissiva que este projeto adote. Todas exigem preservar o aviso de
 copyright — o que a estrutura de submódulo faz sozinha, já que os arquivos
 `LICENSE` originais vêm junto.
@@ -41,20 +45,25 @@ cabeçalho de `fw/src/ecc.c`.
 
 ### Modificações
 
-Duas, ambas no `sha256`, ambas de temporização, ambas em `patches/`:
+Duas no `sha256`, ambas de temporização, e nove na uIP, todas de segurança
+(fase 9), todas em `patches/`:
 
 ```
 patches/sha256/0001-w-mem-registrado.patch
 patches/sha256/0002-k-constants-registrado.patch
+patches/uip/0001 ... 0009        as falhas do AMNESIA:33 e outras, ver doc/fase9-notas.md
 ```
+
+Os da uIP são aplicados por `scripts/uip-prep.sh` numa cópia em `build/uip/`.
 
 Cada patch declara no cabeçalho a origem, o commit do upstream e o motivo.
 Eles são **aplicados sobre uma cópia** em `build/patched/` por
 `scripts/apply-patches.sh`; `third_party/` permanece byte a byte igual ao
 upstream, e o script falha se não estiver. Ver `doc/submodulos.md`.
 
-A BSD-2-Clause permite modificar e redistribuir mantendo o aviso de
-copyright, que os arquivos modificados preservam.
+A BSD-2-Clause e a BSD-3-Clause permitem modificar e redistribuir mantendo o
+aviso de copyright, que os arquivos modificados preservam. O
+`verilog-ethernet` entra sem modificação.
 
 ---
 

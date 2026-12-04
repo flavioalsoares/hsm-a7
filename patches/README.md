@@ -18,3 +18,11 @@ precisa de patch.
 Antes de adicionar o primeiro, ler `doc/submodulos.md` — a escada de decisão
 coloca patch só no degrau 2, e configuração via wrapper resolve a maioria dos
 casos.
+
+## `patches/uip/` (fase 9, etapa 9.3)
+
+Firmware, não RTL: a pilha uIP 1.0 (`third_party/uip`). Aplicados por
+`scripts/uip-prep.sh` numa cópia em `build/uip/`, que o `fw/Makefile` chama.
+Corrigem falhas publicadas (AMNESIA:33) e defeitos achados no teste. Cada um
+tem um caso em `host/test_pilha.py`, e `--sem-patch` prova que o caso pega o
+defeito. Ver `doc/fase9-notas.md`, etapa 9.3.
