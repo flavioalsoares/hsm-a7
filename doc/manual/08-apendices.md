@@ -1759,6 +1759,7 @@ Linux e a confere contra o TCP do sistema. Nenhuma placa participa.
 | `python3 scripts/mkkat.py` | gera `fw/include/kat_vectors.h` a partir de `vectors/` | |
 | `./scripts/fetch-vectors.sh [--check]` | baixa os vetores das fontes e confere o hash. `--check` só confere o que já está no repositório | |
 | `make -C fw HSM_TESTE_ETH=1 image` | o firmware de teste da rede: a pilha TCP/IP e o eco na porta 1500. Não é o de produção | |
+| `make -C fw HSM_TESTE_MR=1 image` | o firmware de teste da primalidade: depois do boot, testa três números do CAVP com o Miller-Rabin. Não é o de produção (seção 41.3) | |
 | `vivado -mode batch -source scripts/build-eth-diag.tcl` | o bitstream de diagnóstico da Ethernet, sem CPU: ecoa quadros e escreve o estado na UART | |
 | `sudo python3 scripts/eth_diag.py IF [-n N]` | manda N quadros (padrão 100) pela placa de rede IF do PC e confere o eco do diagnóstico ou do firmware de teste | |
 | `./scripts/mkpdf.sh` | gera este manual em PDF | |
@@ -1791,6 +1792,73 @@ Os dois programas pedem bitstreams próprios, que não são o de produção (se�
 | `deriva BASE MEDIDA` | a taxa de bits errados contra a medida de referência, por nível de carga |
 | `compara A B` | quantos bits diferem entre as respostas de referência de duas medidas |
 | `corretor --ber P [--uniformidade U] [--falha F]` | escolhe o código BCH(255) que corrige a taxa de erro P (%) com probabilidade de falha F (padrão 10⁻⁶), e conta a entropia que sobra com a uniformidade U (padrão 50 %) |
+
+### F.7 Os testbenches
+
+Um testbench é um programa que simula uma parte do circuito, ou o circuito
+inteiro, e confere o que ela faz. Todos rodam pelo `./scripts/sim.sh`
+(F.5). A coluna "Firmware" diz o que roda no processador simulado:
+
+- **sem CPU**: o testbench testa um bloco de hardware sozinho, e faz ele
+  mesmo o papel do processador;
+- **produção**: o circuito inteiro, com o firmware que vai para a placa;
+- **teste**: o circuito inteiro, com um firmware de teste (seção 41.3).
+
+| Testbench | Firmware | O que prova | Teoria |
+|---|---|---|---|
+| **Relógio, reset e placa** | | | |
+| `tb_clk_rst` | sem CPU | o clock sai a 100 MHz, e o reset só termina depois de o clock estabilizar | 24 |
+| `tb_debounce` | sem CPU | o ressalto de um botão não vira um aperto. Um aperto falso seria uma autorização falsa | 45.3 |
+| `tb_seg` | sem CPU | cada estado acende os três dígitos certos no display, com o ponto decimal só quando o dual control está satisfeito | 45.3 |
+| `tb_hsm_top` | produção | a fiação do circuito de topo: LEDs e botões ativos em nível baixo, na polaridade certa | 24 |
+| `tb_soc_silent` | produção | o equipamento não manda nada pela serial sem que alguém pergunte, e está vivo | 45.5 |
+| `tb_uart_frame` | produção | o protocolo do console byte a byte, com CRC calculado pelo testbench, e a cerimônia da LMK com os dois botões | 43.6 |
+| `tb_diag` | sem CPU | o bitstream de diagnóstico da serial: mensagem, eco e LEDs | — |
+| **Coprocessador e algoritmos** | | | |
+| `tb_aes_kat` | sem CPU | o AES-256 contra os 1620 vetores do NIST | 42.1 |
+| `tb_sha256_kat` | sem CPU | o SHA-256 contra 65 mensagens do NIST | 42.2 |
+| `tb_cfs` | sem CPU | os mesmos vetores pelo barramento do processador, e o apagamento da chave expandida | 42.1 |
+| `tb_rsa_mont` | sem CPU | o produto de Montgomery contra inteiros do Python, em tempo constante, e a verificação RSA com vetores do CAVP | 42.4 |
+| `tb_rsa_mr` | teste | o Miller-Rabin aceita o primo e recusa os compostos do CAVP | 42.6 |
+| `tb_tr31_block` | produção | o key block X9.143 em C, no processador real, contra um bloco de terceiros | 43.1 |
+| **Gerador aleatório e ambiente** | | | |
+| `tb_trng_health` | sem CPU | os testes de saúde da fonte reprovam na amostra exata, nem uma antes nem uma depois | 44 |
+| `tb_post_tamper` | produção | a fonte travada reprova o autoteste, e o equipamento vai para `TAMPERED` e recusa comandos | 47 |
+| `tb_xadc` | sem CPU | cada limite de temperatura e de tensão dispara o alarme certo, e o alarme retido sobrevive ao reset | 46.4 |
+| `tb_tamper` | produção | a temperatura sobe sem comando nenhum: a LMK some da flash, o log registra a causa, e o reset não tira o equipamento de `TAMPERED` | 46.4 |
+| `tb_confere` | produção | uma falha imitada na segunda execução: nada sai, o status é de erro, e a chave continua | 46.2 |
+| `tb_glitch` | produção, com o injetor | o injetor de falha solta o pulso de clock na largura e no instante pedidos | 46.3 |
+| `tb_puf` | sem CPU | o experimento do PUF: contador, protocolo e as travas de temperatura | 29 |
+| **Chaves e persistência** | | | |
+| `tb_keystore` | produção | gerar, exportar, reimportar e achar o mesmo KCV; a chave `N` não sai; um bit trocado no bloco é recusado | 43.1 |
+| `tb_zeroize` | produção | o `ZEROIZE` apagou a LMK: a mesma cerimônia dá o mesmo KCV do NIST, sem resíduo | 45.1 |
+| `tb_persist` | produção | desligar e religar: a mesma LMK, os mesmos handles e KCVs, o log contínuo, a cópia antiga quando a nova está corrompida | 45.4 |
+| **Porta host** | | | |
+| `tb_ascii` | produção | os comandos de chave, cifra e MAC; o estado e o uso da chave mandam; nada fica no slot temporário entre comandos | 28 |
+| `tb_rsa` | produção | a verificação de assinatura RSA (`R4`) com um vetor do CAVP | 42.4 |
+| `tb_ecdsa` | produção | o ECDSA P-256: verificação com vetores do CAVP, chave pública fora da curva recusada, assinatura conferida | 42.5 |
+| `tb_tdes` | produção | chaves 3DES duplas e triplas: geração, KCV e o autoteste de primeiro uso | 42.3 |
+| `tb_kek3` | produção | a KEK 3DES por componentes, e a troca de chaves em bloco versão B, com blocos de terceiros | 43.7 |
+| `tb_mac3` | produção | o retail MAC e o 3DES-CBC contra valores publicados | 43.10 |
+| **Pagamento** | | | |
+| `tb_pin` | produção | a tradução de PIN block formato 4: o PIN chega igual, e o bloco muda a cada pedido | 43.2 |
+| `tb_pin0` | produção | o formato 0 e a tradução entre formatos, comparados inteiros com o Python | 43.2 |
+| `tb_pinv` | produção | o offset e o PVV; a tabela de decimalização só vale com o MAC dela | 43.3 |
+| `tb_cvv` | produção | o CVV, o CVV2 e o iCVV contra valores de três fontes | 43.4 |
+| `tb_dukpt` | produção | o DUKPT TDES: o PIN de um terminal e a IPEK, contra o anexo da norma | 43.8 |
+| `tb_dukpt_aes` | produção | o DUKPT AES: o mesmo, com BDK AES-128 e AES-256 | 43.9 |
+| `tb_dukpt_mac` | produção | o MAC e os dados com DUKPT, contra duas fontes | 43.11 |
+| `tb_arqc` | produção | o ARQC e o ARPC, contra duas fontes | 43.12 |
+| **Rede** | | | |
+| `tb_eth_diag` | sem CPU | o bitstream de diagnóstico da Ethernet: o PHY sobe em 100 Mbit/s, e o eco de quadros | 32 |
+| `tb_eth_xbus` | sem CPU | o MAC pelo barramento: filtro de endereço, FCS, quadro máximo, e a busca de instrução recusada | 32 |
+| `tb_eth_soc` | teste | o mesmo caminho pela CPU, com o driver do firmware e o eco de quadros | 32 |
+| `tb_eth_tcp` | teste | a pilha TCP/IP no processador: ARP, `ping`, conexão e eco; a configuração de rede pelo console | 43.13 |
+| `tb_eth_host` | produção | a porta host pela rede, com a cerimônia pelo console ao mesmo tempo | 43.13 |
+| `tb_eth_robusto` | produção | quadros forjados, curtos, gigantes e em rajada não mudam nada | 43.13 |
+
+`tb_hmac_kat` existe só como registro: o HMAC é firmware, não circuito, e é
+testado pelo autoteste do boot (seção 47). A suíte o pula.
 
 ## G. Leitura
 

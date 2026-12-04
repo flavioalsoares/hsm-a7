@@ -124,6 +124,78 @@ aparece com todos os sinais à vista.
 <figcaption>Figura 41.2 — Os quatro lugares onde se testa. Cada um cobre o que os outros não alcançam.</figcaption>
 </figure>
 
+### 41.3 O firmware de teste
+
+Quase todo testbench do circuito roda o **firmware de produção**: o mesmo
+binário que vai para a placa. O testbench faz o papel do operador e do host,
+manda comandos e confere as respostas. A lista completa está no apêndice
+F.7.
+
+Três testbenches não podem fazer isso, porque o que eles testam não é
+alcançado por um comando dentro do tempo da simulação:
+
+- **O teste de primalidade.** A geração de um par RSA (`R0`) procura dois
+  primos de 1024 bits. Ela sorteia candidatos e testa cada um com o
+  Miller-Rabin (seção 42.6), até achar um primo. Na placa, isso leva de 13 a
+  44 s. A simulação anda cerca de 12 s por milissegundo simulado, e 44 s
+  simulados custariam cerca de 6 dias. O Miller-Rabin não tem comando
+  próprio: ele só roda dentro do `R0`.
+- **O MAC Ethernet pela CPU** (etapa 9.2) e **a pilha TCP/IP** (etapa 9.3).
+  Eles foram testados antes de existir a porta host, o primeiro serviço de
+  rede da produção. Sem um serviço, não há o que mandar pela rede.
+
+A solução é um **firmware de teste**: o código de produção, mais umas poucas
+linhas que só entram quando se compila com uma opção. Essas linhas chamam a
+função testada depois do boot e escrevem o resultado na serial. O testbench
+lê a serial e confere.
+
+| Variante | Testbench | O que as linhas a mais fazem |
+|---|---|---|
+| `HSM_TESTE_MR=1` | `tb_rsa_mr` | testam três números do vetor de primalidade do CAVP, um primo e dois compostos, e escrevem o veredito de cada um. O primo tem de passar nas 5 rodadas, e os compostos têm de ser recusados |
+| `HSM_TESTE_ETH=1` | `tb_eth_soc` | devolvem cada quadro Ethernet de um tipo reservado a teste (EtherType `0x88B5`) com os endereços trocados. Antes, provocam pela CPU os acessos que o decodificador do barramento tem de recusar |
+| `HSM_TESTE_ETH=1` | `tb_eth_tcp` | ligam a pilha TCP/IP com um serviço de eco na porta 1500: o que chega pela conexão volta igual |
+
+<figure class="fig">
+<svg viewBox="0 0 680 230" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxv" x="230" y="90" width="220" height="70"/><text x="340" y="114" text-anchor="middle" class="tb">código de produção</text><text x="340" y="132" text-anchor="middle" class="ts">Miller-Rabin, driver do MAC, pilha</text><text x="340" y="148" text-anchor="middle" class="ts">o mesmo nos dois firmwares</text>
+<rect class="cx" x="10" y="20" width="200" height="60"/><text x="110" y="44" text-anchor="middle" class="tb">firmware de produção</text><text x="110" y="62" text-anchor="middle" class="ts">um comando chama: R0, porta host</text>
+<rect class="cxa" x="470" y="20" width="200" height="60"/><text x="570" y="44" text-anchor="middle" class="tb">firmware de teste</text><text x="570" y="62" text-anchor="middle" class="ts">linhas a mais chamam, no boot</text>
+<line class="ln" x1="160" y1="80" x2="250" y2="88" marker-end="url(#seta)"/>
+<line class="ln" x1="520" y1="80" x2="430" y2="88" marker-end="url(#seta)"/>
+<rect class="cx" x="10" y="160" width="200" height="50"/><text x="110" y="182" text-anchor="middle" class="ts">vai para a placa</text><text x="110" y="198" text-anchor="middle" class="ts">hash conferido pelo hsmtool build</text>
+<rect class="cxa" x="470" y="160" width="200" height="50"/><text x="570" y="182" text-anchor="middle" class="ts">só na simulação</text><text x="570" y="198" text-anchor="middle" class="ts">resultado escrito na serial</text>
+<line class="ln" x1="110" y1="80" x2="110" y2="158" marker-end="url(#seta)"/>
+<line class="ln" x1="570" y1="80" x2="570" y2="158" marker-end="url(#seta)"/>
+</svg>
+<figcaption>Figura 41.3 — O firmware de teste muda quem chama, e não o que é chamado.</figcaption>
+</figure>
+
+Três regras fazem isso valer como teste:
+
+- **O código testado é o de produção.** Muda só quem o chama. Se o firmware
+  de teste tivesse a sua própria cópia do Miller-Rabin, o teste provaria a
+  cópia.
+- **O caminho até o código é provado em outro lugar.** O `tb_rsa_mr` prova o
+  Miller-Rabin, e não o `R0`. O `R0` inteiro é provado na placa: o
+  equipamento gera pares, e um programa independente confere as assinaturas
+  feitas com eles (seção 48.1). A pilha da produção é provada pelos
+  testbenches da porta host (`tb_eth_host`, `tb_eth_robusto`).
+- **O firmware de teste nunca é o da placa.** As linhas a mais são um caminho
+  de execução que não passa pela tabela de comandos, pela checagem de
+  estado nem pelo log. Num equipamento entregue, código de teste esquecido
+  é um caminho que ninguém audita. A memória de código do firmware de teste
+  tem outro SHA-256, e o `hsmtool build` acusaria a troca na placa.
+
+Na suíte, os três rodam sozinhos, depois de todos os outros. O firmware é
+parte da imagem compilada que todos os testbenches compartilham, e trocá-lo
+com outros testbenches rodando mudaria o firmware deles no meio da
+simulação. Depois dos três, a imagem de produção volta.
+
+O mesmo vale para os **bitstreams de bancada**: os de diagnóstico, sem CPU
+(o da serial e o da Ethernet, seção 32), o do injetor de falha (seção 46.3)
+e o do PUF (seção 29). Cada um tem o seu testbench, e nenhum é o de
+produção.
+
 ## 42. Testes de resposta conhecida
 
 Um **KAT** (*Known Answer Test*) dá uma entrada e cobra a saída exata.
@@ -136,6 +208,10 @@ NIST são desenhados para que cada parte do algoritmo seja exercitada por
 algum vetor.
 
 ### 42.1 AES-256
+
+**O que é.** O AES é a cifra de bloco padrão. Ele transforma um bloco de 16 bytes em outro, sob uma chave de 32 bytes, e a mesma chave desfaz a transformação. Aqui ele protege quase tudo: o key block, os dados do `C0`, o gerador aleatório e o KCV. Fica no coprocessador (seção 25).
+
+**Como é testado.**
 
 1620 vetores: 405 em cada combinação de modo (ECB, CBC) e direção. São
 quatro famílias, e cada uma procura um tipo de erro:
@@ -156,7 +232,17 @@ através do mapa de registradores do coprocessador. O segundo nível pega um
 erro que o primeiro não vê: um núcleo certo atrás de um barramento com a
 ordem das palavras invertida dá resultados perfeitamente errados.
 
+**Onde roda.**
+
+- na simulação: `tb_aes_kat` (o núcleo, 1620 vetores) e `tb_cfs` (os mesmos vetores pelo barramento)
+- no boot: o autoteste (seção 47)
+- na placa: `hsmhost.py confere`, com o PC refazendo o AES de cada volta
+
 ### 42.2 SHA-256, HMAC, CMAC e o gerador determinístico
+
+**O que é.** O SHA-256 é uma função de hash: reduz uma mensagem de qualquer tamanho a 32 bytes, e ninguém consegue achar duas mensagens com o mesmo resultado. O HMAC e o CMAC são MACs: um código que só quem tem a chave calcula, e que denuncia uma mensagem alterada (seção 8). O gerador determinístico (CTR_DRBG) estica a entropia da fonte física em quantos bytes aleatórios forem pedidos (seção 10).
+
+**Como é testado.**
 
 - **SHA-256:** 65 mensagens, de 0 a 512 bits. O ponto delicado do SHA é o
   **enchimento**: a mensagem recebe um bit 1, zeros, e o tamanho em 64 bits.
@@ -181,7 +267,18 @@ ordem das palavras invertida dá resultados perfeitamente errados.
   chamadas. Isso testa o algoritmo do gerador, e não a qualidade da
   entropia, que é assunto da seção 44.
 
+**Onde roda.**
+
+- no PC: `test_cmac_tdes.py` (o CMAC-TDES, contra a biblioteca `cryptography`)
+- na simulação: `tb_sha256_kat` (o núcleo) e `tb_cfs` (pelo barramento). O HMAC, o CMAC-AES e o gerador rodam no autoteste, e o autoteste roda no boot de todo testbench do circuito inteiro
+- no boot: o autoteste
+- na placa: `hsmtool.py post`, e `hsmhost.py confere`, com o PC refazendo o CMAC
+
 ### 42.3 DES e 3DES
+
+**O que é.** O DES é a cifra de bloco antiga: blocos de 8 bytes e chave de 56 bits. O 3DES aplica o DES três vezes, com duas ou três chaves diferentes. O mercado de pagamento ainda o usa (seção 39).
+
+**Como é testado.**
 
 O DES é feito de tabelas: duas permutações, uma expansão, oito caixas S e o
 escalonamento de chave (seção 39.2). Um número errado numa tabela dá uma
@@ -202,7 +299,18 @@ O autoteste do equipamento leva 25 deles: os 19 de substituição, porque uma
 caixa S errada é o defeito mais provável de uma tabela copiada, e seis
 mensagens.
 
+**Onde roda.**
+
+- no PC: `test_des.py` (os 1000 vetores, no C e no Python)
+- na simulação: `tb_tdes` (as chaves e o autoteste de primeiro uso) e `tb_mac3` (um vetor CBC do NIST)
+- no boot: o autoteste de primeiro uso, com 25 vetores
+- na placa: `hsmhost.py tdes-confere`
+
 ### 42.4 RSA
+
+**O que é.** O RSA usa um par de chaves: a privada assina, e a pública confere a assinatura. A conta é uma exponenciação com números de 2048 bits, feita no coprocessador pelo produto de Montgomery (seção 30).
+
+**Como é testado.**
 
 **Verificar.** O vetor dá `n`, `e`, a mensagem e a assinatura `S`. O teste
 calcula `S^e mod n` e exige o bloco PKCS#1 v1.5 inteiro (seção 30). Um
@@ -230,7 +338,17 @@ testado sozinho contra inteiros do Python, com os casos de borda: 0, 1,
 `n − 1`, e `R mod n`. São os valores em que a subtração final decide o
 resultado.
 
+**Onde roda.**
+
+- na simulação: `tb_rsa_mont` (o multiplicador, o tempo constante e a verificação com vetores do CAVP) e `tb_rsa` (o comando `R4`)
+- no boot: a verificação; a assinatura, no primeiro uso
+- na placa: `hsmhost.py rsa-cavp` e `rsa-confere`
+
 ### 42.5 ECDSA
+
+**O que é.** O ECDSA faz o mesmo que o RSA, assinar e conferir, sobre uma curva elíptica (a P-256). A chave privada tem 32 bytes em vez de 256. Cada assinatura usa um número secreto `k` novo (seção 30).
+
+**Como é testado.**
 
 **Verificar.** Os vetores do CAVP vêm com o veredito: válido, ou inválido
 com a causa (mensagem, `r`, `s` ou chave pública alterados). O teste exige o
@@ -255,11 +373,34 @@ exceção da soma de pontos (pontos iguais, pontos opostos, escalar zero).
 da curva e coordenadas fora da faixa. O equipamento tem de recusá-los antes
 de qualquer conta.
 
+**Onde roda.**
+
+- no PC: `test_ecc.py` (52 vetores do CAVP e os casos de borda, com o coprocessador imitado em C)
+- na simulação: `tb_ecdsa`
+- no boot: o autoteste de primeiro uso
+- na placa: `hsmhost.py ecdsa-cavp` e `ecdsa-confere`
+
 ### 42.6 Primalidade
 
-O teste de Miller-Rabin (seção 30) tem resposta conhecida: o CAVP dá
-números primos e números compostos escolhidos. O firmware tem de aceitar o
-primo e recusar os compostos.
+**O que é.** Uma chave RSA nasce de dois primos grandes, de 1024 bits cada.
+Não há fórmula que produza um primo desse tamanho. O equipamento sorteia um
+número ímpar e pergunta se ele é primo. Se não for, sorteia outro. Dividir o
+candidato por todos os números até a raiz dele levaria mais tempo que a idade
+do universo. O **teste de Miller-Rabin** responde à pergunta com algumas
+exponenciações.
+
+Cada rodada escolhe uma base `b` ao acaso e faz uma conta com ela. Um primo
+passa em toda rodada, com qualquer base. Um número composto é pego por pelo
+menos três de cada quatro bases. Então, um candidato que passa em várias
+rodadas seguidas é primo com probabilidade muito alta, mas nunca certa. A
+conta de cada rodada, com o exemplo do 561, está na seção 30, "Gerar a
+chave: procurar primos".
+
+**Como é testado.** O teste tem resposta conhecida: o CAVP dá números primos
+e números compostos escolhidos. O firmware tem de aceitar o primo e recusar
+os compostos. Como o Miller-Rabin não tem comando próprio, o `tb_rsa_mr` usa
+o firmware de teste da seção 41.3. Na placa, o teste roda dentro de cada
+`R0`, e as assinaturas feitas com o par gerado são conferidas fora.
 
 A conta do erro é a parte interessante. Cada rodada de Miller-Rabin deixa
 passar um composto com chance de no máximo `1/4`. Com 5 rodadas, o pior caso
@@ -270,6 +411,11 @@ composto que engana 5 rodadas é menor que `2⁻¹¹²` (Damgård, Landrock e
 Pomerance, 1993). A garantia é sobre a média dos candidatos, e só vale
 porque o candidato vem de um gerador aleatório aprovado.
 
+**Onde roda.**
+
+- na simulação: `tb_rsa_mr`, com o firmware de teste (seção 41.3)
+- na placa: dentro de cada `R0`, pelo `hsmhost.py rsa-confere` e `pkcs8-confere`
+
 ## 43. Testes de formato e de protocolo
 
 Um formato não é uma função matemática: é um acordo sobre a posição dos
@@ -277,6 +423,10 @@ bytes. Não existe "resposta certa" calculável, só a norma. Os testes de
 formato usam as outras três referências da seção 41.
 
 ### 43.1 O key block
+
+**O que é.** O key block (X9.143) é o envelope de uma chave fora do equipamento. Ele leva a chave cifrada, um cabeçalho que diz para que ela serve, e um MAC que cobre os dois. Sem a LMK, ninguém o abre nem o altera (seção 8).
+
+**Como é testado.**
 
 - **O vetor de terceiros** prova o caminho de **abrir**: derivar as
   subchaves, decifrar e conferir o MAC, contra um bloco que este projeto não
@@ -313,7 +463,18 @@ Python. Um teste gera 100 chaves no equipamento, exporta, abre no Python, e
 faz o caminho inverso. Se uma das duas leu a norma errado, as duas discordam
 no primeiro bloco: a discordância num formato é sistemática, e não rara.
 
+**Onde roda.**
+
+- no PC: `test_tr31.py` (o vetor de terceiros, um bit trocado em cada posição, blocos malformados)
+- na simulação: `tb_tr31_block` (o C no processador real), `tb_keystore` e `tb_ascii`
+- no boot: o autoteste abre o vetor e recusa o bloco adulterado
+- na placa: `hsmhost.py confere`, com o PC abrindo os blocos com a LMK
+
 ### 43.2 O PIN block
+
+**O que é.** O PIN do portador nunca viaja sozinho. Ele vai misturado com o número do cartão num bloco de 8 ou 16 bytes, cifrado: o PIN block. Este equipamento usa os formatos 0 (3DES) e 4 (AES) (seção 33). Traduzir é abrir o bloco sob uma chave e fechá-lo sob outra, sem o PIN sair do equipamento (seção 34).
+
+**Como é testado.**
 
 - Os três valores de terceiros cobrem o campo do PIN, o campo do PAN e um
   bloco cifrado completo.
@@ -372,7 +533,17 @@ conhecido do formato, e não um defeito do equipamento. Ele existe para o
 número do manual sair de um programa, e para acusar se uma mudança no código
 alterar o que o veredito revela.
 
+**Onde roda.**
+
+- no PC: `test_pinblock.py`
+- na simulação: `tb_pin` (formato 4) e `tb_pin0` (formato 0 e a tradução entre formatos)
+- na placa: `hsmhost.py pin-confere`
+
 ### 43.3 A verificação de PIN
+
+**O que é.** O emissor confere o PIN sem guardá-lo. Ele guarda só um número derivado do PIN, o offset ou o PVV, calculado com uma chave de verificação. Na transação, o equipamento refaz a conta com o PIN que chegou e compara (seção 35).
+
+**Como é testado.**
 
 O método do offset e o PVV estão em norma paga e em documentação de
 bandeira. A referência é de terceiros: 24 valores de uma biblioteca aberta,
@@ -434,7 +605,17 @@ dupla execução é testada nos comandos da fase 6.
 em média) é do relatório de Bond e Zieliński, citado na seção 35.3. O
 equipamento é testado pela defesa: tabela sem MAC não entra.
 
+**Onde roda.**
+
+- no PC: `test_pinverif.py`
+- na simulação: `tb_pinv`
+- na placa: `hsmhost.py pinv-confere`; com `--tabela`, a tabela autorizada com os botões
+
 ### 43.4 O CVV
+
+**O que é.** O CVV são três dígitos calculados do número do cartão, da validade e do código de serviço, com uma chave do emissor. Há um para a tarja (CVV), um para o verso (CVV2) e um para o chip (iCVV) (seção 36).
+
+**Como é testado.**
 
 O método está em documentação de bandeira, sem vetor oficial público. A
 referência é de terceiros: 7 valores de **três** bibliotecas abertas e
@@ -497,7 +678,17 @@ liga o CVV ao MAC de 3DES da etapa 8.9.
 é simples (500 pedidos em média), e o controle é de fora do equipamento.
 O veredito duplo, como na seção 43.3, não tem teste que o dispare.
 
+**Onde roda.**
+
+- no PC: `test_cvv.py`
+- na simulação: `tb_cvv`
+- na placa: `hsmhost.py cvv-confere`
+
 ### 43.5 O PKCS#8
+
+**O que é.** O PKCS#8 é o formato padrão de uma chave privada, RSA ou de curva, em bytes DER. Aqui ele é o conteúdo do key block de uma chave assimétrica. É o que permite trocar essas chaves com outro software (seção 30).
+
+**Como é testado.**
 
 A codificação da chave privada é conferida contra uma biblioteca
 independente, nos dois sentidos, e byte a byte: o que o firmware monta tem
@@ -513,7 +704,17 @@ Um byte alterado dentro do **valor** de um inteiro não é recusado, e não
 tem como ser: o resultado é outra chave, bem formada. Quem protege o valor é
 o MAC do key block, que cobre o PKCS#8 inteiro.
 
+**Onde roda.**
+
+- no PC: `test_pkcs8.py`, contra a biblioteca `cryptography`
+- na simulação: `tb_ecdsa`, que assina com uma chave do CAVP embrulhada em PKCS#8
+- na placa: `hsmhost.py pkcs8-confere`
+
 ### 43.6 O enquadramento da serial
+
+**O que é.** Cada mensagem do console vai num envelope: o tamanho, o comando, os dados e um CRC-32, que denuncia bytes corrompidos no cabo (apêndice B).
+
+**Como é testado.**
 
 Cada mensagem do console leva um CRC-32. Um CRC de 32 bits detecta toda
 rajada de erros de até 32 bits, e deixa passar um erro aleatório com chance
@@ -526,7 +727,17 @@ errado, opcode desconhecido, mensagem maior que o limite, mensagem que para
 no meio. Depois de cada um, um `PING` tem de responder: o equipamento se
 recupera, e não trava.
 
+**Onde roda.**
+
+- no PC: `hsmtool.py selftest` (o codec) e `test_hsmtool.py` (o transporte, contra um modelo do equipamento)
+- na simulação: `tb_uart_frame`, com o CRC calculado pelo testbench
+- na placa: todo comando do console; o primeiro passo da regressão é um `ping`
+
 ### 43.7 O key block versão B (KEK 3DES)
+
+**O que é.** É o mesmo envelope da seção 43.1, com 3DES no lugar do AES. Ele serve para trocar chaves com uma instituição que só tem 3DES (seção 39.9).
+
+**Como é testado.**
 
 A versão B é o formato da seção 43.1 com 3DES no lugar do AES (seção
 39.9). Os testes repetem os da versão D, com números próprios.
@@ -587,7 +798,18 @@ conversa com o equipamento de um parceiro real: a referência é uma
 biblioteca aberta, e não a norma, que é paga. E as versões A e C, que o
 equipamento não faz.
 
+**Onde roda.**
+
+- no PC: `test_tr31b.py` e `test_cmac_tdes.py`
+- na simulação: `tb_kek3`
+- no boot: o autoteste de primeiro uso do 3DES abre um bloco versão B
+- na placa: `hsmhost.py tdes-confere`
+
 ### 43.8 O DUKPT TDES
+
+**O que é.** No DUKPT, cada transação do terminal usa uma chave diferente. A chave sai de uma chave-mãe (a BDK) e de um contador (o KSN). Quem rouba a chave de uma transação não abre as outras (seção 37).
+
+**Como é testado.**
 
 O DUKPT da seção 37.2 é uma conta determinística: a BDK e o KSN dão sempre
 a mesma chave. Por isso há valor esperado para cada passo, e os testes
@@ -650,7 +872,18 @@ faz o mesmo a cada volta.
 no erro. Que o equipamento conversa com um terminal real. Os MACs e a
 cifra de dados com chave DUKPT estão na seção 43.11.
 
+**Onde roda.**
+
+- no PC: `test_dukpt.py`
+- na simulação: `tb_dukpt`
+- no boot: o autoteste de primeiro uso do 3DES refaz uma IPEK e uma transação
+- na placa: `hsmhost.py dukpt-confere`
+
 ### 43.9 O DUKPT AES
+
+**O que é.** É o DUKPT da seção 43.8 com AES, como a norma nova pede (seção 37.3).
+
+**Como é testado.**
 
 O DUKPT AES da seção 37.3 também é uma conta determinística, e os testes
 seguem o molde da seção 43.8.
@@ -710,7 +943,18 @@ publicado refeito sob ela, e a chave de PIN AES-256 da mesma transação.
 conta é a da norma, e não a da transcrição; que o equipamento conversa com
 um terminal real. O MAC e os dados com DUKPT estão na seção 43.11.
 
+**Onde roda.**
+
+- no PC: `test_dukpt.py`
+- na simulação: `tb_dukpt_aes`
+- no boot: o autoteste de primeiro uso do AES-128 e do DUKPT AES
+- na placa: `hsmhost.py dukpt-confere`
+
 ### 43.10 O retail MAC e os dados com 3DES
+
+**O que é.** O retail MAC é o MAC de mensagem feito com DES e 3DES, o que as mensagens de pagamento usam. Os dados vão cifrados em 3DES-CBC (seção 39.10).
+
+**Como é testado.**
 
 O retail MAC da seção 39.10 não tem vetor oficial público: a ISO/IEC 9797-1
 e a X9.19 são pagas. Desde a etapa 8.9, um valor de terceiros só entra com
@@ -761,7 +1005,18 @@ embrulhadas sob a LMK, e pede:
 duas fontes: as duas podem ter lido a norma do mesmo jeito errado. Duas
 fontes independentes tornam isso menos provável, e não impossível.
 
+**Onde roda.**
+
+- no PC: `test_retail_mac.py`
+- na simulação: `tb_mac3`
+- no boot: dois retail MACs publicados, no autoteste de primeiro uso do 3DES
+- na placa: `hsmhost.py tdes-confere`
+
 ### 43.11 O MAC e os dados com DUKPT
+
+**O que é.** Com DUKPT, o terminal autentica e cifra a mensagem com chaves da transação. O equipamento do adquirente confere o pedido, decifra os dados e autentica a resposta (seção 37.4).
+
+**Como é testado.**
 
 Os valores de terceiros vêm de **duas fontes**, fixadas por commit e por
 hash: o `openemv/dukpt` (as mesmas transações da seção 43.8) e o
@@ -797,7 +1052,18 @@ cifra a resposta. Um CMAC com um caractere trocado tem de dar `01`. E quatro
 recusas: contador zero (`16`), chave de trabalho `3` (`16`), chave de zona no
 lugar da BDK (`11`) e dados que não são múltiplos de 8 (`15`).
 
+**Onde roda.**
+
+- no PC: `test_dukpt.py`
+- na simulação: `tb_dukpt_mac`
+- no boot: o MAC de pedido de uma transação, no autoteste do 3DES; o MAC e os dados de uma transação, no do DUKPT AES
+- na placa: `hsmhost.py dukpt-confere`
+
 ### 43.12 O ARQC e o ARPC
+
+**O que é.** O chip do cartão autentica cada transação com um criptograma, o ARQC, sob uma chave só dele. O emissor confere o ARQC e responde com outro, o ARPC, que o chip confere (seção 40).
+
+**Como é testado.**
 
 Os valores de terceiros vêm de **duas fontes**, fixadas por commit e por
 hash: o `pyemv`, uma biblioteca em Python, e o jPOS, em Java. As duas **não
@@ -834,7 +1100,18 @@ aberta pela LMK de desenvolvimento, calcula o ARQC em Python, e o HSM confere
 e devolve o ARPC. Ele também leva ao equipamento os casos das duas fontes que
 trazem o ATC.
 
+**Onde roda.**
+
+- no PC: `test_emv.py`
+- na simulação: `tb_arqc`
+- no boot: o autoteste de primeiro uso do 3DES tem um ARQC
+- na placa: `hsmhost.py arqc-confere`
+
 ### 43.13 A pilha TCP/IP
+
+**O que é.** A pilha TCP/IP é o software que fala o protocolo da rede. Ela responde ao ARP e ao `ping`, abre conexões e entrega os bytes em ordem (seção 32.3).
+
+**Como é testado.**
 
 Os testes das seções anteriores conferem uma conta contra um valor conhecido.
 Uma pilha TCP/IP não tem um valor certo para conferir: ela tem de responder
@@ -919,6 +1196,12 @@ tempo real lá, e 5 s simulados custariam cerca de 30 horas; 60 s, cerca de
 duas semanas. É um caso em que
 a placa prova o que a simulação não alcança, e o PC prova a lógica antes.
 
+**Onde roda.**
+
+- no PC: `test_pilha.py` (com e sem os patches), `fuzz_pilha.py`, e `scripts/pilha_tap.py`, contra o TCP do Linux
+- na simulação: `tb_eth_xbus` (o MAC sem CPU), `tb_eth_soc` e `tb_eth_tcp` (com o firmware de teste), `tb_eth_host` e `tb_eth_robusto` (com o de produção)
+- na placa: `porta_rede.py`, e a regressão inteira, pela rede
+
 ## 44. Testes do gerador aleatório
 
 Não existe KAT para aleatoriedade. Um gerador que devolve sempre a mesma
@@ -933,6 +1216,10 @@ isso `p = 0,707`. Os dois testes usam a mesma taxa de alarme falso,
 
 ### 44.1 Teste de repetição (RCT)
 
+**O que é.** A fonte física de aleatoriedade é um circuito, e um circuito pode quebrar. O teste de repetição vigia cada amostra, e dispara se o mesmo valor aparecer muitas vezes seguidas (seção 10).
+
+**Como é testado.**
+
 Pega uma fonte **travada**: o mesmo valor repetido. A chance de ver o mesmo
 valor `C` vezes seguidas, numa fonte sã, é no máximo `p^(C−1)`. O limite `C`
 é o menor que torna isso menor que `α`:
@@ -946,7 +1233,17 @@ circuito cobra a **borda exata**: 40 repetições passam, e a 41ª reprova. Um
 teste que dispara uma amostra antes desliga um equipamento são, e um que
 dispara uma depois deixa passar entropia degradada.
 
+**Onde roda.**
+
+- na simulação: `tb_trng_health` (a borda exata), `tb_cfs` (o veredito no registrador) e `tb_post_tamper` (a fonte travada leva a `TAMPERED`)
+- no boot: o firmware refaz o teste sobre 1024 amostras
+- na placa: `hsmtool.py post`
+
 ### 44.2 Teste de proporção (APT)
+
+**O que é.** O teste de proporção vigia uma janela de 1024 amostras, e dispara se um valor aparecer vezes demais nela. Ele pega a fonte que não trava, mas está viciada (seção 10).
+
+**Como é testado.**
 
 Pega uma fonte **viciada**, que não trava mas favorece um valor. Numa janela
 de `W = 1024` amostras, o teste conta quantas vezes a primeira amostra da
@@ -989,6 +1286,12 @@ repete 41 vezes seguidas, e reprova aqui.
 ⚠ **`H = 0,5` é uma hipótese, e não uma medida.** Os limites saem dela. Uma
 validação de verdade estima `H` a partir de um milhão de amostras reais da
 fonte, com os estimadores da norma.
+
+**Onde roda.**
+
+- na simulação: `tb_trng_health` (a sequência viciada que só ele pega) e `tb_cfs`
+- no boot: o firmware refaz o teste sobre 1024 amostras
+- na placa: `hsmtool.py post`
 
 ### 44.3 Onde cada teste roda
 
@@ -1057,6 +1360,10 @@ recusa.
 
 ### 45.1 Zeroização: provar que apagou
 
+**O que é.** Zeroizar é apagar todas as chaves: por comando, com dual control, ou sozinho, quando o equipamento se descobre violado (seção 12).
+
+**Como é testado.**
+
 "Chamei a função de apagar" não é "apagou". O compilador pode eliminar um
 laço que zera memória que ninguém lê depois. A prova tem duas camadas, e a
 segunda não confia na primeira:
@@ -1072,7 +1379,17 @@ chaves diferentes têm o mesmo KCV com chance de `2⁻²⁴`. Ele é fraco como
 prova de igualdade num caso isolado, e forte o bastante para acusar uma
 chave errada.
 
+**Onde roda.**
+
+- na simulação: `tb_zeroize` (a prova pelo KCV), `tb_cfs` (o apagamento dentro do coprocessador), `tb_persist` (a flash apagada, o log mantido) e `tb_tamper` (o apagamento sem comando)
+- no boot: a varredura byte a byte, no autoteste
+- na placa: `hsmtool.py zeroize`, com os dois botões, só com autorização
+
 ### 45.2 Separação de chaves
+
+**O que é.** Cada chave só serve para o que o cabeçalho dela diz. Uma chave de PIN não cifra dados, e uma KEK não faz MAC. É a defesa contra a confusão de tipo de chave (seção 15.1).
+
+**Como é testado.**
 
 Cada restrição do cabeçalho do key block tem um teste que tenta violá-la:
 
@@ -1091,7 +1408,17 @@ Cada restrição do cabeçalho do key block tem um teste que tenta violá-la:
 O teste confere também o **código** da recusa. Uma recusa pelo motivo
 errado indica que a checagem que barrou não foi a que deveria.
 
+**Onde roda.**
+
+- na simulação: `tb_keystore`, `tb_ascii`, e as recusas de cada testbench de pagamento
+- no boot: o autoteste do key store
+- na placa: as recusas conferidas pelo `hsmhost.py confere` e `tdes-confere`
+
 ### 45.3 Dual control
+
+**O que é.** As operações de cerimônia exigem duas pessoas, cada uma apertando um botão. Um operador sozinho não consegue carregar a LMK (seção 7).
+
+**Como é testado.**
 
 O teste cobra o gesto, e não só o nível dos botões:
 
@@ -1101,7 +1428,16 @@ O teste cobra o gesto, e não só o nível dos botões:
   autorização exige um aperto novo;
 - um trem de ressaltos elétricos no botão não conta como aperto.
 
+**Onde roda.**
+
+- na simulação: `tb_debounce` (o ressalto), `tb_seg` (o ponto decimal), `tb_uart_frame` (a cerimônia), `tb_kek3` (os componentes) e `tb_pinv` (a tabela autorizada)
+- na placa: a cerimônia, com os dois botões, num terminal de verdade
+
 ### 45.4 Estado e persistência
+
+**O que é.** O equipamento tem estados (sem chave, autorizado, operacional, violado), e cada comando só roda em alguns deles (seção 9). A LMK e as chaves sobrevivem ao desligamento, na flash (seção 27).
+
+**Como é testado.**
 
 - Antes da cerimônia, todo comando que usa chave responde "estado não
   permite".
@@ -1111,16 +1447,34 @@ O teste cobra o gesto, e não só o nível dos botões:
 - O modelo da memória flash conta as escritas abaixo do limite de 4 MB,
   onde mora o bitstream. A contagem tem de ser zero.
 
+**Onde roda.**
+
+- no PC: `test_log.py` (o log, contra uma flash simulada)
+- na simulação: `tb_persist` (desligar e religar), e a recusa antes da cerimônia em `tb_ascii`, `tb_rsa`, `tb_ecdsa` e `tb_pin`
+- na placa: a regressão começa conferindo o estado; e religar a placa
+
 ### 45.5 Silêncio
+
+**O que é.** Um equipamento de segurança só fala quando é perguntado. Uma mensagem de boot ou de depuração entregaria informação a quem só escuta a linha.
+
+**Como é testado.**
 
 O equipamento não fala sem ser perguntado. Um teste observa a linha de
 transmissão durante o boot inteiro e exige que ela não se mexa. A janela de
 observação é pouco maior que o tempo do autoteste, de propósito: se o boot
 ficar mais lento, o teste reprova e alguém tem de olhar.
 
+**Onde roda.**
+
+- na simulação: `tb_soc_silent`
+
 ## 46. Testes de canal lateral e de falha
 
 ### 46.1 Tempo constante
+
+**O que é.** Uma conta cujo tempo depende da chave entrega a chave a quem mede o tempo. Por isso a conta tem de levar sempre o mesmo tempo (seção 16.1).
+
+**Como é testado.**
 
 O multiplicador modular tem de levar o mesmo número de ciclos para
 quaisquer operandos (seção 30). O teste conta os ciclos de cada produto e
@@ -1135,7 +1489,15 @@ reprovou não provou que consegue reprovar.
 Isso mede ciclos, e não corrente. O consumo de energia ao longo do tempo
 também vaza, e este projeto não o mede.
 
+**Onde roda.**
+
+- na simulação: `tb_rsa_mont`, que conta os ciclos de cada produto
+
 ### 46.2 Dupla execução
+
+**O que é.** Calcular duas vezes e comparar: uma falha provocada numa das contas não entrega uma resposta errada, porque as duas discordam (seção 17.4).
+
+**Como é testado.**
 
 Todo resultado que sai ao host é calculado duas vezes, e só sai se as duas
 contas concordarem. Uma falha provocada num cálculo não se repete igual no
@@ -1151,7 +1513,16 @@ Com a chave carregada uma vez só para as duas, uma falha na expansão da
 chave erra as duas do mesmo jeito, e elas concordam. Isso foi medido na
 placa, e a chave passou a ser carregada antes de cada conta.
 
+**Onde roda.**
+
+- na simulação: `tb_confere`
+- na placa: a campanha da seção 46.3
+
 ### 46.3 A campanha de falha na placa
+
+**O que é.** Um ataque de falha força o circuito a errar uma conta, de propósito, para tirar a chave do resultado errado (seção 17).
+
+**Como é testado.**
 
 Um injetor encurta um ciclo de clock num instante escolhido. O resultado de
 cada tentativa cai numa classe: resposta certa, sem resposta, recusa, erro
@@ -1163,7 +1534,16 @@ resposta errada entregue. Pela regra de três da seção 41, a taxa de quebra
 para **este** injetor, **nestes** instantes. Outro tipo de falha (tensão,
 laser, campo eletromagnético) é outra medida.
 
+**Onde roda.**
+
+- na simulação: `tb_glitch` (o injetor solta o pulso certo)
+- na placa: `glitch.py`, com o bitstream do injetor (apêndice F.6)
+
 ### 46.4 Resposta a violação
+
+**O que é.** Sensores vigiam a temperatura e as tensões. Fora da faixa, o equipamento apaga as chaves sozinho, sem esperar comando (seções 18 e 29).
+
+**Como é testado.**
 
 Os sensores de temperatura e de tensão têm limites, e o teste cobra a
 borda dos dois lados: um valor logo dentro da faixa não dispara, e um logo
@@ -1173,6 +1553,11 @@ valor voltar à faixa, e mesmo depois de um reset.
 O teste do sistema sobe a temperatura na simulação, sem comando e sem
 botão, e exige a corrente inteira: o equipamento apaga as chaves sozinho,
 vai para `TAMPERED`, recusa comando, e a causa fica no log.
+
+**Onde roda.**
+
+- na simulação: `tb_xadc` (cada limite), `tb_tamper` (a corrente inteira) e `tb_post_tamper`
+- na placa: `hsmtool.py env`, e o alarme disparado pelo JTAG, só com autorização
 
 ## 47. O autoteste do próprio equipamento
 
