@@ -32,3 +32,6 @@ __pycache__/
 # --- ferramentas de sessao ------------------------------------------
 .claude/
 fw/.variante
+
+# --- fase 10: chaves e bases das aplicações (geradas, locais) ------
+app/dados/
