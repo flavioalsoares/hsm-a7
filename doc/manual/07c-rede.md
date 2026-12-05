@@ -429,6 +429,8 @@ comando por vez: as três instituições fazem fila na mesma placa.
 | `55` | PIN errado | emissor, com o `V6` |
 | `63` | o MAC do terminal não confere | adquirente, com o `M4` |
 | `75` | terceiro PIN errado seguido; o cartão fica bloqueado | emissor |
+| `62` | terceiro CVV2 errado; a venda digitada fica bloqueada no cartão | emissor |
+| `94` | pedido repetido | adquirente ou emissor (seção 54) |
 
 O contador de PIN errado fica na base do emissor. Um PIN certo o zera. No
 terceiro erro seguido o cartão fica bloqueado, e mesmo o PIN certo recebe
@@ -472,9 +474,13 @@ desonesto. Para cada caso, diz quem recusa, com que comando do HSM e por quê.
 | PIN errado | o portador digita outro PIN | emissor | `V6` → `01` | `55` |
 | ARQC forjado | um cartão clonado manda um ARQC que não sabe calcular | emissor | `A0` → `01` | `05` |
 | MAC adulterado | o valor muda no caminho, depois do MAC | adquirente | `M4` → `01` | `63` |
-| pedido repetido | um pedido aprovado é gravado e reenviado igual | emissor, pelo ATC | `A0` → `00` | `05` |
+| repetido no terminal | um pedido aprovado é gravado entre o terminal e o adquirente e reenviado igual | adquirente, pelo KSN | `M4` → `00` | `94` |
+| digitada repetida no terminal | o mesmo, numa venda digitada | adquirente, pelo KSN | `M4` → `00` | `94` |
+| repetido dentro da rede | gravado entre o adquirente e a bandeira | emissor, pelo ATC | `A0` → `00` | `05` |
+| digitada repetida dentro da rede | o mesmo, numa venda digitada | emissor, pelo pedido já atendido | `W2` → `00` | `94` |
 | venda digitada | sem cartão presente, com o CVV2 certo | ninguém | `W2` → `00` | `00` |
 | CVV2 errado | venda digitada com outro CVV2 | emissor | `W2` → `01` | `05` |
+| CVV2 por tentativa | três CVV2 errados, depois o certo | emissor, pelo contador | `W2` → `01` três vezes | `62` |
 | key block alterado | o uso da ZPK_AB muda de `P0` para `D0` no cabeçalho | bandeira | `P0` → `10` | `96` |
 | chave de PIN usada para decifrar dados | um funcionário do adquirente pede `C2` sobre o PIN block | o HSM | `C2` → `11` | `00` |
 
@@ -519,12 +525,26 @@ tem. O `M4` recusa antes de qualquer outra conta.
 
 **Pedido repetido.** Aqui o MAC confere e o ARQC também, porque os dois são
 verdadeiros: são os do pedido original. A criptografia não pega a
-repetição; o que pega é um **contador**. O ATC do chip só cresce, e o emissor
-recusa um ATC que não é maior que o último visto.
+repetição; o que pega é **memória**, em três lugares:
+
+- o **adquirente** guarda o último contador de KSN de cada terminal e recusa
+  um contador que não cresce. Ele só grava o contador depois de o MAC
+  conferir: um pedido forjado não gasta o contador do terminal verdadeiro;
+- o **emissor** recusa um ATC que não é maior que o último visto. Isso pega a
+  repetição gravada depois do adquirente, dentro da rede;
+- o **emissor** guarda os pedidos atendidos (terminal, número da transação,
+  data) e recusa um repetido. Sem chip não há ATC, e esta é a barreira da
+  venda digitada.
+
+`94` é "transmissão duplicada" na ISO 8583.
 
 **Venda digitada e CVV2 errado.** Sem cartão presente não há chip nem PIN. O
 que prova que o comprador viu o cartão é o CVV2, impresso no verso e
-calculado com a CVK (seção 36). Ele tem só três dígitos.
+calculado com a CVK (seção 36). Ele tem só três dígitos: mil tentativas
+acham qualquer um. Por isso o emissor conta os CVV2 errados de cada cartão.
+No terceiro, a venda digitada fica bloqueada naquele cartão (`62`, cartão
+restrito), mesmo com o CVV2 certo, até a retaguarda desbloquear. Um CVV2
+certo antes disso zera o contador.
 
 **Key block alterado.** O cabeçalho do key block (uso, algoritmo, modo,
 exportabilidade) entra no MAC do bloco, junto com a chave cifrada (seção
@@ -538,25 +558,22 @@ recusa com `11`. É o mesmo ataque do key block alterado, feito pelo outro
 lado: um quer mudar o rótulo, o outro quer ignorá-lo, e os dois param no
 mesmo lugar.
 
-### 54.3 O que esta rede não pega
+### 54.3 O que o HSM não faz sozinho
 
-Dois casos passam, e ficam registrados como estão:
+Das treze recusas, oito são do HSM: um comando que devolve `01`, `10` ou
+`11`. As outras cinco são das instituições: o contador de KSN, o ATC, os
+pedidos atendidos, o contador de CVV2 e o saldo. O HSM confere o que lhe
+pedem, e cada conferência é de um pedido só. **Contar e lembrar são papéis
+das instituições.**
 
-- **Venda digitada repetida.** Sem chip, não há ATC. O MAC e o CVV2 do pedido
-  repetido conferem, e o emissor debita duas vezes. Na placa, uma venda de
-  R$ 1,00 reenviada igual custou R$ 2,00. Nesta rede, o adquirente não guarda
-  o último KSN de cada terminal, e o emissor não guarda os pedidos já
-  atendidos.
-- **CVV2 por tentativa.** O emissor não conta os CVV2 errados. Com três
-  dígitos, mil tentativas acham qualquer CVV2, e o `W2` responde a todas.
-
-Os dois casos não são do HSM: ele confere o que lhe pedem. Contar e lembrar
-são papéis das instituições.
+A primeira versão desta rede não tinha o contador de KSN, nem os pedidos
+atendidos, nem o contador de CVV2. Uma venda digitada de R$ 1,00 reenviada
+igual custou R$ 2,00 na placa, e o HSM conferiu tudo certo duas vezes.
 
 ### 54.4 Como rodar
 
 ```bash
-python3 app/cenarios.py                  # os nove, na placa, com conferência
+python3 app/cenarios.py                  # os treze, na placa, com conferência
 python3 app/cenarios.py kb_alterado      # um só
 python3 app/compra.py --cartao 9010 --valor 1 --cenario arqc_forjado
 ```

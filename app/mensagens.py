@@ -12,6 +12,7 @@ Campos usados:
     3   código de processamento   000000 = compra
     4   valor, em centavos
     11  número da transação no terminal (STAN)
+    13  data local, MMDD
     14  validade, AAMM
     22  modo de entrada           051 = chip com PIN; 010 = venda digitada
     23  PSN
@@ -36,8 +37,10 @@ RESPOSTAS = {
     "51": "saldo insuficiente",
     "54": "cartão vencido",
     "55": "PIN errado",
+    "62": "cartão restrito",
     "63": "violação de segurança (MAC)",
     "75": "tentativas de PIN excedidas",
+    "94": "transmissão duplicada",
     "96": "falha do sistema",
 }
 
@@ -51,7 +54,8 @@ AUTENTICA = {"64"}
 # cartão, o valor, o terminal, o PIN block ou a resposta no caminho. Os dados
 # do chip já se protegem pelo ARQC e pelo ARPC. A lista também cabe no limite
 # de 160 bytes de dados do M4 e do M6 deste HSM.
-MAC_CAMPOS = {"0200": ("2", "3", "4", "11", "22", "41", "48", "52", "53"),
+MAC_CAMPOS = {"0200": ("2", "3", "4", "11", "13", "22", "41", "48", "52",
+                       "53"),
               "0210": ("11", "39", "41", "55")}
 
 

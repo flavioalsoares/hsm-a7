@@ -224,8 +224,10 @@ function mostraCartao() {
   if (!c) return;
   $("infocartao").innerHTML = `saldo R$ ${(c.saldo/100).toFixed(2)} · validade ${c.validade.slice(2)}/${c.validade.slice(0,2)}`
     + ` · ATC ${c.atc_chip}` + (c.pin_errado ? ` · ${c.pin_errado} PIN errado` : "")
-    + (c.bloqueado ? ` · <span class="bloq">BLOQUEADO</span>` : "");
-  $("desbloq").classList.toggle("oculto", !c.bloqueado);
+    + (c.cvv2_errado ? ` · ${c.cvv2_errado} CVV2 errado` : "")
+    + (c.bloqueado ? ` · <span class="bloq">BLOQUEADO</span>` : "")
+    + (c.cvv2_errado >= 3 ? ` · <span class="bloq">VENDA DIGITADA BLOQUEADA</span>` : "");
+  $("desbloq").classList.toggle("oculto", !(c.bloqueado || c.cvv2_errado));
 }
 
 // ----------------------------------------------------------------- desenho

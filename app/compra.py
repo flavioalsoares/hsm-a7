@@ -52,7 +52,10 @@ def compra(final4, centavos, pin=None, log=print, cenario=None):
     `cenario` (etapa 10.5, ver cenarios.py) muda um passo:
     - "arqc_forjado": o ARQC chega com um bit trocado (cartão clonado);
     - "mac_adulterado": o valor muda no caminho, depois do MAC;
-    - "repeticao": o pedido gravado é reenviado depois da compra;
+    - "repeticao" e "repeticao_digitada": o pedido gravado entre o terminal
+      e o adquirente é reenviado depois da compra;
+    - "repeticao_rede" e "repeticao_rede_digitada": o pedido gravado entre
+      o adquirente e a bandeira é reenviado;
     - "digitada" e "cvv2_errado": venda digitada, sem chip nem PIN;
     - "kb_alterado" e "pin_como_dados": ataques dentro das instituições
       (bandeira.py e adquirente.py)."""
@@ -64,12 +67,22 @@ def compra(final4, centavos, pin=None, log=print, cenario=None):
     pan = pans[0]
     cartao = carteira[pan]
     pin = pin if pin is not None else cartao["pin"]
-    digitada = cenario in ("digitada", "cvv2_errado")
+    cenario = cenario or ""
+    digitada = cenario in ("digitada", "cvv2_errado", "repeticao_digitada",
+                           "repeticao_rede_digitada")
 
     emissor = Emissor()
     bandeira = Bandeira({pan[:6]: emissor}, log=log)
     adquirente = Adquirente(bandeira, log=log)
     bandeira.ataque = adquirente.ataque = cenario
+    na_rede = []
+    if cenario.startswith("repeticao_rede"):
+        original = bandeira.recebe
+
+        def grava_na_rede(m):
+            na_rede.append(dict(m))
+            return original(m)
+        bandeira.recebe = grava_na_rede
     term = Terminal()
     chip = Chip(cartao["chip"])
 
@@ -80,11 +93,12 @@ def compra(final4, centavos, pin=None, log=print, cenario=None):
     ksn = term.proxima_transacao()
     msg = {"mti": "0200", "2": pan, "3": "000000", "4": "%012d" % centavos,
            "11": "%06d" % (term.d["contador"] % 1000000),
+           "13": datetime.date.today().strftime("%m%d"),
            "14": cartao["validade"], "41": term.nome, "42": term.estab,
            "53": ksn.hex().upper()}
     if digitada:
         cvv2 = cartao["cvv2"]
-        if cenario == "cvv2_errado":
+        if cenario in ("cvv2_errado",):
             cvv2 = "%03d" % ((int(cvv2) + 1) % 1000)
         log("  terminal: o lojista digita o número, a validade e o CVV2 "
             "(%s); sem chip e sem PIN" % cvv2)
@@ -142,12 +156,19 @@ def compra(final4, centavos, pin=None, log=print, cenario=None):
     inv.grava("carteira", carteira)
     log("== %s: %s" % (codigo, RESPOSTAS.get(codigo, "?").upper()))
 
-    if cenario == "repeticao":
-        log("  atacante: gravou o pedido na rede e o reenvia igual, com o "
-            "mesmo KSN, MAC e ARQC")
+    if cenario in ("repeticao", "repeticao_digitada"):
+        log("  atacante: gravou o pedido entre o terminal e o adquirente e o "
+            "reenvia igual, com o mesmo KSN e o mesmo MAC")
         mostra(gravado, "terminal -> adquirente", log)
         resp = adquirente.recebe(gravado)
         mostra(resp, "adquirente -> terminal", log)
+        codigo = resp["39"]
+        log("== repetição: %s: %s" % (codigo,
+                                      RESPOSTAS.get(codigo, "?").upper()))
+    elif cenario.startswith("repeticao_rede") and na_rede:
+        log("  atacante: gravou o pedido entre o adquirente e a bandeira "
+            "(depois do M4 e do P2) e o reenvia igual")
+        resp = original(na_rede[0])
         codigo = resp["39"]
         log("== repetição: %s: %s" % (codigo,
                                       RESPOSTAS.get(codigo, "?").upper()))

@@ -9,12 +9,18 @@ Com o HSM ele:
 O adquirente nunca vê o PIN, e nunca tem a chave do terminal: ela se refaz
 dentro do HSM, a partir da BDK e do KSN.
 
+O adquirente guarda o último contador de KSN de cada terminal
+(app/dados/adquirente_ksn.json). Um pedido com contador que não cresce é
+repetido: recusa 94, depois de o MAC conferir (um pedido forjado, com MAC
+errado, não gasta o contador).
+
 `ataque = "pin_como_dados"` (etapa 10.5): um funcionário do adquirente tenta
 decifrar o PIN block com a ZPK_AB pelo comando de decifrar dados (C2). O HSM
 recusa (11): o uso da chave está no cabeçalho do key block, autenticado."""
 
 import os
 
+import dukpt
 import hsm
 import inventario as inv
 from hsm import hsmhost
@@ -51,6 +57,8 @@ class Adquirente:
                      "mensagem mudou no caminho")
             return self._recusa(msg, ksn, "63")
         self.log("  adquirente: M4, MAC do terminal confere")
+        if not self._ksn_novo(ksn):
+            return self._recusa(msg, ksn, "94")
 
         adiante = {k: v for k, v in msg.items() if k not in ("53", "64")}
         if "52" in msg:
@@ -68,6 +76,22 @@ class Adquirente:
                 self._tenta_abrir_pin(bloco)
         resp = self.bandeira.recebe(adiante)
         return self._responde(dict(resp), ksn)
+
+    def _ksn_novo(self, ksn):
+        """O contador do KSN tem de crescer, terminal a terminal."""
+        n = int.from_bytes(ksn, "big")
+        base = "%020X" % (n & ~dukpt.CONTADOR_MASCARA)
+        contador = n & dukpt.CONTADOR_MASCARA
+        vistos = inv.le("adquirente_ksn")
+        ultimo = vistos.get(base, 0)
+        if contador <= ultimo:
+            self.log("  adquirente: o contador do KSN (%d) não é maior que o "
+                     "último deste terminal (%d): pedido repetido"
+                     % (contador, ultimo))
+            return False
+        vistos[base] = contador
+        inv.grava("adquirente_ksn", vistos)
+        return True
 
     def _tenta_abrir_pin(self, bloco):
         """O ataque de dentro: decifrar o PIN block como se fosse dado."""

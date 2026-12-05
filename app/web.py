@@ -40,7 +40,8 @@ def cartoes():
     """Os cartões da carteira, com o que o emissor sabe deles."""
     e = Emissor()
     base = {c["final4"]: c for c in e.db.execute(
-        "SELECT c.final4, c.bloqueado, c.pin_errado, c.atc, t.titular, "
+        "SELECT c.final4, c.bloqueado, c.pin_errado, c.cvv2_errado, c.atc, "
+        "t.titular, "
         "t.saldo FROM cartoes c JOIN contas t ON t.id = c.conta")}
     r = []
     for pan, c in inv.le("carteira").items():
@@ -51,6 +52,7 @@ def cartoes():
                   "validade": c["validade"], "saldo": b["saldo"],
                   "bloqueado": bool(b["bloqueado"]),
                   "pin_errado": b["pin_errado"],
+                  "cvv2_errado": b["cvv2_errado"],
                   "atc_chip": c["chip"]["atc"], "atc_emissor": b["atc"]})
     return r
 
@@ -147,7 +149,8 @@ class Pagina(BaseHTTPRequestHandler):
             elif self.path == "/api/desbloqueia":
                 e = Emissor()
                 e.db.execute("UPDATE cartoes SET bloqueado = 0, "
-                             "pin_errado = 0 WHERE final4 = ?",
+                             "pin_errado = 0, cvv2_errado = 0 "
+                             "WHERE final4 = ?",
                              (d["cartao"],))
                 e.db.commit()
                 self._json({"ok": True})

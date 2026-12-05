@@ -10,11 +10,13 @@ a compra na placa e confere as duas coisas: o código de resposta e a recusa
 do HSM no passo esperado. Saída 0 quando todos conferem.
 
 Os cenários gastam pouco: R$ 1,00 por compra aprovada, no cartão da Ana.
+Cada cenário começa zerando os contadores de erro do cartão.
 """
 
 import sys
 
 import compra
+from emissor import Emissor
 import hsm
 import trilha
 
@@ -44,11 +46,29 @@ CENARIOS = {
         "o adquirente, no M4: o MAC não confere com a mensagem que chegou",
         ("M4", 1), "63"),
     "repeticao": (
-        "pedido repetido",
-        "Alguém grava um pedido aprovado e o reenvia igual: mesmo KSN, mesmo "
-        "MAC, mesmo ARQC. O MAC e o ARQC conferem, porque são verdadeiros.",
-        "o emissor, depois do A0: o ATC não é maior que o último visto",
+        "pedido repetido no terminal",
+        "Alguém grava um pedido aprovado entre o terminal e o adquirente e o "
+        "reenvia igual: mesmo KSN, mesmo MAC, mesmo ARQC. O MAC confere, "
+        "porque é verdadeiro.",
+        "o adquirente, depois do M4: o contador do KSN não cresceu",
+        ("M4", 0), "94"),
+    "repeticao_digitada": (
+        "venda digitada repetida no terminal",
+        "O mesmo ataque, numa venda digitada.",
+        "o adquirente, depois do M4: o contador do KSN não cresceu",
+        ("M4", 0), "94"),
+    "repeticao_rede": (
+        "pedido repetido dentro da rede",
+        "Alguém grava o pedido entre o adquirente e a bandeira, depois do M4 "
+        "e do P2, e o reenvia igual. O adquirente não o vê de novo.",
+        "o emissor, depois do A0: o ARQC confere, mas o ATC não cresceu",
         ("A0", 0), "05"),
+    "repeticao_rede_digitada": (
+        "venda digitada repetida dentro da rede",
+        "O mesmo ataque, numa venda digitada: sem chip, não há ATC.",
+        "o emissor: o pedido (terminal, número da transação, data) já foi "
+        "atendido",
+        ("W2", 0), "94"),
     "digitada": (
         "venda digitada",
         "Sem cartão presente: o lojista digita o número, a validade e o "
@@ -61,6 +81,12 @@ CENARIOS = {
         "tenta adivinhar o código do verso.",
         "o emissor, no W2: o CVV2 não confere com a CVK",
         ("W2", 1), "05"),
+    "cvv2_tentativas": (
+        "CVV2 por tentativa",
+        "Quem tem só o número do cartão tenta CVV2 em sequência: três "
+        "errados, e depois o certo.",
+        "o emissor: depois de três CVV2 errados, não confere mais nenhum",
+        ("W2", 1), "62"),
     "kb_alterado": (
         "key block alterado",
         "Alguém muda o cabeçalho do key block da ZPK_AB guardado na "
@@ -85,7 +111,20 @@ VALOR = 100            # centavos
 def roda(nome, log=print, cartao=CARTAO, valor=VALOR):
     """Roda um cenário. Devolve (conferiu, código, a recusa do HSM vista)."""
     titulo, _, _, recusa, esperado = CENARIOS[nome]
+    # Cada cenário começa com o cartão sem contadores de erro, para não
+    # depender do anterior (a retaguarda do emissor, emissor.py desbloqueia).
+    e = Emissor()
+    with e.db:
+        e.db.execute("UPDATE cartoes SET bloqueado = 0, pin_errado = 0, "
+                     "cvv2_errado = 0 WHERE final4 = ?", (cartao,))
     trilha.limpa()
+    if nome == "cvv2_tentativas":
+        for _ in range(3):
+            compra.compra(cartao, valor, log=log, cenario="cvv2_errado")
+        codigo = compra.compra(cartao, valor, log=log, cenario="digitada")
+        chamadas = [(ev["comando"], ev["erro"]) for ev in trilha.EVENTOS
+                    if ev["tipo"] == "hsm"]
+        return codigo == esperado and recusa in chamadas, codigo, chamadas
     pin = None
     if nome == "pin_errado":
         import inventario as inv

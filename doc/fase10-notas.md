@@ -291,4 +291,17 @@ log de auditoria mostra o `erro 10` do `P0` e o `erro 11` do `C2`.
    recusa pedido duplicado (terminal, número da transação, data).
 2. **O emissor não conta CVV2 errado.** Mil tentativas acham qualquer CVV2.
 
-Os dois são do lado das instituições (Python), não do HSM. Nada foi mudado.
+Os dois são do lado das instituições (Python), não do HSM.
+
+**Corrigidos em 2026-12-05, por decisão do usuário:**
+
+- o adquirente guarda o último contador de KSN de cada terminal
+  (`app/dados/adquirente_ksn.json`) e recusa com `94`, depois do `M4`;
+- o emissor guarda os pedidos atendidos (tabela `pedidos`: terminal, campo
+  11, campo 13) e recusa com `94`; o terminal passou a mandar o campo 13
+  (data, MMDD), coberto pelo MAC;
+- o emissor conta os CVV2 errados (coluna `cvv2_errado`, criada na base
+  existente por `ALTER TABLE`); no terceiro, `62` mesmo com o CVV2 certo.
+
+Os cenários passaram de 9 para 13: repetição no terminal e dentro da rede,
+com chip e digitada, e CVV2 por tentativa. Na placa: **13 de 13 conferem**.

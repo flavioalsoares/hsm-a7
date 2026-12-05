@@ -1926,7 +1926,7 @@ Durante a cerimônia nenhum outro programa pode usar a placa (seção 51.3).
 | `emite --nome N --pin P [--saldo R]` | emite um cartão (PIN de 4 a 12 dígitos, saldo em reais) e o confere |
 | `lista` | mostra a base, com o PAN aberto pelo `C2` |
 | `confere` | confere cada cartão emitido (`M0`, `C2`, `W2`, `V6`, `A0`) e as recusas |
-| `desbloqueia --cartao NNNN` | a retaguarda do emissor: zera o contador de PIN errado e tira o bloqueio |
+| `desbloqueia --cartao NNNN` | a retaguarda do emissor: zera os contadores de PIN e de CVV2 errados e tira os bloqueios |
 
 ```bash
 python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
@@ -1946,20 +1946,21 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 |---|---|
 | `--cartao NNNN --valor R` | compra de R reais com o cartão de final NNNN; o portador digita o PIN certo |
 | `--pin P` | o portador digita P no lugar do PIN dele |
-| `--cenario NOME` | um cenário da seção 54 (`arqc_forjado`, `mac_adulterado`, `repeticao`, `digitada`, `cvv2_errado`, `kb_alterado`, `pin_como_dados`) |
+| `--cenario NOME` | um cenário da seção 54 (`arqc_forjado`, `mac_adulterado`, `repeticao`, `repeticao_digitada`, `repeticao_rede`, `repeticao_rede_digitada`, `digitada`, `cvv2_errado`, `kb_alterado`, `pin_como_dados`) |
 
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
 
 **`app/cenarios.py`** — os cenários de recusa e de ataque da seção 54. Roda
 cada um na placa e confere o código de resposta e a recusa do HSM no passo
-esperado. Sem argumento roda os nove; com nomes, só esses. Devolve 0 quando
+esperado. Sem argumento roda os treze; com nomes, só esses. Cada cenário
+começa zerando os contadores de erro do cartão. Devolve 0 quando
 todos conferem.
 
 ```bash
 python3 app/cenarios.py
 # PASS compra normal              esperado 00, veio 00   HSM: M4=00 P2=00 ...
 # PASS key block alterado         esperado 96, veio 96   HSM: M4=00 P2=00 P0=10 M6=00
-# 9 de 9 cenários conferem
+# 13 de 13 cenários conferem
 ```
 
 **`app/web.py`** — a página da seção 53.5. Escuta só em `127.0.0.1`, porta

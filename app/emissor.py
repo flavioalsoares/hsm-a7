@@ -47,6 +47,7 @@ SERVICO = "201"       # 2 = internacional com chip; 0 = autorização normal;
                       # 1 = sem restrição
 PVKI = "1"
 MAX_PIN_ERRADO = 3
+MAX_CVV2_ERRADO = 3      # depois disso, venda digitada só com desbloqueio
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS contas (
@@ -70,7 +71,20 @@ CREATE TABLE IF NOT EXISTS cartoes (
     pin_errado INTEGER NOT NULL DEFAULT 0,
     bloqueado  INTEGER NOT NULL DEFAULT 0
 );
+-- Pedidos já atendidos: terminal, número da transação e data. Um pedido
+-- repetido é recusado (94), com ou sem chip.
+CREATE TABLE IF NOT EXISTS pedidos (
+    terminal  TEXT NOT NULL,
+    stan      TEXT NOT NULL,
+    data      TEXT NOT NULL,              -- MMDD, campo 13
+    PRIMARY KEY (terminal, stan, data)
+);
 """
+
+# Colunas que entraram depois da base criada (etapa 10.5).
+COLUNAS_NOVAS = [
+    "ALTER TABLE cartoes ADD COLUMN cvv2_errado INTEGER NOT NULL DEFAULT 0",
+]
 
 
 def luhn(digitos):
@@ -104,6 +118,11 @@ class Emissor:
         self.db = sqlite3.connect(BASE)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(ESQUEMA)
+        for sql in COLUNAS_NOVAS:
+            try:
+                self.db.execute(sql)
+            except sqlite3.OperationalError:
+                pass                      # a coluna já existe
 
     def chave(self, nome):
         return inv.bloco(EMISSOR, nome)
@@ -231,11 +250,25 @@ class Emissor:
         valor = int(msg["4"])
 
         if "55" not in msg:                       # venda digitada
+            if c["cvv2_errado"] >= MAX_CVV2_ERRADO:
+                log("  emissor: %d CVV2 errados: venda digitada bloqueada "
+                    "neste cartão" % c["cvv2_errado"])
+                return fim("62")
             if not self.h.cvv_verifica(self.chave("CVK"), pan, msg["14"],
                                        "000", msg.get("48", "")):  # W2
-                log("  emissor: W2, CVV2 não confere")
+                n = c["cvv2_errado"] + 1
+                with self.db:
+                    self.db.execute("UPDATE cartoes SET cvv2_errado = ? "
+                                    "WHERE id = ?", (n, c["id"]))
+                log("  emissor: W2, CVV2 não confere (%d de %d)"
+                    % (n, MAX_CVV2_ERRADO))
                 return fim("05")
             log("  emissor: W2, CVV2 confere")
+            with self.db:
+                self.db.execute("UPDATE cartoes SET cvv2_errado = 0 "
+                                "WHERE id = ?", (c["id"],))
+            if not self._novo_pedido(msg, log):
+                return fim("94")
             return fim(self._debita(c, valor, log))
 
         atc_h, dados_h, arqc_h = msg["55"].split(":")
@@ -255,6 +288,8 @@ class Emissor:
             return fim("05")
         log("  emissor: A0, ARQC confere; ATC %d maior que o último (%d)"
             % (int.from_bytes(atc, "big"), c["atc"]))
+        if not self._novo_pedido(msg, log):
+            return fim("94")
 
         pin_ok = self.h.pvv_verifica(self.chave("ZPK_BE"), self.chave("PVK"),
                                      "0", pan, bytes.fromhex(msg["52"]),
@@ -283,6 +318,20 @@ class Emissor:
         _, arpc = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
                               atc, arqc, dados, "1", codigo.encode())  # A0
         return fim(codigo, arpc)
+
+    def _novo_pedido(self, msg, log):
+        """Registra o pedido (terminal, número da transação, data). Um
+        pedido já registrado é repetido: devolve False."""
+        try:
+            with self.db:
+                self.db.execute("INSERT INTO pedidos VALUES (?, ?, ?)",
+                                (msg["41"], msg["11"], msg.get("13", "")))
+        except sqlite3.IntegrityError:
+            log("  emissor: o pedido %s do terminal %s em %s já foi "
+                "atendido: repetido" % (msg["11"], msg["41"],
+                                        msg.get("13", "")))
+            return False
+        return True
 
     def _debita(self, c, valor, log):
         with self.db:
@@ -364,8 +413,9 @@ def main(argv=None):
                   % (c["titular"], c["final4"], c["pan_cif"][:16], c["pvv"],
                      c["atc"], c["saldo"] / 100, e.abre_pan(c)))
     elif a.cmd == "desbloqueia":
-        n = e.db.execute("UPDATE cartoes SET bloqueado = 0, pin_errado = 0 "
-                         "WHERE final4 = ?", (a.cartao,)).rowcount
+        n = e.db.execute("UPDATE cartoes SET bloqueado = 0, pin_errado = 0, "
+                         "cvv2_errado = 0 WHERE final4 = ?",
+                         (a.cartao,)).rowcount
         e.db.commit()
         print("%d cartão desbloqueado" % n)
     else:
