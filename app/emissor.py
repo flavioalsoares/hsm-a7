@@ -191,14 +191,16 @@ class Emissor:
     def autoriza(self, msg, log=print):
         """Pedido 0200 vindo da bandeira -> resposta 0210.
 
-        O PIN block chega sob a ZPK_BE. A ordem das conferências:
-        cartão na base, bloqueio, validade, ARQC e ATC, PIN, saldo. O ARPC
-        (método 1) leva o código de resposta, e só sai se o ARQC conferiu."""
+        Com cartão presente (chip e PIN): cartão na base, bloqueio,
+        validade, ARQC e ATC (A0), PIN pelo PVV (V6), saldo; o ARPC (A0,
+        método 1) leva o código de resposta, e só sai se o ARQC conferiu.
+
+        Venda digitada (sem cartão presente, campo 22 = 010): cartão na base,
+        bloqueio, validade, CVV2 (W2, com a validade que veio na mensagem),
+        saldo. Sem ARPC: não há chip.
+
+        Uma recusa do HSM (key block inválido, por exemplo) vira 96."""
         resp = {"mti": "0210", "11": msg["11"], "41": msg["41"]}
-        pan = msg["2"]
-        atc_h, dados_h, arqc_h = msg["55"].split(":")
-        atc, dados, arqc = (bytes.fromhex(atc_h), bytes.fromhex(dados_h),
-                            bytes.fromhex(arqc_h))
 
         def fim(codigo, arpc=None):
             resp["39"] = codigo
@@ -207,6 +209,14 @@ class Emissor:
             log("  emissor: %s (%s)" % (codigo, RESPOSTAS[codigo]))
             return resp
 
+        try:
+            return self._autoriza(msg, log, fim)
+        except hsmhost.HostErro as e:
+            log("  emissor: o HSM recusou: %s" % e)
+            return fim("96")
+
+    def _autoriza(self, msg, log, fim):
+        pan = msg["2"]
         c = self.acha(pan)                                       # M0
         if c is None:
             log("  emissor: nenhum cartão com este índice")
@@ -218,15 +228,29 @@ class Emissor:
         hoje = datetime.date.today()
         if c["validade"] < "%02d%02d" % (hoje.year % 100, hoje.month):
             return fim("54")
+        valor = int(msg["4"])
 
+        if "55" not in msg:                       # venda digitada
+            if not self.h.cvv_verifica(self.chave("CVK"), pan, msg["14"],
+                                       "000", msg.get("48", "")):  # W2
+                log("  emissor: W2, CVV2 não confere")
+                return fim("05")
+            log("  emissor: W2, CVV2 confere")
+            return fim(self._debita(c, valor, log))
+
+        atc_h, dados_h, arqc_h = msg["55"].split(":")
+        atc, dados, arqc = (bytes.fromhex(atc_h), bytes.fromhex(dados_h),
+                            bytes.fromhex(arqc_h))
         imk = self.chave("IMK")
         ok, _ = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
                             atc, arqc, dados)                    # A0
         if not ok:
-            log("  emissor: ARQC não confere")
+            log("  emissor: A0, ARQC não confere: o chip não tem a MK "
+                "deste cartão")
             return fim("05")
         if int.from_bytes(atc, "big") <= c["atc"]:
-            log("  emissor: ATC %d já visto (último %d): repetição"
+            log("  emissor: A0, ARQC confere, mas o ATC %d já foi visto "
+                "(último %d): pedido repetido"
                 % (int.from_bytes(atc, "big"), c["atc"]))
             return fim("05")
         log("  emissor: A0, ARQC confere; ATC %d maior que o último (%d)"
@@ -235,40 +259,44 @@ class Emissor:
         pin_ok = self.h.pvv_verifica(self.chave("ZPK_BE"), self.chave("PVK"),
                                      "0", pan, bytes.fromhex(msg["52"]),
                                      c["pvki"], c["pvv"])        # V6
-        valor = int(msg["4"])
         with self.db:
             self.db.execute("UPDATE cartoes SET atc = ? WHERE id = ?",
                             (int.from_bytes(atc, "big"), c["id"]))
-            if not pin_ok:
-                n = c["pin_errado"] + 1
+        if not pin_ok:
+            n = c["pin_errado"] + 1
+            with self.db:
                 self.db.execute("UPDATE cartoes SET pin_errado = ?, "
                                 "bloqueado = ? WHERE id = ?",
                                 (n, int(n >= MAX_PIN_ERRADO), c["id"]))
-                codigo = "75" if n >= MAX_PIN_ERRADO else "55"
-                log("  emissor: V6, PIN não confere (%d de %d)"
-                    % (n, MAX_PIN_ERRADO))
-            else:
+            codigo = "75" if n >= MAX_PIN_ERRADO else "55"
+            log("  emissor: V6, PIN não confere (%d de %d)"
+                % (n, MAX_PIN_ERRADO))
+        else:
+            with self.db:
                 self.db.execute("UPDATE cartoes SET pin_errado = 0 "
                                 "WHERE id = ?", (c["id"],))
-                saldo = self.db.execute("SELECT saldo FROM contas WHERE id = ?",
-                                        (c["conta"],)).fetchone()[0]
-                log("  emissor: V6, PIN confere")
-                if saldo < valor:
-                    log("  emissor: saldo R$ %.2f menor que R$ %.2f"
-                        % (saldo / 100, valor / 100))
-                    codigo = "51"
-                else:
-                    self.db.execute("UPDATE contas SET saldo = saldo - ? "
-                                    "WHERE id = ?", (valor, c["conta"]))
-                    log("  emissor: débito de R$ %.2f; saldo R$ %.2f"
-                        % (valor / 100, (saldo - valor) / 100))
-                    codigo = "00"
+            log("  emissor: V6, PIN confere")
+            codigo = self._debita(c, valor, log)
 
         # O ARPC leva o código de resposta (ARC) e prova ao chip que a
         # resposta veio do emissor.
         _, arpc = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
                               atc, arqc, dados, "1", codigo.encode())  # A0
         return fim(codigo, arpc)
+
+    def _debita(self, c, valor, log):
+        with self.db:
+            saldo = self.db.execute("SELECT saldo FROM contas WHERE id = ?",
+                                    (c["conta"],)).fetchone()[0]
+            if saldo < valor:
+                log("  emissor: saldo R$ %.2f menor que R$ %.2f"
+                    % (saldo / 100, valor / 100))
+                return "51"
+            self.db.execute("UPDATE contas SET saldo = saldo - ? "
+                            "WHERE id = ?", (valor, c["conta"]))
+        log("  emissor: débito de R$ %.2f; saldo R$ %.2f"
+            % (valor / 100, (saldo - valor) / 100))
+        return "00"
 
     # -- conferência ----------------------------------------------------------
     def confere(self, pan, log=print):

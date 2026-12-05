@@ -249,3 +249,46 @@ depuração (o Playwright desta máquina está quebrado): compra aprovada (Ana,
 R$ 12,34) e PIN errado (Bruno, `55`, com o `V6` mostrado como "01 não
 confere"); o log de auditoria lido pelo console mostra os mesmos comandos.
 Nenhum erro de JavaScript.
+
+## Etapa 10.5 — recusas e ataques
+
+`python3 app/cenarios.py` roda os nove cenários na placa e confere, em cada
+um, o código de resposta e a recusa do HSM no passo esperado. A página tem o
+campo "Cenário". Manual, seção 54.
+
+- **Venda digitada** (campo 22 = `010`, CVV2 no campo 48, coberto pelo MAC):
+  sem chip e sem PIN; o emissor confere o CVV2 (`W2`) com a validade que veio
+  na mensagem. Entrou para dar o cenário do CVV2 errado.
+- **Recusa do HSM vira `96`** em cada instituição (antes, a exceção
+  derrubava o programa).
+- Os ataques dentro das instituições ficam em `adquirente.py`
+  (`pin_como_dados`) e `bandeira.py` (`kb_alterado`), ligados pelo atributo
+  `ataque`; os do caminho, em `compra.py`.
+
+### Resultado (2026-12-05, firmware `0.9.3`)
+
+```
+PASS compra normal                            00   M4 P2 P0 M0 A0 V6 A0 M6
+PASS PIN errado                               55   V6=01
+PASS ARQC forjado                             05   A0=01
+PASS MAC adulterado                           63   M4=01
+PASS pedido repetido                          05   tudo 00; o ATC recusa
+PASS venda digitada                           00   M4 M0 W2 M6
+PASS CVV2 errado                              05   W2=01
+PASS key block alterado                       96   P0=10
+PASS chave de PIN usada para decifrar dados   00   C2=11, a compra segue
+9 de 9 cenários conferem
+```
+
+Na página, `kb_alterado` e `repeticao` repetidos com o Chrome sem tela; o
+log de auditoria mostra o `erro 10` do `P0` e o `erro 11` do `C2`.
+
+### Achados (a decisão volta ao usuário)
+
+1. **Venda digitada repetida debita duas vezes.** Sem chip não há ATC; o MAC
+   e o CVV2 do pedido reenviado conferem. Na placa, R$ 1,00 reenviado custou
+   R$ 2,00. Na rede real, o adquirente recusa KSN que não cresce, e o emissor
+   recusa pedido duplicado (terminal, número da transação, data).
+2. **O emissor não conta CVV2 errado.** Mil tentativas acham qualquer CVV2.
+
+Os dois são do lado das instituições (Python), não do HSM. Nada foi mudado.

@@ -24,6 +24,7 @@ import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import cenarios
 import compra
 import hsm
 import inventario as inv
@@ -107,6 +108,11 @@ class Pagina(BaseHTTPRequestHandler):
                 self._json({"respostas": RESPOSTAS,
                             "cifrados": sorted(CIFRADOS),
                             "mac_campos": MAC_CAMPOS})
+            elif self.path == "/api/cenarios":
+                self._json([{"nome": n, "titulo": c[0], "oque": c[1],
+                             "onde": c[2], "esperado": c[4],
+                             "recusa": c[3]}
+                            for n, c in cenarios.CENARIOS.items()])
             elif self.path.startswith("/api/log"):
                 n = 150 if "conexoes=0" in self.path else 40
                 self._json(log_auditoria(n))
@@ -124,11 +130,19 @@ class Pagina(BaseHTTPRequestHandler):
                 centavos = int(round(float(d["valor"]) * 100))
                 if centavos <= 0:
                     raise ValueError("valor tem de ser positivo")
-                pin = d.get("pin") or None
-                codigo = compra.compra(d["cartao"], centavos, pin,
-                                       log=trilha.nota)
+                nome = d.get("cenario") or ""
+                if nome:
+                    ok, codigo, _ = cenarios.roda(nome, log=trilha.nota,
+                                                  cartao=d["cartao"],
+                                                  valor=centavos)
+                else:
+                    ok = None
+                    codigo = compra.compra(d["cartao"], centavos,
+                                           d.get("pin") or None,
+                                           log=trilha.nota)
                 self._json({"codigo": codigo,
                             "texto": RESPOSTAS.get(codigo, "?"),
+                            "conferiu": ok,
                             "eventos": trilha.EVENTOS})
             elif self.path == "/api/desbloqueia":
                 e = Emissor()

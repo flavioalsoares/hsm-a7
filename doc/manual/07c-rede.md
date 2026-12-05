@@ -3,7 +3,8 @@
 As Partes VI e VII descrevem cada comando sozinho. Esta parte mostra os
 comandos **em uso**, do jeito que um banco os usa: cada instituição guarda as
 suas chaves, as chaves nascem em cerimônias, o cartão é emitido por uma
-sequência de chamadas ao HSM, e uma compra passa por quatro participantes.
+sequência de chamadas ao HSM, uma compra passa por quatro participantes, e
+os ataques param em lugares diferentes.
 
 O equipamento não ganhou nenhum comando para isso. Tudo o que esta parte
 descreve usa os comandos das Partes VI e VII. Esse é também o teste da parte:
@@ -455,3 +456,111 @@ depois a página a repete passo a passo, com os valores reais:
 O log mostra uma coisa que a página não esconde: **o HSM não sabe qual
 instituição chamou.** Ele registra o comando e o IP da conexão. Com um HSM por
 instituição, cada log seria de uma só; aqui as três saem do mesmo PC.
+
+## 54. Recusas e ataques
+
+Uma rede de pagamentos se prova também pelo que ela recusa. Esta seção roda
+a compra com uma mudança de cada vez: um erro do portador, um cartão falso,
+uma mensagem alterada no caminho, uma chave alterada, um funcionário
+desonesto. Para cada caso, diz quem recusa, com que comando do HSM e por quê.
+
+### 54.1 Os cenários
+
+| Cenário | O que muda | Quem recusa | HSM | Resposta |
+|---|---|---|---|---|
+| compra normal | nada | ninguém | — | `00` |
+| PIN errado | o portador digita outro PIN | emissor | `V6` → `01` | `55` |
+| ARQC forjado | um cartão clonado manda um ARQC que não sabe calcular | emissor | `A0` → `01` | `05` |
+| MAC adulterado | o valor muda no caminho, depois do MAC | adquirente | `M4` → `01` | `63` |
+| pedido repetido | um pedido aprovado é gravado e reenviado igual | emissor, pelo ATC | `A0` → `00` | `05` |
+| venda digitada | sem cartão presente, com o CVV2 certo | ninguém | `W2` → `00` | `00` |
+| CVV2 errado | venda digitada com outro CVV2 | emissor | `W2` → `01` | `05` |
+| key block alterado | o uso da ZPK_AB muda de `P0` para `D0` no cabeçalho | bandeira | `P0` → `10` | `96` |
+| chave de PIN usada para decifrar dados | um funcionário do adquirente pede `C2` sobre o PIN block | o HSM | `C2` → `11` | `00` |
+
+<figure class="fig">
+<svg viewBox="0 0 680 250" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="10" y="20" width="130" height="44"/><text x="75" y="47" text-anchor="middle" class="tb">terminal</text>
+<rect class="cx" x="190" y="20" width="130" height="44"/><text x="255" y="47" text-anchor="middle" class="tb">adquirente</text>
+<rect class="cx" x="370" y="20" width="130" height="44"/><text x="435" y="47" text-anchor="middle" class="tb">bandeira</text>
+<rect class="cx" x="550" y="20" width="120" height="44"/><text x="610" y="47" text-anchor="middle" class="tb">emissor</text>
+<line class="ln" x1="140" y1="42" x2="188" y2="42" marker-end="url(#seta)"/>
+<line class="ln" x1="320" y1="42" x2="368" y2="42" marker-end="url(#seta)"/>
+<line class="ln" x1="500" y1="42" x2="548" y2="42" marker-end="url(#seta)"/>
+<text x="164" y="88" text-anchor="middle" class="ts">valor alterado</text><text x="164" y="101" text-anchor="middle" class="ts">aqui</text>
+<line class="lnt" x1="164" y1="44" x2="164" y2="78"/>
+<rect class="cxd" x="190" y="120" width="130" height="34"/><text x="255" y="134" text-anchor="middle" class="ts">M4 → 01: MAC</text><text x="255" y="147" text-anchor="middle" class="ts">C2 → 11: uso P0</text>
+<rect class="cxd" x="370" y="120" width="130" height="34"/><text x="435" y="134" text-anchor="middle" class="ts">P0 → 10: o key block</text><text x="435" y="147" text-anchor="middle" class="ts">não abre</text>
+<rect class="cxd" x="550" y="120" width="120" height="86"/><text x="610" y="136" text-anchor="middle" class="ts">A0 → 01: ARQC</text><text x="610" y="152" text-anchor="middle" class="ts">ATC repetido</text><text x="610" y="168" text-anchor="middle" class="ts">V6 → 01: PIN</text><text x="610" y="184" text-anchor="middle" class="ts">W2 → 01: CVV2</text><text x="610" y="200" text-anchor="middle" class="ts">saldo</text>
+<line class="lnt" x1="255" y1="64" x2="255" y2="120"/>
+<line class="lnt" x1="435" y1="64" x2="435" y2="120"/>
+<line class="lnt" x1="610" y1="64" x2="610" y2="120"/>
+<text x="340" y="235" text-anchor="middle" class="ts">cada recusa acontece no primeiro lugar que tem a chave para perceber</text>
+</svg>
+<figcaption>Figura 54.1 — Onde cada ataque é recusado.</figcaption>
+</figure>
+
+### 54.2 Por que cada um falha
+
+**PIN errado.** O emissor não guarda o PIN: guarda o PVV, que só sai do PIN
+certo com a PVK (seção 35.2). O HSM abre o PIN block, calcula o PVV e compara,
+tudo do lado de dentro; para fora sai um bit. No terceiro erro seguido o
+cartão fica bloqueado (seção 53.4).
+
+**ARQC forjado.** Quem copia a tarja copia o PAN, a validade e o CVV, mas não
+a MK do chip: ela nunca saiu do personalizador para o cartão por outro
+caminho, e não está na tarja. Sem a MK, o ARQC de um cartão clonado é um
+número qualquer. O emissor deriva a MK da IMK e recalcula; não confere.
+
+**MAC adulterado.** O MAC do terminal cobre o valor, o cartão e o PIN block.
+Quem muda o valor no caminho não tem a chave de MAC da transação: ela se
+deriva da IPEK, que só o terminal tem, e da BDK, que só o HSM do adquirente
+tem. O `M4` recusa antes de qualquer outra conta.
+
+**Pedido repetido.** Aqui o MAC confere e o ARQC também, porque os dois são
+verdadeiros: são os do pedido original. A criptografia não pega a
+repetição; o que pega é um **contador**. O ATC do chip só cresce, e o emissor
+recusa um ATC que não é maior que o último visto.
+
+**Venda digitada e CVV2 errado.** Sem cartão presente não há chip nem PIN. O
+que prova que o comprador viu o cartão é o CVV2, impresso no verso e
+calculado com a CVK (seção 36). Ele tem só três dígitos.
+
+**Key block alterado.** O cabeçalho do key block (uso, algoritmo, modo,
+exportabilidade) entra no MAC do bloco, junto com a chave cifrada (seção
+8). Mudar `P0` para `D0` invalida o MAC, e o HSM recusa o bloco inteiro com
+`10`, sem dizer o que mudou.
+
+**Chave de PIN usada para decifrar dados.** Com o bloco legítimo, o
+funcionário pede ao HSM para decifrar o PIN block como se fosse dado comum.
+O uso `P0` está no cabeçalho autenticado, e o `C2` exige uso `D0`: o HSM
+recusa com `11`. É o mesmo ataque do key block alterado, feito pelo outro
+lado: um quer mudar o rótulo, o outro quer ignorá-lo, e os dois param no
+mesmo lugar.
+
+### 54.3 O que esta rede não pega
+
+Dois casos passam, e ficam registrados como estão:
+
+- **Venda digitada repetida.** Sem chip, não há ATC. O MAC e o CVV2 do pedido
+  repetido conferem, e o emissor debita duas vezes. Na placa, uma venda de
+  R$ 1,00 reenviada igual custou R$ 2,00. Nesta rede, o adquirente não guarda
+  o último KSN de cada terminal, e o emissor não guarda os pedidos já
+  atendidos.
+- **CVV2 por tentativa.** O emissor não conta os CVV2 errados. Com três
+  dígitos, mil tentativas acham qualquer CVV2, e o `W2` responde a todas.
+
+Os dois casos não são do HSM: ele confere o que lhe pedem. Contar e lembrar
+são papéis das instituições.
+
+### 54.4 Como rodar
+
+```bash
+python3 app/cenarios.py                  # os nove, na placa, com conferência
+python3 app/cenarios.py kb_alterado      # um só
+python3 app/compra.py --cartao 9010 --valor 1 --cenario arqc_forjado
+```
+
+Na página (seção 53.5), o campo "Cenário" escolhe um deles. A nota do
+atacante aparece em vermelho na trilha, e o resultado diz se veio a resposta
+esperada.

@@ -1580,7 +1580,7 @@ os da Parte IX, em `app/`.
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
 | `scripts/*.sh`, `scripts/*.py` | simular, construir, gravar, gerar vetores e o PDF | só o `program.sh` |
-| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py`, `app/web.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão, compra e a página | sim |
+| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py`, `app/cenarios.py`, `app/web.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão, compra, recusas e a página | sim |
 
 Todos os programas Python devolvem 0 quando tudo deu certo e 1 quando o
 dispositivo recusou ou uma conferência falhou. O `hsmtool.py` devolve 2
@@ -1946,8 +1946,21 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 |---|---|
 | `--cartao NNNN --valor R` | compra de R reais com o cartão de final NNNN; o portador digita o PIN certo |
 | `--pin P` | o portador digita P no lugar do PIN dele |
+| `--cenario NOME` | um cenário da seção 54 (`arqc_forjado`, `mac_adulterado`, `repeticao`, `digitada`, `cvv2_errado`, `kb_alterado`, `pin_como_dados`) |
 
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
+
+**`app/cenarios.py`** — os cenários de recusa e de ataque da seção 54. Roda
+cada um na placa e confere o código de resposta e a recusa do HSM no passo
+esperado. Sem argumento roda os nove; com nomes, só esses. Devolve 0 quando
+todos conferem.
+
+```bash
+python3 app/cenarios.py
+# PASS compra normal              esperado 00, veio 00   HSM: M4=00 P2=00 ...
+# PASS key block alterado         esperado 96, veio 96   HSM: M4=00 P2=00 P0=10 M6=00
+# 9 de 9 cenários conferem
+```
 
 **`app/web.py`** — a página da seção 53.5. Escuta só em `127.0.0.1`, porta
 8010 (`--porta` muda). Atende um pedido por vez, como o HSM. Lê o log pelo

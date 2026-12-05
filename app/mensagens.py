@@ -13,10 +13,11 @@ Campos usados:
     4   valor, em centavos
     11  número da transação no terminal (STAN)
     14  validade, AAMM
-    22  modo de entrada           051 = chip com PIN
+    22  modo de entrada           051 = chip com PIN; 010 = venda digitada
     23  PSN
     41  terminal
     42  estabelecimento
+    48  dados adicionais          aqui, só o CVV2 da venda digitada
     52  PIN block                 CIFRADO: sob a chave do salto
     53  KSN do DUKPT
     55  dados do chip             ATC, dados da transação, ARQC; na volta, ARPC
@@ -50,7 +51,7 @@ AUTENTICA = {"64"}
 # cartão, o valor, o terminal, o PIN block ou a resposta no caminho. Os dados
 # do chip já se protegem pelo ARQC e pelo ARPC. A lista também cabe no limite
 # de 160 bytes de dados do M4 e do M6 deste HSM.
-MAC_CAMPOS = {"0200": ("2", "3", "4", "11", "22", "41", "52", "53"),
+MAC_CAMPOS = {"0200": ("2", "3", "4", "11", "22", "41", "48", "52", "53"),
               "0210": ("11", "39", "41", "55")}
 
 

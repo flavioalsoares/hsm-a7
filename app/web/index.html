@@ -63,6 +63,9 @@ tr.mudou td.v { background:#fff6d6; }
 #trilha li.feito { color:var(--tinta); }
 #trilha li.atual { background:#fff6d6; color:var(--tinta); }
 #trilha .quem { display:inline-block; min-width:80px; font-weight:600; }
+#trilha li.atacante, #trilha li.atacante.feito { color:var(--vermelho); }
+#passo.atacante b { color:var(--vermelho); }
+#infocen b { color:var(--tinta); }
 .aviso { font-size:12px; color:var(--cinza); border-left:3px solid var(--amarelo); padding:4px 8px; background:#fffaf0; margin-top:8px; }
 #logtab td { font-family:ui-monospace, monospace; font-size:12px; }
 .oculto { display:none; }
@@ -89,6 +92,9 @@ tr.mudou td.v { background:#fff6d6; }
     <input id="valor" type="number" min="0.01" step="0.01" value="25.90">
     <label><input type="checkbox" id="pincerto" checked> o portador digita o PIN dele</label>
     <input id="pin" class="oculto" placeholder="PIN digitado (4 a 12 dígitos)" maxlength="12" inputmode="numeric">
+    <label for="cenario">Cenário (etapa 10.5)</label>
+    <select id="cenario"><option value="">a compra, com os campos acima</option></select>
+    <div class="info" id="infocen"></div>
     <label for="veloc">Velocidade da repetição</label>
     <select id="veloc">
       <option value="1600">devagar</option>
@@ -295,6 +301,20 @@ function textoEvento(ev) {
 }
 
 // --------------------------------------------------------------- repetição
+let CENARIOS = [];
+async function carregaCenarios() {
+  CENARIOS = await api("/api/cenarios");
+  $("cenario").innerHTML += CENARIOS.map(c => `<option value="${c.nome}">${c.titulo}</option>`).join("");
+}
+function mostraCenario() {
+  const c = CENARIOS.find(c => c.nome === $("cenario").value);
+  $("infocen").innerHTML = c ? `${esc(c.oque)}<br><b>Quem recusa:</b> ${esc(c.onde)}.<br><b>Resposta esperada:</b> ${c.esperado} (${esc(K.respostas[c.esperado] || "")}).` : "";
+  const livre = !c;
+  $("pincerto").disabled = !livre;
+  $("pin").disabled = !livre;
+}
+$("cenario").onchange = mostraCenario;
+
 const espera = ms => new Promise(r => setTimeout(r, ms));
 async function repete(eventos) {
   const veloc = +$("veloc").value;
@@ -306,6 +326,7 @@ async function repete(eventos) {
     const [q, t] = textoEvento(ev);
     const li = document.createElement("li");
     li.innerHTML = `<span class="quem">${q || ""}</span>${esc(t)}`;
+    li.dataset.quem = q || "";
     ul.appendChild(li);
     return li;
   });
@@ -315,10 +336,11 @@ async function repete(eventos) {
   for (let i = 0; i < eventos.length; i++) {
     const ev = eventos[i];
     limpaDesenho();
-    lis.forEach((li, j) => li.className = j < i ? "feito" : (j === i ? "atual" : ""));
+    lis.forEach((li, j) => li.className = (j < i ? "feito" : (j === i ? "atual" : "")) + (li.dataset.quem === "atacante" ? " atacante" : ""));
     if (veloc) lis[i].scrollIntoView({block:"nearest"});
     const [q, t] = textoEvento(ev);
     $("passo").innerHTML = q ? `<b>${q}</b>: ${esc(t)}` : esc(t);
+    $("passo").className = q === "atacante" ? "atacante" : "";
     if (ev.tipo === "msg") {
       for (let j = 0; j + 1 < ev.caminho.length; j++) acende(`s-${ev.caminho[j]}-${ev.caminho[j+1]}`);
       acende(caixa(ev.caminho[ev.caminho.length - 1]));
@@ -333,7 +355,7 @@ async function repete(eventos) {
     }
     if (veloc) await espera(ev.tipo === "nota" && !ev.quem ? veloc / 2 : veloc);
   }
-  lis.forEach(li => li.className = "feito");
+  lis.forEach(li => li.className = "feito" + (li.dataset.quem === "atacante" ? " atacante" : ""));
 }
 
 // ----------------------------------------------------------------- ações
@@ -347,12 +369,13 @@ $("comprar").onclick = async () => {
   b.disabled = true; b.textContent = "na placa…"; res.className = ""; res.textContent = "";
   limpaDesenho(); $("passo").textContent = "A transação está rodando na placa.";
   try {
-    const r = await api("/api/compra", {cartao:$("cartao").value, valor:$("valor").value, pin});
+    const r = await api("/api/compra", {cartao:$("cartao").value, valor:$("valor").value, pin, cenario:$("cenario").value});
     b.textContent = "repetindo…";
     await repete(r.eventos);
     limpaDesenho();
     res.className = r.codigo === "00" ? "ok" : "nao";
-    res.textContent = `${r.codigo}: ${r.texto.toUpperCase()}`;
+    res.textContent = `${r.codigo}: ${r.texto.toUpperCase()}`
+      + (r.conferiu === null ? "" : (r.conferiu ? " · como esperado" : " · NÃO era o esperado"));
     $("passo").innerHTML = `Resultado: <b>${r.codigo}</b>, ${esc(r.texto)}.`;
   } catch (e) {
     res.className = "erro"; res.textContent = e.message;
@@ -381,7 +404,7 @@ $("lelog").onclick = async () => {
   } finally { b.disabled = false; b.textContent = "Ler o fim do log"; }
 };
 
-(async () => { K = await api("/api/constantes"); carregaCartoes(); })();
+(async () => { K = await api("/api/constantes"); carregaCartoes(); carregaCenarios(); })();
 </script>
 </body>
 </html>

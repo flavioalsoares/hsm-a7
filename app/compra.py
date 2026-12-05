@@ -42,8 +42,20 @@ def bcd(n, digitos):
     return bytes.fromhex(("%0*d" % (digitos, n)))
 
 
-def compra(final4, centavos, pin=None, log=print):
-    """Faz uma compra. Devolve o código de resposta (campo 39)."""
+def _troca_bit(b):
+    return bytes([b[0] ^ 0x01]) + b[1:]
+
+
+def compra(final4, centavos, pin=None, log=print, cenario=None):
+    """Faz uma compra. Devolve o código de resposta (campo 39).
+
+    `cenario` (etapa 10.5, ver cenarios.py) muda um passo:
+    - "arqc_forjado": o ARQC chega com um bit trocado (cartão clonado);
+    - "mac_adulterado": o valor muda no caminho, depois do MAC;
+    - "repeticao": o pedido gravado é reenviado depois da compra;
+    - "digitada" e "cvv2_errado": venda digitada, sem chip nem PIN;
+    - "kb_alterado" e "pin_como_dados": ataques dentro das instituições
+      (bandeira.py e adquirente.py)."""
     carteira = inv.le("carteira")
     pans = [p for p in carteira if p.endswith(final4)]
     if len(pans) != 1:
@@ -52,36 +64,59 @@ def compra(final4, centavos, pin=None, log=print):
     pan = pans[0]
     cartao = carteira[pan]
     pin = pin if pin is not None else cartao["pin"]
+    digitada = cenario in ("digitada", "cvv2_errado")
 
     emissor = Emissor()
     bandeira = Bandeira({pan[:6]: emissor}, log=log)
     adquirente = Adquirente(bandeira, log=log)
+    bandeira.ataque = adquirente.ataque = cenario
     term = Terminal()
     chip = Chip(cartao["chip"])
 
     # -- no terminal --------------------------------------------------------
-    log("== terminal %s, %s: R$ %.2f, cartão **** %s"
-        % (term.nome, term.estab, centavos / 100, pan[-4:]))
-    hoje = datetime.date.today()
-    dados = (bcd(centavos, 12) + bytes.fromhex("0986")
-             + bcd(int(hoje.strftime("%y%m%d")), 6) + os.urandom(4))
-    atc, arqc = chip.arqc(dados)
-    log("  chip: ATC %d, ARQC %s" % (int.from_bytes(atc, "big"),
-                                     arqc.hex().upper()))
+    log("== terminal %s, %s: R$ %.2f, cartão **** %s%s"
+        % (term.nome, term.estab, centavos / 100, pan[-4:],
+           ", venda digitada" if digitada else ""))
     ksn = term.proxima_transacao()
-    pb = term.pin_block(ksn, pin, pan)
-    log("  terminal: PIN digitado -> PIN block formato 0 sob a chave DUKPT "
-        "da transação (KSN %s)" % ksn.hex().upper())
     msg = {"mti": "0200", "2": pan, "3": "000000", "4": "%012d" % centavos,
            "11": "%06d" % (term.d["contador"] % 1000000),
-           "14": cartao["validade"], "22": "051", "23": cartao["psn"],
-           "41": term.nome, "42": term.estab, "52": pb.hex().upper(),
-           "53": ksn.hex().upper(),
-           "55": "%s:%s:%s" % (atc.hex().upper(), dados.hex().upper(),
-                               arqc.hex().upper())}
+           "14": cartao["validade"], "41": term.nome, "42": term.estab,
+           "53": ksn.hex().upper()}
+    if digitada:
+        cvv2 = cartao["cvv2"]
+        if cenario == "cvv2_errado":
+            cvv2 = "%03d" % ((int(cvv2) + 1) % 1000)
+        log("  terminal: o lojista digita o número, a validade e o CVV2 "
+            "(%s); sem chip e sem PIN" % cvv2)
+        msg.update({"22": "010", "48": cvv2})
+    else:
+        hoje = datetime.date.today()
+        dados = (bcd(centavos, 12) + bytes.fromhex("0986")
+                 + bcd(int(hoje.strftime("%y%m%d")), 6) + os.urandom(4))
+        atc, arqc = chip.arqc(dados)
+        log("  chip: ATC %d, ARQC %s" % (int.from_bytes(atc, "big"),
+                                         arqc.hex().upper()))
+        if cenario == "arqc_forjado":
+            arqc_enviado = _troca_bit(arqc)
+            log("  atacante: um cartão clonado sem a MK não sabe fazer o "
+                "ARQC; o pedido leva %s" % arqc_enviado.hex().upper())
+        else:
+            arqc_enviado = arqc
+        pb = term.pin_block(ksn, pin, pan)
+        log("  terminal: PIN digitado -> PIN block formato 0 sob a chave "
+            "DUKPT da transação (KSN %s)" % ksn.hex().upper())
+        msg.update({"22": "051", "23": cartao["psn"], "52": pb.hex().upper(),
+                    "55": "%s:%s:%s" % (atc.hex().upper(), dados.hex().upper(),
+                                        arqc_enviado.hex().upper())})
     msg["64"] = term.mac(ksn, codifica(msg),
                          dukpt.MAC_PEDIDO).hex().upper()
     mostra(msg, "terminal -> adquirente", log)
+    gravado = dict(msg)
+
+    if cenario == "mac_adulterado":
+        msg["4"] = "%012d" % (centavos * 100)
+        log("  atacante: no caminho, muda o valor de R$ %.2f para R$ %.2f"
+            % (centavos / 100, centavos))
 
     # -- a rede -------------------------------------------------------------
     resp = adquirente.recebe(msg)
@@ -106,6 +141,16 @@ def compra(final4, centavos, pin=None, log=print):
     carteira[pan]["chip"] = chip.d          # o chip guarda o ATC novo
     inv.grava("carteira", carteira)
     log("== %s: %s" % (codigo, RESPOSTAS.get(codigo, "?").upper()))
+
+    if cenario == "repeticao":
+        log("  atacante: gravou o pedido na rede e o reenvia igual, com o "
+            "mesmo KSN, MAC e ARQC")
+        mostra(gravado, "terminal -> adquirente", log)
+        resp = adquirente.recebe(gravado)
+        mostra(resp, "adquirente -> terminal", log)
+        codigo = resp["39"]
+        log("== repetição: %s: %s" % (codigo,
+                                      RESPOSTAS.get(codigo, "?").upper()))
     return codigo
 
 
@@ -116,9 +161,12 @@ def main(argv=None):
     ap.add_argument("--valor", required=True, help="em reais, ex. 25.90")
     ap.add_argument("--pin", default=None,
                     help="o PIN digitado (padrão: o do portador)")
+    ap.add_argument("--cenario", default=None,
+                    help="um cenário de recusa ou de ataque (cenarios.py)")
     a = ap.parse_args(argv)
     try:
-        codigo = compra(a.cartao, round(float(a.valor) * 100), a.pin)
+        codigo = compra(a.cartao, round(float(a.valor) * 100), a.pin,
+                        cenario=a.cenario)
     except ValueError as e:
         print(e)
         return 2
