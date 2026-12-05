@@ -352,3 +352,14 @@ PASS biometria por tentativa       62
 
 Na página, o saque normal e a falha na entrega repetidos com o Chrome sem
 tela.
+
+### Cerimônia da TMK (2026-12-05)
+
+`python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TDK_CX1`,
+com os botões. TMK_CX1 com KCV `FE26F2`, igual ao previsto antes de montar
+(componentes `1E65B9` e `3322CB`, conferidos no HSM); TPK_CX1 `695B9A`,
+TAK_CX1 `E523FA`, TDK_CX1 `C6A2BA`. As chaves da compra, o terminal T1 e a
+BIO_DEK não mudaram (o `--so` limita o `--refaz`).
+
+Com as chaves da cerimônia: **21 de 21 cenários** na placa (13 da compra e
+8 do saque). `hsmtool build` CONFERE; `regressao.py` PASS (443 s).

@@ -1184,6 +1184,43 @@ regressão estourou o prazo 11 vezes em 3 018, sem resposta errada.
 (2026-11-30). Separar exige outro processador ou PMP
 (`doc/ideia-processador-rede.md`).
 
+## Fase 10 — rede de pagamentos (etapas 10.1 a 10.6 feitas, 2026-12-05)
+
+Tudo em `doc/fase10-notas.md`; teoria no manual, Parte IX (seções 50 a 55).
+Nenhum firmware novo: a fase é Python em `app/`, com a placa como HSM das
+três instituições ("on-us geral") e do servidor biométrico.
+
+```bash
+python3 app/cerimonia.py --confere      # o inventário, conferido pelo K2
+python3 app/compra.py --cartao 9010 --valor 25.90
+python3 app/saque.py --cartao 9010 --valor 20
+python3 app/cenarios.py                 # 21 cenários na placa, ~5 min
+python3 app/web.py                      # http://127.0.0.1:8010
+```
+
+⚠ **Não usar a placa (console nem porta host) enquanto o usuário faz uma
+cerimônia.** Um `hsmtool audit` no meio de uma cerimônia misturou as respostas
+na serial (2026-12-05). Cerimônia com botões é do usuário, num terminal de
+verdade; `--refaz --so CHAVE...` refaz só as chaves listadas.
+
+⚠ **`app/dados/` não vai para o repositório**: key blocks, componentes dos
+envelopes, bases SQLite, carteira. Ela só vale sob a LMK em que foi feita
+(`cerimonia.py` confere o KCV).
+
+⚠ **Contar e lembrar são papéis das instituições, não do HSM**: contador de
+KSN no adquirente, ATC, pedidos atendidos e contadores de PIN, CVV2 e
+biometria no emissor. A primeira versão sem eles debitou duas vezes uma venda
+digitada repetida.
+
+⚠ **Os comandos de dados e de MAC aceitam até 160 bytes**
+(`ASCII_DADOS_MAX`). Por isso o MAC das mensagens cobre uma lista de campos
+(`MAC_CAMPOS`) e o resumo SHA-256 da captura, e não a mensagem inteira.
+Aumentar o limite é mudança de firmware: decisão do usuário.
+
+⚠ **A resposta do `C2` (dados em claro) não vai para a trilha nem para a
+página** (`app/hsm.py`). O HSM não compara biometria, e não é para criar
+comando que compare.
+
 ## Bancada — leia `doc/bancada.md` antes de depurar hardware
 
 **Grave na flash, não na SRAM:**
