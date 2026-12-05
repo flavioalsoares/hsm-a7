@@ -85,9 +85,17 @@ def por_componentes(c, h, args):
                   + c["modo"].encode() + c["exp"].encode() + comp)
             p = con.command(hsmtool.CMD_KEY_FROM_COMPONENTS, pl)
             print("  KCV do componente, no HSM: %s" % p[:3].hex().upper())
-            if p[:3].hex().upper() != kcv3(comp):
-                raise SystemExit("KCV do componente não confere")
             handle = p[5]
+            if p[:3].hex().upper() != kcv3(comp):
+                # A chave pode ter sido montada mesmo assim: não deixar
+                # chave errada (ou certa, sem dono) num slot.
+                if handle:
+                    con.command(hsmtool.CMD_DELETE_KEY, bytes([handle]))
+                    print("  slot %d apagado" % handle)
+                raise SystemExit(
+                    "KCV do componente não confere (esperado %s). Outro "
+                    "programa usou o console ao mesmo tempo? Refaça com "
+                    "--refaz." % kcv3(comp))
         if not handle:
             raise SystemExit("o HSM não instalou a chave montada")
         bloco = con.command(hsmtool.CMD_EXPORT_KEY,
@@ -159,6 +167,28 @@ def ato1(h, args):
             bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
             confere_bloco(h, c, bloco, kcv)
             guarda(c["donos"][0], c["nome"], bloco, kcv, "gerada")
+
+        elif c["origem"] == "equipamento":
+            dono = c["donos"][0]
+            bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
+            confere_bloco(h, c, bloco, kcv)
+            # Sai do HSM sob a KEK do equipamento: é o que viaja.
+            viaja, _ = h.exporta(inv.bloco(dono, c["sob"]), bloco)
+            # O equipamento abre com a KEK que montou dos componentes.
+            eq = inv.le(c["equipamento"])
+            kek = xor(*[bytes.fromhex(x)
+                        for x in eq[c["sob"]]["componentes"]])
+            chave, _ = tr31.desembrulha(kek, viaja)
+            if kcv3(chave) != kcv:
+                raise SystemExit("%s: o equipamento abriu outro KCV"
+                                 % c["nome"])
+            eq[c["nome"]] = {"chave": chave.hex().upper(), "kcv": kcv}
+            inv.grava(c["equipamento"], eq)
+            guarda(dono, c["nome"], bloco, kcv,
+                   "gerada; enviada ao %s sob %s"
+                   % (c["equipamento"], c["sob"]))
+            print("  sob %s, a caminho do %s (versão %s)"
+                  % (c["sob"], c["equipamento"], viaja[0]))
 
         else:  # trocada
             gera = c["gera"]

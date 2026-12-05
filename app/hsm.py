@@ -23,9 +23,30 @@ import hsmtool   # noqa: E402
 DADOS = os.path.join(RAIZ, "app", "dados")
 
 
+class Host(hsmhost.Host):
+    """`hsmhost.Host` que abre a conexão a cada pedido e a fecha depois.
+
+    O HSM atende UMA conexão por vez e fecha a que fica 60 s sem pedido. Uma
+    conexão presa durante uma cerimônia (custodiantes digitando, botões)
+    bloquearia todos os outros clientes e cairia pelo prazo. Abrir e fechar
+    por pedido custa alguns milissegundos e entra no log (TCP_ABRE/FECHA)."""
+
+    def __init__(self, destino):
+        super().__init__(None)
+        self.destino = destino
+
+    def pede(self, comando, campos=b"", aceita=(0,)):
+        self.t = hsmhost.Tcp(self.destino)
+        try:
+            return super().pede(comando, campos, aceita)
+        finally:
+            self.t.close()
+            self.t = None
+
+
 def host(destino="10.10.10.10:1500"):
-    """Conexão com a porta host. Uma por vez: o HSM atende uma conexão."""
-    return hsmhost.Host(hsmhost.Tcp(destino))
+    """Cliente da porta host, uma conexão por pedido."""
+    return Host(destino)
 
 
 def console(porta=None):

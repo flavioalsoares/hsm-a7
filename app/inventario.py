@@ -15,6 +15,8 @@ Como nasce cada chave:
   chave.
 - "trocada": uma instituição gera (`K0`), exporta sob a ZMK do par (`K4`) e a
   outra importa sob a mesma ZMK (`K6`).
+- "equipamento": a instituição gera (`K0`) e manda ao equipamento sob a KEK
+  dele (`K4`); o equipamento abre com a KEK que montou dos componentes.
 
 Uma placa só ("on-us geral"): as três instituições dividem o HSM e a LMK. Na
 vida real cada uma tem o seu HSM e a sua LMK. Os key blocks de cada
@@ -54,6 +56,10 @@ CHAVES = [
          uso="K0", alg="T2", modo="E", exp="E",
          para="transporte da MK do chip até o personalizador de cartão "
               "(A2); o personalizador recebe os mesmos componentes"),
+    dict(nome="KEK_AG", origem="componentes", donos=(EMISSOR,),
+         uso="K0", alg="T2", modo="E", exp="E",
+         para="transporte da TPK_AG até o PIN pad da agência; o PIN pad "
+              "recebe os mesmos componentes"),
     # -- trocadas sob a ZMK do par (ato 1) --------------------------------
     dict(nome="ZPK_AB", origem="trocada", donos=(ADQUIRENTE, BANDEIRA),
          gera=ADQUIRENTE, sob="ZMK_AB",
@@ -75,6 +81,15 @@ CHAVES = [
          uso="E0", alg="T2", modo="X", exp="N",
          para="chave mestra do emissor para o chip: deriva a MK de cada "
               "cartão (A2) e confere o ARQC (A0)"),
+    dict(nome="TPK_AG", origem="equipamento", donos=(EMISSOR,),
+         sob="KEK_AG", equipamento="pinpad",
+         uso="P0", alg="T2", modo="B", exp="E",
+         para="PIN escolhido pelo cliente no PIN pad da agência, na "
+              "emissão (V4)"),
+    dict(nome="IDX_BASE", origem="gerada", donos=(EMISSOR,),
+         uso="M0", alg="", modo="C", exp="N",
+         para="índice da base: o CMAC do PAN acha o cartão sem guardar o "
+              "PAN em claro (M0)"),
     dict(nome="DEK_BASE", origem="gerada", donos=(EMISSOR,),
          uso="D0", alg="", modo="B", exp="N",
          para="cifra o PAN na base de cartões do emissor (C0, C2)"),
@@ -84,7 +99,8 @@ POR_NOME = {c["nome"]: c for c in CHAVES}
 
 # Os equipamentos fora do HSM que recebem chave por componentes. O arquivo de
 # cada um faz o papel da memória segura do equipamento.
-EQUIPAMENTOS = {"KIK": "terminal", "KEK_PERSO": "personalizador"}
+EQUIPAMENTOS = {"KIK": "terminal", "KEK_PERSO": "personalizador",
+                "KEK_AG": "pinpad"}
 
 
 def caminho(nome):

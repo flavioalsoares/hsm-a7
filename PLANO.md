@@ -956,7 +956,7 @@ que faltar é achado registrado, e a decisão volta ao usuário.
 
 | Etapa | Conteúdo | Estimativa | Estado |
 |---|---|---|---|
-| 10.1 | roteiro de cerimônias e inventário das chaves (atos 1 e 3) | 1 dia | `app/cerimonia.py` e `app/inventario.py`: 11 chaves e a IPEK do T1, no laboratório, na placa (2026-12-04); falta a cerimônia com os botões |
+| 10.1 | roteiro de cerimônias e inventário das chaves (atos 1 e 3) | 1 dia | `app/cerimonia.py` e `app/inventario.py`: 14 chaves e a IPEK do T1; cerimônia com os botões na placa (2026-12-05), 6 chaves por componentes. ✅ |
 | 10.2 | emissão e base do emissor (ato 2) | 1 dia | |
 | 10.3 | aplicação 1: o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | |
 | 10.4 | a página web (as duas aplicações) | 2 dias | |
