@@ -111,3 +111,75 @@ componente chegou misturada, o KCV lido não conferiu, e a chave montada ficou
 num slot. Desde então o `cerimonia.py` apaga o slot quando o KCV não confere,
 e abre uma conexão da porta host por pedido (`app/hsm.py`): o HSM atende uma
 conexão por vez e fecha a que fica 60 s sem pedido.
+
+## Etapa 10.2 — emissão e base do emissor (ato 2)
+
+`app/emissor.py` emite o cartão e mantém a base do emissor
+(`app/dados/emissor.db`, SQLite). `app/equipamentos.py` simula os
+equipamentos fora do HSM: o PIN pad da agência, o personalizador e o chip.
+
+### A emissão
+
+1. **PAN:** prefixo inventado `999999`, 9 dígitos aleatórios e o dígito de
+   Luhn. Validade de 4 anos, código de serviço `201` (internacional, com chip),
+   PSN `00`.
+2. **PIN:** o cliente escolhe o PIN no PIN pad da agência. O PIN pad o manda em
+   PIN block formato 0 sob a TPK_AG, e o emissor calcula o PVV (`V4`, PVKI 1).
+   O PIN em claro só existe no PIN pad e dentro do HSM.
+3. **CVV, CVV2 e iCVV** (`W0`, com a CVK): o CVV vai para a tarja, o CVV2 para o
+   plástico, o iCVV para o chip.
+4. **MK do chip:** o HSM a deriva da IMK e a entrega sob a KEK_PERSO (`A2`). O
+   personalizador a abre e a grava no chip.
+5. **Base:** o PAN cifrado (`C0`, DEK_BASE, IV por cartão) e o índice (o CMAC
+   do PAN sob a IDX_BASE, `M0`). O índice acha o cartão sem guardar o PAN em
+   claro.
+
+### O que a base guarda, e o que não guarda
+
+| Guarda | Não guarda |
+|---|---|
+| PAN cifrado e índice | PAN em claro |
+| PVV e PVKI | PIN |
+| validade, código de serviço, PSN | CVV, CVV2, iCVV (o emissor os recalcula com a CVK, `W2`) |
+| último ATC aceito | MK do chip (sai da IMK, `A2`/`A0`) |
+| contador de PIN errado, bloqueio | |
+| conta e saldo | |
+
+O que o portador leva fica em `app/dados/carteira.json`: o plástico (PAN,
+validade, nome, CVV2), a tarja, o chip (MK, ATC, iCVV) e o PIN. Na vida real o
+PIN só o portador sabe; aqui o terminal da compra precisa digitá-lo.
+
+### O chip
+
+O chip de teste (`Chip` em `app/equipamentos.py`) só tem a MK. A cada
+transação ele incrementa o ATC e calcula o ARQC com a chave de sessão comum
+(EMV Book 2, A1.3), preenchimento 1. O emissor confere pelo `A0`, esquema 1.
+
+### Achado: o HSM não gera PIN
+
+Na emissão o PIN é **escolhido pelo cliente**, no PIN pad da agência. A outra
+forma comum no mercado é o emissor **gerar** o PIN dentro do HSM e imprimir a
+carta-senha (PIN mailer) sem que ninguém o veja. Este HSM não tem comando para
+isso. Fica registrado; a decisão volta ao usuário.
+
+### Como rodar
+
+```bash
+python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
+python3 app/emissor.py lista       # a base; o PAN aberto pelo C2
+python3 app/emissor.py confere     # cada cartão da carteira
+```
+
+`emite` confere o cartão logo depois de emitir. `confere` usa os mesmos
+comandos da compra: índice e PAN (`M0`, `C2`), CVV2 (`W2`), PIN pelo PIN pad
+(`V6`), ARQC pelo chip (`A0`). Para cada um, exige também a recusa do valor
+errado (CVV2 errado, PIN errado, ARQC com um bit trocado).
+
+### Resultado (2026-12-05, firmware `0.9.3`, chaves da cerimônia)
+
+- Dois cartões emitidos na placa: Ana Teste (PIN de 4 dígitos, R$ 1500,00) e
+  Bruno Teste (PIN de 6 dígitos, R$ 80,00). `confere` passa nos dois: índice,
+  PAN, CVV2, PIN e ARQC conferem, e os valores errados são recusados.
+- Conferência independente do HSM, com a LMK de desenvolvimento: a MK gravada
+  no chip é igual à do `host/emv.py` (opção A), e o CVV2 é igual ao do
+  `host/cvv.py`.
