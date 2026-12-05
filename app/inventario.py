@@ -31,7 +31,10 @@ from hsm import DADOS
 ADQUIRENTE = "adquirente"
 BANDEIRA = "bandeira"
 EMISSOR = "emissor"
-INSTITUICOES = (ADQUIRENTE, BANDEIRA, EMISSOR)
+# O servidor biométrico é do emissor, com base e chaves próprias (etapa
+# 10.6): dado biométrico fica separado da base de contas.
+BIOMETRIA = "biometria"
+INSTITUICOES = (ADQUIRENTE, BANDEIRA, EMISSOR, BIOMETRIA)
 
 # alg: "T2" = 3DES de comprimento duplo; "" = AES-256.
 # Na compra tudo que passa por terminal, zona ou cartão é 3DES, como na maior
@@ -93,6 +96,31 @@ CHAVES = [
     dict(nome="DEK_BASE", origem="gerada", donos=(EMISSOR,),
          uso="D0", alg="", modo="B", exp="N",
          para="cifra o PAN na base de cartões do emissor (C0, C2)"),
+    # -- o caixa eletrônico do emissor (ato 5, etapa 10.6) ----------------
+    # Modelo mestre/sessão: a TMK chega ao caixa por componentes; as chaves
+    # de sessão chegam sob a TMK (K4, key block versão B).
+    dict(nome="TMK_CX1", origem="componentes", donos=(EMISSOR,),
+         uso="K0", alg="T2", modo="E", exp="E",
+         para="chave mestra do caixa CX1: transporta a TPK, a TAK e a TDK; "
+              "o caixa recebe os mesmos componentes"),
+    dict(nome="TPK_CX1", origem="equipamento", donos=(EMISSOR,),
+         sob="TMK_CX1", equipamento="caixa",
+         uso="P0", alg="T2", modo="B", exp="E",
+         para="PIN digitado no teclado do caixa, conferido direto pelo V6"),
+    dict(nome="TAK_CX1", origem="equipamento", donos=(EMISSOR,),
+         sob="TMK_CX1", equipamento="caixa",
+         uso="M3", alg="T2", modo="C", exp="E",
+         para="retail MAC das mensagens do caixa (M2 no pedido, M0 na "
+              "resposta)"),
+    dict(nome="TDK_CX1", origem="equipamento", donos=(BIOMETRIA,),
+         sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
+         uso="D0", alg="T2", modo="B", exp="E",
+         para="cifra a captura biométrica no caixa; só o servidor "
+              "biométrico a decifra (C2)"),
+    dict(nome="BIO_DEK", origem="gerada", donos=(BIOMETRIA,),
+         uso="D0", alg="", modo="B", exp="N",
+         para="cifra os templates de referência na base do servidor "
+              "biométrico (C0, C2)"),
 ]
 
 POR_NOME = {c["nome"]: c for c in CHAVES}
@@ -100,7 +128,7 @@ POR_NOME = {c["nome"]: c for c in CHAVES}
 # Os equipamentos fora do HSM que recebem chave por componentes. O arquivo de
 # cada um faz o papel da memória segura do equipamento.
 EQUIPAMENTOS = {"KIK": "terminal", "KEK_PERSO": "personalizador",
-                "KEK_AG": "pinpad"}
+                "KEK_AG": "pinpad", "TMK_CX1": "caixa"}
 
 
 def caminho(nome):

@@ -8,6 +8,8 @@ memória. O HSM nunca entrega chave em claro a ninguém: quem abre o bloco é o
 equipamento, com a KEK que ele mesmo montou.
 """
 
+import os
+
 import inventario as inv
 
 import dukpt
@@ -117,3 +119,42 @@ class Terminal:
 
     def mac(self, ksn, dados, uso):
         return mac_tdes.retail_mac(self._chave(ksn, uso), dados, 1, 8)
+
+
+class Caixa:
+    """O caixa eletrônico CX1 do emissor: teclado de PIN cifrado, leitor
+    biométrico (simulado), leitor de chip e o dispensador de notas.
+
+    Modelo mestre/sessão: a TMK chegou por componentes; a TPK, a TAK e a TDK
+    chegaram sob a TMK (K4, versão B). Todas 3DES, como a maior parte dos
+    caixas do mercado. O arquivo app/dados/caixa.json faz o papel da memória
+    segura do caixa."""
+
+    NOME = "CX1"
+
+    def __init__(self):
+        self.d = inv.le("caixa")
+        self.tpk = bytes.fromhex(self.d["TPK_CX1"]["chave"])
+        self.tak = bytes.fromhex(self.d["TAK_CX1"]["chave"])
+        self.tdk = bytes.fromhex(self.d["TDK_CX1"]["chave"])
+
+    def proximo_stan(self):
+        self.d["stan"] = self.d.get("stan", 0) % 999999 + 1
+        inv.grava("caixa", self.d)
+        return "%06d" % self.d["stan"]
+
+    def pin_block(self, pin, pan):
+        """O teclado cifra o PIN em formato 0 sob a TPK."""
+        return pinblock.cifra0(self.tpk, pin, pan)
+
+    def cifra_captura(self, stan, cap):
+        """A captura vai cifrada sob a TDK, com o número da transação dentro:
+        uma captura gravada não serve para outra transação."""
+        claro = stan.encode() + cap
+        claro += b"\x00" * (-len(claro) % 8)
+        iv = os.urandom(8)
+        return iv, mac_tdes.cbc(self.tdk, iv, claro, True)
+
+    def mac(self, dados):
+        """Retail MAC (ISO 9797-1 algoritmo 3, preenchimento 1) sob a TAK."""
+        return mac_tdes.retail_mac(self.tak, dados, 1, 8)

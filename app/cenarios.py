@@ -4,6 +4,9 @@
     python3 app/cenarios.py                 # roda todos e confere
     python3 app/cenarios.py arqc_forjado    # só estes
 
+Os da compra estão aqui; os do saque no caixa (etapa 10.6), em saque.py,
+com nomes que começam por "saque_". Os dois grupos rodam juntos.
+
 Cada cenário diz o que muda, quem recusa, com que comando do HSM e com que
 código, e o código de resposta que o terminal tem de receber. O programa roda
 a compra na placa e confere as duas coisas: o código de resposta e a recusa
@@ -140,11 +143,15 @@ def roda(nome, log=print, cartao=CARTAO, valor=VALOR):
 
 
 def main(argv=None):
-    nomes = (argv if argv is not None else sys.argv[1:]) or list(CENARIOS)
+    import saque
+    todos = dict(CENARIOS)
+    todos.update(saque.CENARIOS)
+    nomes = (argv if argv is not None else sys.argv[1:]) or list(todos)
     falhas = 0
     for nome in nomes:
-        titulo, oque, onde, recusa, esperado = CENARIOS[nome]
-        ok, codigo, chamadas = roda(nome, log=lambda *a: None)
+        titulo, oque, onde, recusa, esperado = todos[nome]
+        rodar = saque.roda if nome in saque.CENARIOS else roda
+        ok, codigo, chamadas = rodar(nome, log=lambda *a: None)
         print("%-4s %-40s esperado %s, veio %s   HSM: %s"
               % ("PASS" if ok else "FAIL", titulo, esperado, codigo,
                  " ".join("%s=%02d" % (c, e if e is not None else -1)

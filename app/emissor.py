@@ -38,7 +38,7 @@ import hsm
 import inventario as inv
 from equipamentos import Chip, Personalizador, PinPad
 from hsm import hsmhost
-from mensagens import RESPOSTAS
+from mensagens import RESPOSTAS, codifica
 
 BASE = os.path.join(hsm.DADOS, "emissor.db")
 EMISSOR = inv.EMISSOR
@@ -48,6 +48,9 @@ SERVICO = "201"       # 2 = internacional com chip; 0 = autorização normal;
 PVKI = "1"
 MAX_PIN_ERRADO = 3
 MAX_CVV2_ERRADO = 3      # depois disso, venda digitada só com desbloqueio
+MAX_BIO_ERRADO = 3       # depois disso, saque no caixa só com desbloqueio
+CEDULA = 1000            # o caixa entrega notas de R$ 10
+RMAC = (1, 8)            # retail MAC: preenchimento 1, 8 bytes
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS contas (
@@ -73,6 +76,16 @@ CREATE TABLE IF NOT EXISTS cartoes (
 );
 -- Pedidos já atendidos: terminal, número da transação e data. Um pedido
 -- repetido é recusado (94), com ou sem chip.
+-- Saques aprovados no caixa do emissor, para o estorno (etapa 10.6).
+CREATE TABLE IF NOT EXISTS saques (
+    terminal   TEXT NOT NULL,
+    stan       TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    conta      INTEGER NOT NULL,
+    valor      INTEGER NOT NULL,
+    estornado  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (terminal, stan, data)
+);
 CREATE TABLE IF NOT EXISTS pedidos (
     terminal  TEXT NOT NULL,
     stan      TEXT NOT NULL,
@@ -84,6 +97,7 @@ CREATE TABLE IF NOT EXISTS pedidos (
 # Colunas que entraram depois da base criada (etapa 10.5).
 COLUNAS_NOVAS = [
     "ALTER TABLE cartoes ADD COLUMN cvv2_errado INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE cartoes ADD COLUMN bio_errado INTEGER NOT NULL DEFAULT 0",
 ]
 
 
@@ -319,6 +333,170 @@ class Emissor:
                               atc, arqc, dados, "1", codigo.encode())  # A0
         return fim(codigo, arpc)
 
+    # -- o caixa eletrônico do emissor (ato 5, etapa 10.6) ---------------------
+    def saque(self, msg, bio, log=print):
+        """Pedido 0200 de saque (campo 3 = 010000) vindo do caixa CX1, sem
+        adquirente nem bandeira: o caixa é do emissor ("on-us").
+
+        A ordem: MAC do caixa (M2, TAK), cartão (M0), bloqueios, validade,
+        valor, ARQC e ATC (A0), pedido repetido, PIN pelo PVV com a TPK do
+        caixa direto (V6, sem tradução), biometria (o servidor biométrico),
+        saldo. O ARPC (A0) leva o código; a resposta leva MAC (M0, TAK)."""
+        resp = {"mti": "0210", "11": msg["11"], "41": msg["41"]}
+
+        def fim(codigo, arpc=None):
+            resp["39"] = codigo
+            if arpc:
+                resp["55"] = arpc.hex().upper()
+            log("  emissor: %s (%s)" % (codigo, RESPOSTAS[codigo]))
+            resp["64"] = self.h.mac(self.chave("TAK_CX1"), codifica(resp),
+                                    RMAC).hex().upper()                  # M0
+            return resp
+
+        try:
+            return self._saque(msg, bio, log, fim)
+        except hsmhost.HostErro as e:
+            log("  emissor: o HSM recusou: %s" % e)
+            return fim("96")
+
+    def _saque(self, msg, bio, log, fim):
+        if not self.h.mac_verifica(self.chave("TAK_CX1"),
+                                   bytes.fromhex(msg["64"]), codifica(msg),
+                                   RMAC):                                # M2
+            log("  emissor: M2, o MAC do caixa não confere: a mensagem mudou "
+                "no caminho")
+            return fim("63")
+        log("  emissor: M2, MAC do caixa confere")
+        pan = msg["2"]
+        c = self.acha(pan)                                       # M0
+        if c is None:
+            return fim("14")
+        log("  emissor: M0, cartão achado pelo índice do PAN")
+        if c["bloqueado"]:
+            log("  emissor: o cartão está bloqueado (PIN errado)")
+            return fim("75")
+        if c["bio_errado"] >= MAX_BIO_ERRADO:
+            log("  emissor: %d biometrias recusadas: saque no caixa "
+                "bloqueado neste cartão" % c["bio_errado"])
+            return fim("62")
+        hoje = datetime.date.today()
+        if c["validade"] < "%02d%02d" % (hoje.year % 100, hoje.month):
+            return fim("54")
+        valor = int(msg["4"])
+        if valor <= 0 or valor % CEDULA:
+            log("  emissor: o caixa só entrega múltiplos de R$ %d"
+                % (CEDULA // 100))
+            return fim("13")
+
+        atc_h, dados_h, arqc_h = msg["55"].split(":")
+        atc, dados, arqc = (bytes.fromhex(atc_h), bytes.fromhex(dados_h),
+                            bytes.fromhex(arqc_h))
+        imk = self.chave("IMK")
+        ok, _ = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
+                            atc, arqc, dados)                    # A0
+        if not ok:
+            log("  emissor: A0, ARQC não confere")
+            return fim("05")
+        if int.from_bytes(atc, "big") <= c["atc"]:
+            log("  emissor: A0, ARQC confere, mas o ATC %d já foi visto: "
+                "pedido repetido" % int.from_bytes(atc, "big"))
+            return fim("05")
+        log("  emissor: A0, ARQC confere; ATC %d" % int.from_bytes(atc, "big"))
+        with self.db:
+            self.db.execute("UPDATE cartoes SET atc = ? WHERE id = ?",
+                            (int.from_bytes(atc, "big"), c["id"]))
+        if not self._novo_pedido(msg, log):
+            return fim("94")
+
+        def com_arpc(codigo):
+            _, arpc = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan,
+                                  c["psn"], atc, arqc, dados, "1",
+                                  codigo.encode())               # A0
+            return fim(codigo, arpc)
+
+        pin_ok = self.h.pvv_verifica(self.chave("TPK_CX1"), self.chave("PVK"),
+                                     "0", pan, bytes.fromhex(msg["52"]),
+                                     c["pvki"], c["pvv"])        # V6
+        if not pin_ok:
+            n = c["pin_errado"] + 1
+            with self.db:
+                self.db.execute("UPDATE cartoes SET pin_errado = ?, "
+                                "bloqueado = ? WHERE id = ?",
+                                (n, int(n >= MAX_PIN_ERRADO), c["id"]))
+            log("  emissor: V6, PIN não confere (%d de %d); a biometria nem "
+                "é consultada" % (n, MAX_PIN_ERRADO))
+            return com_arpc("75" if n >= MAX_PIN_ERRADO else "55")
+        with self.db:
+            self.db.execute("UPDATE cartoes SET pin_errado = 0 WHERE id = ?",
+                            (c["id"],))
+        log("  emissor: V6, PIN confere, com a TPK do caixa, sem tradução")
+
+        # A captura vai ao servidor biométrico como chegou: cifrada sob a TDK
+        # do caixa, que o emissor não tem. Volta só o veredito.
+        log("  emissor: repassa a captura, ainda cifrada, ao servidor "
+            "biométrico")
+        r = bio.confere({"mti": "BIO1", "conta": str(c["conta"]),
+                         "11": msg["11"], "63": msg["63"]})
+        if r["veredito"] != "ok":
+            n = c["bio_errado"] + 1
+            with self.db:
+                self.db.execute("UPDATE cartoes SET bio_errado = ? "
+                                "WHERE id = ?", (n, c["id"]))
+            log("  emissor: biometria recusada (%s), %d de %d"
+                % (r["veredito"], n, MAX_BIO_ERRADO))
+            return com_arpc("62" if n >= MAX_BIO_ERRADO else "05")
+        with self.db:
+            self.db.execute("UPDATE cartoes SET bio_errado = 0 WHERE id = ?",
+                            (c["id"],))
+        codigo = self._debita(c, valor, log)
+        if codigo == "00":
+            with self.db:
+                self.db.execute("INSERT INTO saques (terminal, stan, data, "
+                                "conta, valor) VALUES (?, ?, ?, ?, ?)",
+                                (msg["41"], msg["11"], msg["13"], c["conta"],
+                                 valor))
+        return com_arpc(codigo)
+
+    def estorno(self, msg, log=print):
+        """Estorno 0400 do caixa: a entrega das notas falhou depois da
+        autorização. O emissor devolve o valor à conta. Um estorno repetido
+        responde 00 e não devolve de novo."""
+        resp = {"mti": "0410", "11": msg["11"], "41": msg["41"]}
+
+        def fim(codigo):
+            resp["39"] = codigo
+            log("  emissor: estorno %s (%s)" % (codigo, RESPOSTAS[codigo]))
+            resp["64"] = self.h.mac(self.chave("TAK_CX1"), codifica(resp),
+                                    RMAC).hex().upper()                  # M0
+            return resp
+
+        if not self.h.mac_verifica(self.chave("TAK_CX1"),
+                                   bytes.fromhex(msg["64"]), codifica(msg),
+                                   RMAC):                                # M2
+            log("  emissor: M2, o MAC do estorno não confere")
+            return fim("63")
+        log("  emissor: M2, MAC do estorno confere")
+        stan, data = msg["90"].split(":")
+        s = self.db.execute("SELECT * FROM saques WHERE terminal = ? AND "
+                            "stan = ? AND data = ?",
+                            (msg["41"], stan, data)).fetchone()
+        if s is None:
+            return fim("25")
+        if s["valor"] != int(msg["4"]):
+            log("  emissor: o valor do estorno não é o do saque")
+            return fim("13")
+        if s["estornado"]:
+            log("  emissor: este saque já foi estornado; nada a devolver")
+            return fim("00")
+        with self.db:
+            self.db.execute("UPDATE saques SET estornado = 1 WHERE terminal "
+                            "= ? AND stan = ? AND data = ?",
+                            (msg["41"], stan, data))
+            self.db.execute("UPDATE contas SET saldo = saldo + ? WHERE id = ?",
+                            (s["valor"], s["conta"]))
+        log("  emissor: R$ %.2f devolvidos à conta" % (s["valor"] / 100))
+        return fim("00")
+
     def _novo_pedido(self, msg, log):
         """Registra o pedido (terminal, número da transação, data). Um
         pedido já registrado é repetido: devolve False."""
@@ -414,7 +592,7 @@ def main(argv=None):
                      c["atc"], c["saldo"] / 100, e.abre_pan(c)))
     elif a.cmd == "desbloqueia":
         n = e.db.execute("UPDATE cartoes SET bloqueado = 0, pin_errado = 0, "
-                         "cvv2_errado = 0 WHERE final4 = ?",
+                         "cvv2_errado = 0, bio_errado = 0 WHERE final4 = ?",
                          (a.cartao,)).rowcount
         e.db.commit()
         print("%d cartão desbloqueado" % n)

@@ -16,6 +16,9 @@ Uso:
     # só confere o que está guardado (K2 em cada bloco) e mostra o inventário
     python3 app/cerimonia.py --confere
 
+    # refaz só algumas chaves (por exemplo, as do caixa, etapa 10.6)
+    python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TDK_CX1
+
 O inventário está em app/inventario.py. Os key blocks de cada instituição
 vão para app/dados/<instituição>.json; os componentes dos envelopes, para
 app/dados/envelopes.json. app/dados/ não vai para o repositório.
@@ -140,6 +143,8 @@ def ato1(h, args):
     print("== Ato 1: cerimônias e chaves das instituições")
     envs = inv.le("envelopes")
     for c in inv.CHAVES:
+        if args.so and c["nome"] not in args.so:
+            continue
         if ja_tem(c) and not args.refaz:
             print("-- %s: já existe, mantida" % c["nome"])
             continue
@@ -149,8 +154,10 @@ def ato1(h, args):
         if c["origem"] == "componentes":
             bloco, comps = por_componentes(c, h, args)
             kcv = confere_bloco(h, c, bloco, kcv3(xor(*comps)))
+            origem = ("componentes, laboratório (sem botões)"
+                      if args.laboratorio else "componentes")
             for dono in c["donos"]:
-                guarda(dono, c["nome"], bloco, kcv, "componentes")
+                guarda(dono, c["nome"], bloco, kcv, origem)
             envs[c["nome"]] = {"componentes": [x.hex().upper() for x in comps],
                                "kcv": kcv}
             inv.grava("envelopes", envs)
@@ -169,7 +176,9 @@ def ato1(h, args):
             guarda(c["donos"][0], c["nome"], bloco, kcv, "gerada")
 
         elif c["origem"] == "equipamento":
-            dono = c["donos"][0]
+            # Quem tem a KEK do equipamento manda a chave; pode não ser quem
+            # a guarda (a TDK do caixa: o emissor manda, a biometria guarda).
+            dono = c.get("sob_de", c["donos"][0])
             bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
             confere_bloco(h, c, bloco, kcv)
             # Sai do HSM sob a KEK do equipamento: é o que viaja.
@@ -184,9 +193,10 @@ def ato1(h, args):
                                  % c["nome"])
             eq[c["nome"]] = {"chave": chave.hex().upper(), "kcv": kcv}
             inv.grava(c["equipamento"], eq)
-            guarda(dono, c["nome"], bloco, kcv,
-                   "gerada; enviada ao %s sob %s"
-                   % (c["equipamento"], c["sob"]))
+            for d in c["donos"]:
+                guarda(d, c["nome"], bloco, kcv,
+                       "gerada; enviada ao %s sob %s"
+                       % (c["equipamento"], c["sob"]))
             print("  sob %s, a caminho do %s (versão %s)"
                   % (c["sob"], c["equipamento"], viaja[0]))
 
@@ -275,6 +285,8 @@ def main(argv=None):
     ap.add_argument("--lmk", help="LMK em hex (só no laboratório)")
     ap.add_argument("--refaz", action="store_true",
                     help="refaz as chaves que já existem")
+    ap.add_argument("--so", nargs="+", metavar="CHAVE",
+                    help="só estas chaves (por exemplo TMK_CX1 TPK_CX1)")
     ap.add_argument("--confere", action="store_true",
                     help="só confere o inventário guardado")
     ap.add_argument("--tcp", default="10.10.10.10:1500")
@@ -306,7 +318,8 @@ def main(argv=None):
 
     if not args.confere:
         ato1(h, args)
-        ato3(h, args)
+        if not args.so:
+            ato3(h, args)
     mostra(h)
     return 0
 
