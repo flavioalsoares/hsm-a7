@@ -24,8 +24,10 @@ import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import biometria
 import cenarios
 import compra
+import saque
 import hsm
 import inventario as inv
 import trilha
@@ -40,7 +42,8 @@ def cartoes():
     """Os cartões da carteira, com o que o emissor sabe deles."""
     e = Emissor()
     base = {c["final4"]: c for c in e.db.execute(
-        "SELECT c.final4, c.bloqueado, c.pin_errado, c.cvv2_errado, c.atc, "
+        "SELECT c.final4, c.bloqueado, c.pin_errado, c.cvv2_errado, "
+        "c.bio_errado, c.atc, "
         "t.titular, "
         "t.saldo FROM cartoes c JOIN contas t ON t.id = c.conta")}
     r = []
@@ -53,6 +56,7 @@ def cartoes():
                   "bloqueado": bool(b["bloqueado"]),
                   "pin_errado": b["pin_errado"],
                   "cvv2_errado": b["cvv2_errado"],
+                  "bio_errado": b["bio_errado"],
                   "atc_chip": c["chip"]["atc"], "atc_emissor": b["atc"]})
     return r
 
@@ -76,6 +80,18 @@ def log_auditoria(n=40):
                 break
             seq = continuar
     return linhas
+
+
+_TAXAS = {}
+
+
+def taxas_biometria():
+    """As taxas de erro do limiar em vigor; calculadas uma vez (2000
+    clientes sintéticos, alguns segundos)."""
+    if not _TAXAS:
+        fr, fa = biometria.taxas(biometria.LIMIAR)
+        _TAXAS.update(limiar=biometria.LIMIAR, fr=fr, fa=fa, n=2000)
+    return _TAXAS
 
 
 class Pagina(BaseHTTPRequestHandler):
@@ -111,10 +127,14 @@ class Pagina(BaseHTTPRequestHandler):
                             "cifrados": sorted(CIFRADOS),
                             "mac_campos": MAC_CAMPOS})
             elif self.path == "/api/cenarios":
+                todos = dict(cenarios.CENARIOS)
+                todos.update(saque.CENARIOS)
                 self._json([{"nome": n, "titulo": c[0], "oque": c[1],
                              "onde": c[2], "esperado": c[4],
                              "recusa": c[3]}
-                            for n, c in cenarios.CENARIOS.items()])
+                            for n, c in todos.items()])
+            elif self.path == "/api/biometria":
+                self._json(taxas_biometria())
             elif self.path.startswith("/api/log"):
                 n = 150 if "conexoes=0" in self.path else 40
                 self._json(log_auditoria(n))
@@ -146,10 +166,31 @@ class Pagina(BaseHTTPRequestHandler):
                             "texto": RESPOSTAS.get(codigo, "?"),
                             "conferiu": ok,
                             "eventos": trilha.EVENTOS})
+            elif self.path == "/api/saque":
+                trilha.limpa()
+                centavos = int(round(float(d["valor"]) * 100))
+                nome = d.get("cenario") or ""
+                estorno = None
+                if nome:
+                    ok, codigo, _ = saque.roda(nome, log=trilha.nota,
+                                               cartao=d["cartao"],
+                                               valor=centavos)
+                else:
+                    ok = None
+                    q = d.get("qualidade")
+                    r = saque.saque(d["cartao"], centavos,
+                                    d.get("pin") or None, log=trilha.nota,
+                                    qualidade=float(q) if q else None)
+                    codigo, estorno = r["codigo"], r["estorno"]
+                self._json({"codigo": codigo,
+                            "texto": RESPOSTAS.get(codigo, "?"),
+                            "conferiu": ok, "estorno": estorno,
+                            "eventos": trilha.EVENTOS})
             elif self.path == "/api/desbloqueia":
                 e = Emissor()
                 e.db.execute("UPDATE cartoes SET bloqueado = 0, "
-                             "pin_errado = 0, cvv2_errado = 0 "
+                             "pin_errado = 0, cvv2_errado = 0, "
+                             "bio_errado = 0 "
                              "WHERE final4 = ?",
                              (d["cartao"],))
                 e.db.commit()

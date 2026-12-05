@@ -305,3 +305,50 @@ Os dois são do lado das instituições (Python), não do HSM.
 
 Os cenários passaram de 9 para 13: repetição no terminal e dentro da rede,
 com chip e digitada, e CVV2 por tentativa. Na placa: **13 de 13 conferem**.
+
+## Etapa 10.6 — saque no caixa, com biometria simulada (ato 5)
+
+`app/saque.py` (o caixa e o saque), `app/biometria.py` (a simulação e o
+servidor biométrico), `Emissor.saque()` e `Emissor.estorno()`,
+`equipamentos.Caixa`. Manual, seção 55. Na página, a aba "Saque com
+biometria".
+
+- **Chaves** (inventário): TMK_CX1 por componentes; TPK_CX1, TAK_CX1 (uso
+  `M3`) e TDK_CX1 geradas e mandadas ao caixa sob a TMK (versão B); BIO_DEK
+  na base biométrica. A TDK é mandada pelo emissor e guardada pelo servidor
+  biométrico (`sob_de` no inventário). `cerimonia.py --so` refaz só algumas
+  chaves.
+- **Conferido o que o plano deixou em aberto:** o `V6` aceita a TPK do caixa
+  direto, sem tradução. Nenhum comando faltou.
+- **O MAC cobre o resumo SHA-256 da captura** (campo 63): a captura cifrada
+  tem 144 caracteres, e o `M2` aceita até 160 bytes de dados.
+- **A captura leva o número da transação dentro**, cifrado: uma captura
+  gravada não serve em outra transação.
+- **O template em claro não vai para a trilha:** a resposta de todo `C2` é
+  trocada pelo tamanho dela em `hsm.py`. A primeira versão da página mostrava
+  o template decifrado na tabela de chamadas ao HSM.
+- **Biometria por tentativa:** contador `bio_errado` no cartão; no terceiro,
+  `62`. Com a lição da 10.5 (contar e lembrar são papéis das instituições),
+  ele entrou junto.
+- **Biometria simulada:** limiar 55; falsa rejeição 1,1% e falso aceite 0,3%
+  com 2000 clientes sintéticos. Os cenários usam leitura boa (qualidade 0,8),
+  para o resultado não depender da sorte.
+
+### Resultado (2026-12-05, firmware `0.9.3`)
+
+Com as chaves do caixa em laboratório (TMK sem botões):
+
+```
+PASS saque normal                  00   M2 M0 A0 V6 C2 C2 A0 M0
+PASS biometria não confere         05   nota abaixo do limiar
+PASS PIN errado no caixa           55   V6=01, sem biometria
+PASS saldo insuficiente            51
+PASS MAC adulterado no caixa       63   M2=01
+PASS captura antiga reenviada      05   o nº da transação não confere
+PASS falha na entrega das notas    00   estorno 00, saldo de volta
+PASS biometria por tentativa       62
+8 de 8 cenários conferem
+```
+
+Na página, o saque normal e a falha na entrega repetidos com o Chrome sem
+tela.

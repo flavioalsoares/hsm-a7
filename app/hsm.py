@@ -55,10 +55,17 @@ class Host(hsmhost.Host):
             ms = round((time.monotonic() - t0) * 1000, 1)
             REGISTRO.append({"quem": self.quem, "comando": comando,
                              "erro": erro, "ms": ms})
+            resposta = resto.decode("ascii", "replace")
+            if comando == "C2" and resto:
+                # O C2 devolve dados EM CLARO a quem pediu (o template, ao
+                # servidor biométrico; o PAN, ao emissor). Eles vão para o
+                # programa que pediu, nunca para a trilha nem para a página.
+                resposta = ("(%d caracteres de dados em claro, entregues "
+                            "só ao %s; a trilha não os guarda)"
+                            % (len(resto), self.quem))
             trilha.anota("hsm", quem=self.quem, comando=comando,
                          campos=campos.decode("ascii", "replace"),
-                         resposta=resto.decode("ascii", "replace"),
-                         erro=erro, ms=ms)
+                         resposta=resposta, erro=erro, ms=ms)
 
 
 # Cada chamada ao HSM: quem chamou, o comando, o código devolvido e o tempo.

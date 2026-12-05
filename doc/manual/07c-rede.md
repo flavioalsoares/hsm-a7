@@ -3,8 +3,9 @@
 As Partes VI e VII descrevem cada comando sozinho. Esta parte mostra os
 comandos **em uso**, do jeito que um banco os usa: cada instituição guarda as
 suas chaves, as chaves nascem em cerimônias, o cartão é emitido por uma
-sequência de chamadas ao HSM, uma compra passa por quatro participantes, e
-os ataques param em lugares diferentes.
+sequência de chamadas ao HSM, uma compra passa por quatro participantes, os
+ataques param em lugares diferentes, e um saque no caixa soma a biometria ao
+PIN.
 
 O equipamento não ganhou nenhum comando para isso. Tudo o que esta parte
 descreve usa os comandos das Partes VI e VII. Esse é também o teste da parte:
@@ -92,9 +93,16 @@ A tabela é o inventário completo desta rede.
 | IMK | emissor | E0 | 3DES duplo | X | N | gerada no HSM |
 | IDX_BASE | emissor | M0 | AES-256 | C | N | gerada no HSM |
 | DEK_BASE | emissor | D0 | AES-256 | B | N | gerada no HSM |
+| TMK_CX1 | emissor | K0 | 3DES duplo | E | E | componentes; o caixa recebe os mesmos |
+| TPK_CX1 | emissor | P0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| TAK_CX1 | emissor | M3 | 3DES duplo | C | E | enviada ao caixa sob a TMK_CX1 |
+| TDK_CX1 | servidor biométrico | D0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| BIO_DEK | servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
 
-Tudo o que passa por terminal, zona ou cartão é 3DES, como na maior parte do
-mercado (seção 39). A base de dados do emissor fica em AES.
+Tudo o que passa por terminal, caixa, zona ou cartão é 3DES, como na maior
+parte do mercado (seção 39). As bases de dados do emissor e do servidor
+biométrico ficam em AES. As cinco últimas chaves são do caixa eletrônico
+(seção 55).
 
 A coluna "Exp." é a exportabilidade do key block (seção 26). As chaves que
 ficam só com o emissor saem com `N`: o HSM nunca as exporta, nem embrulhadas.
@@ -581,3 +589,156 @@ python3 app/compra.py --cartao 9010 --valor 1 --cenario arqc_forjado
 Na página (seção 53.5), o campo "Cenário" escolhe um deles. A nota do
 atacante aparece em vermelho na trilha, e o resultado diz se veio a resposta
 esperada.
+
+## 55. O saque no caixa, com biometria
+
+O caixa eletrônico desta seção é do próprio emissor ("on-us"). É onde o
+mercado oferece biometria: o banco controla o caixa, a base de contas e a
+base biométrica. O saque não passa por adquirente nem por bandeira.
+
+O cliente se identifica por três fatores: o **cartão** (o chip faz o ARQC),
+o **PIN** e o **dedo**. A biometria soma ao PIN, não o substitui. A
+biometria é **simulada**: nenhum leitor e nenhum dado biométrico real.
+
+### 55.1 As chaves do caixa: o modelo mestre/sessão
+
+O terminal da loja usa DUKPT (seção 37): uma chave por transação, derivada
+da BDK. O caixa usa o outro modelo do mercado, o **mestre/sessão**:
+
+1. **A chave mestra do caixa (TMK)** chega por componentes. Dois
+   custodiantes carregam os mesmos componentes no HSM (com dual control) e no
+   caixa. No HSM, a TMK é uma KEK (uso `K0`).
+2. **As chaves de sessão** nascem no HSM do emissor e vão ao caixa sob a TMK
+   (`K4`, key block versão B, porque a TMK é 3DES):
+
+| Chave | Uso | Para quê |
+|---|---|---|
+| TPK | `P0` | o teclado cifra o PIN em formato 0 |
+| TAK | `M3` | o retail MAC das mensagens (ISO 9797-1, algoritmo 3) |
+| TDK | `D0` | o leitor cifra a captura biométrica |
+
+As chaves de sessão podem ser trocadas a qualquer momento, sem cerimônia:
+basta mandar outras sob a TMK. A TMK só muda com uma cerimônia nova.
+
+A TDK tem um detalhe: **o emissor a manda, mas não a guarda**. Quem a guarda
+é o servidor biométrico, o único que precisa abrir a captura.
+
+### 55.2 O caminho do saque
+
+<figure class="fig">
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="10" y="20" width="170" height="120"/><text x="95" y="40" text-anchor="middle" class="tb">caixa CX1</text>
+<text x="20" y="60" class="ts">chip: ARQC</text><text x="20" y="76" class="ts">PIN → bloco sob a TPK</text><text x="20" y="92" class="ts">dedo → captura sob a TDK</text><text x="20" y="108" class="ts">MAC sob a TAK</text><text x="20" y="130" class="ts">volta: MAC, ARPC, notas</text>
+<rect class="cx" x="255" y="20" width="170" height="120"/><text x="340" y="40" text-anchor="middle" class="tb">emissor</text>
+<text x="265" y="60" class="ts">M2: MAC do caixa</text><text x="265" y="76" class="ts">M0: acha o cartão</text><text x="265" y="92" class="ts">A0: ARQC e ATC</text><text x="265" y="108" class="ts">V6: PIN, com a TPK</text><text x="265" y="124" class="ts">saldo; A0: ARPC; M0: MAC</text>
+<rect class="cx" x="500" y="20" width="170" height="120"/><text x="585" y="40" text-anchor="middle" class="tb">servidor biométrico</text>
+<text x="510" y="60" class="ts">C2: abre a captura (TDK)</text><text x="510" y="76" class="ts">confere o nº da transação</text><text x="510" y="92" class="ts">C2: abre o template</text><text x="510" y="108" class="ts">(BIO_DEK)</text><text x="510" y="124" class="ts">nota contra o limiar</text>
+<line class="ln" x1="180" y1="55" x2="253" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="253" y1="115" x2="182" y2="115" marker-end="url(#seta)"/>
+<line class="ln" x1="425" y1="55" x2="498" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="498" y1="115" x2="427" y2="115" marker-end="url(#seta)"/>
+<text x="217" y="48" text-anchor="middle" class="ts">0200</text><text x="217" y="130" text-anchor="middle" class="ts">0210</text>
+<text x="462" y="48" text-anchor="middle" class="ts">captura</text><text x="462" y="130" text-anchor="middle" class="ts">veredito</text>
+<text x="340" y="175" text-anchor="middle" class="tb">onde a captura existe em claro</text>
+<rect class="cxd" x="10" y="190" width="170" height="40"/><text x="95" y="208" text-anchor="middle" class="ts">no leitor do caixa,</text><text x="95" y="222" text-anchor="middle" class="ts">antes de cifrar</text>
+<rect class="cxv" x="255" y="190" width="170" height="40"/><text x="340" y="208" text-anchor="middle" class="ts">nunca: o emissor</text><text x="340" y="222" text-anchor="middle" class="ts">não tem a TDK</text>
+<rect class="cxd" x="500" y="190" width="170" height="40"/><text x="585" y="208" text-anchor="middle" class="ts">na memória do servidor,</text><text x="585" y="222" text-anchor="middle" class="ts">durante a comparação</text>
+<text x="340" y="265" text-anchor="middle" class="ts">o PIN, ao contrário, só existe em claro no teclado e dentro do HSM</text>
+</svg>
+<figcaption>Figura 55.1 — O saque. Embaixo, onde a captura biométrica existe em claro.</figcaption>
+</figure>
+
+1. **No caixa.** O chip calcula o ARQC. O teclado cifra o PIN em formato 0
+   sob a TPK. O leitor lê o dedo; o caixa junta o número da transação à
+   captura e cifra os dois sob a TDK (campo 63). O caixa faz o retail MAC do
+   pedido sob a TAK. O MAC cobre o resumo SHA-256 da captura cifrada, e não a
+   cifra inteira: o `M2` aceita até 160 bytes de dados.
+2. **No emissor.** O HSM confere o MAC (`M2`). O emissor acha o cartão
+   (`M0`), confere os bloqueios, a validade e se o valor é múltiplo de R$ 10.
+   O HSM confere o ARQC (`A0`) e o emissor, o ATC e o pedido repetido. O HSM
+   confere o PIN pelo PVV (`V6`) **direto com a TPK do caixa**: o PIN não
+   precisa de tradução, porque o caixa e o emissor são o mesmo banco.
+3. **No servidor biométrico.** O emissor repassa a captura como chegou,
+   cifrada. O HSM a decifra com a TDK (`C2`). O servidor confere se o número
+   da transação de dentro é o do pedido. O HSM decifra o template de
+   referência com a BIO_DEK (`C2`). O servidor compara e devolve só o
+   veredito e a nota.
+4. **De volta ao emissor.** Ele confere o saldo e debita. O HSM faz o ARPC
+   com o código de resposta (`A0`) e o MAC da resposta (`M0`, com a TAK).
+5. **No caixa.** O caixa confere o MAC, o chip confere o ARPC, e o
+   dispensador entrega as notas.
+
+O PIN é conferido antes da biometria. Com o PIN errado, o servidor
+biométrico nem é consultado.
+
+### 55.3 Por que o HSM não compara biometria
+
+Um HSM de pagamento compara por **igualdade**: o PVV calculado é o PVV da
+base, ou não é; o MAC calculado é o MAC recebido, ou não é. Duas leituras do
+mesmo dedo **nunca são iguais**. A comparação biométrica dá uma **nota** de
+semelhança, e a decisão é a nota contra um **limiar**.
+
+Por isso a comparação fica fora do HSM, no servidor biométrico, e o template
+existe em claro na memória dele durante a comparação. É o contraste com o
+PIN: o PIN só existe em claro dentro do HSM; o template sai do HSM, para
+dentro do servidor biométrico. A proteção do template é outra:
+
+- a base guarda cada template cifrado sob a BIO_DEK, que só existe como key
+  block, e o servidor guarda só o id da conta, sem nome e sem PAN;
+- a base biométrica fica separada da base de contas: dado biométrico é dado
+  sensível, de acesso restrito;
+- o emissor nunca vê um template nem uma captura em claro.
+
+### 55.4 A nota, o limiar e os dois erros
+
+Nesta simulação, o template é um vetor sintético de 64 números, gerado a
+partir do nome do cliente fictício. Uma leitura do próprio cliente é o
+template com ruído, e uma leitura ruim tem mais ruído. A leitura de outra
+pessoa parte de outro template. A nota vai de 0 a 100, e o limiar é 55.
+
+Um limiar erra de dois jeitos:
+
+- **falsa rejeição**: o próprio cliente é recusado (uma leitura ruim);
+- **falso aceite**: outra pessoa é aceita.
+
+Subir o limiar diminui o falso aceite e aumenta a falsa rejeição. Num
+sorteio com 2000 clientes sintéticos:
+
+| Limiar | Falsa rejeição | Falso aceite |
+|---|---|---|
+| 50 | 0,1% | 3,5% |
+| 55 | 1,1% | 0,3% |
+| 60 | 6,8% | 0% |
+| 65 | 20,7% | 0% |
+
+Os números são da simulação, não de um leitor real. A forma do compromisso
+é a mesma.
+
+### 55.5 O estorno
+
+Se o dispensador falha depois da aprovação, o dinheiro saiu da conta e não
+saiu do caixa. O caixa manda um **estorno** (mensagem `0400`) com MAC, que
+aponta o saque original pelo campo 90 (o número da transação e a data). O
+emissor confere o MAC (`M2`), acha o saque, devolve o valor à conta e
+responde `0410`. Um estorno repetido responde `00` e não devolve de novo.
+
+### 55.6 Recusas e ataques no caixa
+
+| Cenário | O que muda | Quem recusa | HSM | Resposta |
+|---|---|---|---|---|
+| saque normal | nada | ninguém | — | `00` |
+| biometria não confere | o cartão e o PIN certos, o dedo de outra pessoa | servidor biométrico, pela nota | `C2` → `00` | `05` |
+| PIN errado | o dedo certo, o PIN errado | emissor; a biometria nem é consultada | `V6` → `01` | `55` |
+| saldo insuficiente | o valor passa do saldo | emissor | — | `51` |
+| MAC adulterado | o valor muda entre o caixa e o emissor | emissor | `M2` → `01` | `63` |
+| captura antiga | a captura gravada de um saque anterior, num saque novo | servidor biométrico: o número da transação é outro | `C2` → `00` | `05` |
+| falha na entrega | o dispensador falha | ninguém; o estorno devolve o valor | `M2` → `00` | `00` |
+| biometria por tentativa | três dedos errados, depois o certo | emissor, pelo contador | — | `62` |
+
+A **captura antiga** mostra por que o número da transação vai cifrado junto
+com a captura. Sem ele, quem gravou uma captura cifrada do titular, e tem o
+cartão e viu o PIN, sacaria de novo: a captura é verdadeira, e o servidor a
+aceitaria. Com ele, a captura só serve para a transação em que foi lida.
+
+Os cenários rodam com `python3 app/cenarios.py` (os da compra e os do saque)
+e na aba "Saque com biometria" da página.

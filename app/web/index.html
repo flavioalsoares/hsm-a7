@@ -75,8 +75,8 @@ tr.mudou td.v { background:#fff6d6; }
 <header>
   <h1>hsm-a7 · rede de pagamentos</h1>
   <nav class="abas">
-    <button class="ativa">Compra</button>
-    <button disabled title="Aplicação 2, etapa 10.6">Saque com biometria (etapa 10.6)</button>
+    <button class="ativa" id="aba-compra">Compra</button>
+    <button id="aba-saque">Saque com biometria</button>
   </nav>
 </header>
 
@@ -84,7 +84,7 @@ tr.mudou td.v { background:#fff6d6; }
 <!-- ======================= coluna da esquerda: o terminal ================ -->
 <div class="col">
   <div class="cartao">
-    <h2>Terminal T1 · Loja de teste 01</h2>
+    <h2 id="titulo-term">Terminal T1 · Loja de teste 01</h2>
     <label for="cartao">Cartão</label>
     <select id="cartao"></select>
     <div class="info" id="infocartao"></div>
@@ -92,7 +92,17 @@ tr.mudou td.v { background:#fff6d6; }
     <input id="valor" type="number" min="0.01" step="0.01" value="25.90">
     <label><input type="checkbox" id="pincerto" checked> o portador digita o PIN dele</label>
     <input id="pin" class="oculto" placeholder="PIN digitado (4 a 12 dígitos)" maxlength="12" inputmode="numeric">
-    <label for="cenario">Cenário (etapa 10.5)</label>
+    <div id="ctl-bio" class="oculto">
+      <label for="qualidade">Leitura do dedo do titular</label>
+      <select id="qualidade">
+        <option value="">sorteada</option>
+        <option value="0.9">boa</option>
+        <option value="0.5">média</option>
+        <option value="0.1">ruim</option>
+      </select>
+      <div class="info" id="infobio"></div>
+    </div>
+    <label for="cenario">Cenário</label>
     <select id="cenario"><option value="">a compra, com os campos acima</option></select>
     <div class="info" id="infocen"></div>
     <label for="veloc">Velocidade da repetição</label>
@@ -116,7 +126,7 @@ tr.mudou td.v { background:#fff6d6; }
 <!-- ======================= coluna da direita ============================= -->
 <div class="col">
   <div class="cartao">
-    <svg viewBox="0 0 900 300" width="100%">
+    <svg id="rede-compra" viewBox="0 0 900 300" width="100%">
       <defs>
         <marker id="pta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a96a3"/></marker>
       </defs>
@@ -162,7 +172,46 @@ tr.mudou td.v { background:#fff6d6; }
       <text x="40" y="210" class="ts">com o HSM: ele tem</text>
       <text x="40" y="224" class="ts">a IPEK dele</text>
     </svg>
-    <div class="info" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
+    <svg id="rede-saque" class="oculto" viewBox="0 0 900 300" width="100%">
+      <rect id="b-caixa-sq" class="cx" x="10" y="20" width="200" height="110" rx="6"/>
+      <text x="110" y="44" text-anchor="middle" class="tb">caixa CX1 do emissor</text>
+      <text x="110" y="64" text-anchor="middle" class="ts">chip: ARQC, ARPC</text>
+      <text x="110" y="80" text-anchor="middle" class="ts">PIN sob a TPK · MAC sob a TAK</text>
+      <text x="110" y="96" text-anchor="middle" class="ts">dedo: captura sob a TDK</text>
+      <text x="110" y="112" text-anchor="middle" class="ts">TMK por componentes</text>
+
+      <rect id="b-emissor-sq" class="cx" x="350" y="20" width="200" height="110" rx="6"/>
+      <text x="450" y="44" text-anchor="middle" class="tb">emissor (autorizador)</text>
+      <text x="450" y="64" text-anchor="middle" class="ts">TPK, TAK, PVK, IMK</text>
+      <text x="450" y="80" text-anchor="middle" class="ts">base de contas</text>
+      <text x="450" y="96" text-anchor="middle" class="ts">não vê template em claro</text>
+
+      <rect id="b-biometria-sq" class="cx" x="690" y="20" width="200" height="110" rx="6"/>
+      <text x="790" y="44" text-anchor="middle" class="tb">servidor biométrico</text>
+      <text x="790" y="64" text-anchor="middle" class="ts">TDK, BIO_DEK</text>
+      <text x="790" y="80" text-anchor="middle" class="ts">base de templates cifrados</text>
+      <text x="790" y="96" text-anchor="middle" class="ts">compara: nota e limiar</text>
+
+      <line id="s-caixa-emissor-sq" class="seta" x1="210" y1="55" x2="348" y2="55" marker-end="url(#pta)"/>
+      <line id="s-emissor-caixa-sq" class="seta volta" x1="350" y1="105" x2="212" y2="105" marker-end="url(#pta)"/>
+      <line id="s-emissor-biometria-sq" class="seta" x1="550" y1="55" x2="688" y2="55" marker-end="url(#pta)"/>
+      <line id="s-biometria-emissor-sq" class="seta volta" x1="690" y1="105" x2="552" y2="105" marker-end="url(#pta)"/>
+      <text x="279" y="45" text-anchor="middle" class="ts">0200 · 0400</text>
+      <text x="279" y="123" text-anchor="middle" class="ts">0210 · 0410</text>
+      <text x="619" y="45" text-anchor="middle" class="ts">captura cifrada</text>
+      <text x="619" y="123" text-anchor="middle" class="ts">só o veredito</text>
+
+      <line id="f-emissor-sq" class="fio" x1="450" y1="130" x2="430" y2="196"/>
+      <line id="f-biometria-sq" class="fio" x1="790" y1="130" x2="600" y2="220"/>
+      <rect id="b-hsm-sq" class="hsmcx" x="300" y="196" width="300" height="70" rx="6"/>
+      <text x="450" y="218" text-anchor="middle" class="tb">HSM (a placa) · porta host 1500</text>
+      <text id="hsmcmd-sq" x="450" y="242" text-anchor="middle" class="ts">uma LMK; um comando por vez</text>
+      <text x="450" y="290" text-anchor="middle" class="ts">"on-us": o caixa é do emissor; o saque não passa por adquirente nem bandeira. O HSM não compara biometria.</text>
+      <text x="20" y="196" class="ts">o caixa não fala com o HSM:</text>
+      <text x="20" y="210" class="ts">ele tem a TPK, a TAK e a TDK,</text>
+      <text x="20" y="224" class="ts">que chegaram sob a TMK</text>
+    </svg>
+    <div class="info" id="nota-onus" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
     <div id="passo">&nbsp;</div>
     <div class="aviso">A transação acontece inteira na placa primeiro. Depois a página a repete passo a passo, com os valores reais de cada mensagem e de cada chamada ao HSM.</div>
   </div>
@@ -177,7 +226,7 @@ tr.mudou td.v { background:#fff6d6; }
       <h2>Chamadas ao HSM</h2>
       <table id="hsmtab"><thead><tr><th>quem</th><th>cmd</th><th>para quê</th><th>código</th><th>ms</th></tr></thead><tbody></tbody></table>
       <div class="info" id="hsmdet"></div>
-      <div class="aviso">Os campos e as respostas têm só key blocks, PIN blocks, MACs e criptogramas. Chave e PIN em claro não saem do HSM. Clique numa linha para ver os campos.</div>
+      <div class="aviso">Os campos e as respostas têm key blocks, PIN blocks, MACs e criptogramas. Chave e PIN em claro não saem do HSM. A exceção é o C2, que devolve dados em claro a quem pediu: o template vai para o servidor biométrico, e a página não o mostra. Clique numa linha para ver os campos.</div>
     </div>
   </div>
 
@@ -194,12 +243,15 @@ tr.mudou td.v { background:#fff6d6; }
 
 <script>
 const $ = id => document.getElementById(id);
-const CAMPOS = {"2":"PAN","3":"processamento","4":"valor (centavos)","11":"nº da transação","14":"validade","22":"modo de entrada",
-  "23":"PSN","39":"resposta","41":"terminal","42":"estabelecimento","52":"PIN block","53":"KSN (DUKPT)","55":"dados do chip","64":"MAC"};
+const CAMPOS = {"2":"PAN","3":"processamento","4":"valor (centavos)","11":"nº da transação","13":"data (MMDD)","14":"validade",
+  "22":"modo de entrada","23":"PSN","39":"resposta","41":"terminal","42":"estabelecimento","48":"CVV2","52":"PIN block",
+  "53":"KSN (DUKPT)","55":"dados do chip","63":"captura biométrica","64":"MAC","90":"pedido original",
+  "conta":"conta no emissor","nota":"nota de semelhança","veredito":"veredito"};
+let MODO = "compra", SUF = "";
 const PARAQUE = {M4:"confere o MAC do terminal", P2:"PIN: chave do terminal → ZPK_AB", P0:"PIN: ZPK_AB → ZPK_BE",
   M0:"índice do PAN na base", V6:"confere o PIN pelo PVV", M6:"MAC da resposta", W2:"confere o CVV2", C2:"abre o PAN"};
 const CHAVE52 = {"terminal-adquirente":"a chave DUKPT desta transação", "adquirente-bandeira":"a ZPK_AB",
-  "bandeira-emissor":"a ZPK_BE"};
+  "bandeira-emissor":"a ZPK_BE", "caixa-emissor":"a TPK do caixa; o emissor a confere direto, sem tradução"};
 let K = {respostas:{}, cifrados:["52"], mac_campos:{}};
 let CARTOES = [];
 let ultimo52 = null;
@@ -227,16 +279,17 @@ function mostraCartao() {
     + (c.cvv2_errado ? ` · ${c.cvv2_errado} CVV2 errado` : "")
     + (c.bloqueado ? ` · <span class="bloq">BLOQUEADO</span>` : "")
     + (c.cvv2_errado >= 3 ? ` · <span class="bloq">VENDA DIGITADA BLOQUEADA</span>` : "");
-  $("desbloq").classList.toggle("oculto", !(c.bloqueado || c.cvv2_errado));
+  if (c.bio_errado) $("infocartao").innerHTML += ` · ${c.bio_errado} biometria recusada` + (c.bio_errado >= 3 ? ` · <span class="bloq">SAQUE BLOQUEADO</span>` : "");
+  $("desbloq").classList.toggle("oculto", !(c.bloqueado || c.cvv2_errado || c.bio_errado));
 }
 
 // ----------------------------------------------------------------- desenho
 function limpaDesenho() {
   document.querySelectorAll(".ativo,.ativa").forEach(e => e.classList.remove("ativo","ativa"));
-  $("hsmcmd").textContent = "uma LMK; um comando por vez";
+  $("hsmcmd").textContent = $("hsmcmd-sq").textContent = "uma LMK; um comando por vez";
 }
-function acende(id) { const e = $(id); if (e) e.classList.add(e.tagName === "line" && e.classList.contains("seta") ? "ativa" : "ativo"); }
-function caixa(quem) { return "b-" + (quem === "chip" ? "terminal" : quem); }
+function acende(id) { const e = $(id + SUF); if (e) e.classList.add(e.tagName === "line" && e.classList.contains("seta") ? "ativa" : "ativo"); }
+function caixa(quem) { return "b-" + (quem === "chip" ? (MODO === "saque" ? "caixa" : "terminal") : quem); }
 
 function mostraMsg(ev) {
   const m = ev.msg, cam = ev.caminho;
@@ -245,7 +298,11 @@ function mostraMsg(ev) {
   const cobre = K.mac_campos[m.mti] || [];
   const comMac = "64" in m;
   let h = "<tr><th>campo</th><th>o quê</th><th>viaja</th><th>valor</th></tr>";
-  for (const k of Object.keys(m).filter(k => k !== "mti").sort((a,b) => a-b)) {
+  const ordem = k => /^\d+$/.test(k) ? [0, +k] : [1, k];
+  const chaves = Object.keys(m).filter(k => k !== "mti").sort((a, b) => {
+    const x = ordem(a), y = ordem(b);
+    return x[0] - y[0] || (x[0] ? (x[1] < y[1] ? -1 : 1) : x[1] - y[1]); });
+  for (const k of chaves) {
     const marca = K.cifrados.includes(k) ? "cifrado" : (k === "64" ? "mac" : "claro");
     const txt = marca === "mac" ? "MAC" : marca;
     let v = m[k];
@@ -261,7 +318,12 @@ function mostraMsg(ev) {
     if (ultimo52 !== null && ultimo52 !== m["52"]) nota += " O valor mudou: o HSM trocou a chave no salto anterior, e o PIN em claro só existiu dentro dele.";
     ultimo52 = m["52"];
   }
-  if (comMac) nota += (nota ? " " : "") + "O MAC (campo 64) vale só neste salto, entre o terminal e o adquirente.";
+  if (comMac) nota += (nota ? " " : "") + (MODO === "saque"
+      ? "O MAC (campo 64) é retail MAC sob a TAK, entre o caixa e o emissor. Ele cobre o resumo SHA-256 da captura."
+      : "O MAC (campo 64) vale só neste salto, entre o terminal e o adquirente.");
+  if ("63" in m) nota += (nota ? " " : "") + "A captura (campo 63) vai cifrada sob a TDK do caixa, com o número da transação dentro. O emissor não tem a TDK: repassa a captura como chegou.";
+  if ("veredito" in m) nota += (nota ? " " : "") + "Do servidor biométrico sai só o veredito e a nota: nenhum template.";
+  if (m.mti === "0400") nota += (nota ? " " : "") + "O estorno aponta o saque original pelo campo 90 (número da transação e data).";
   if (m.mti === "0210" && "55" in m) nota += (nota ? " " : "") + "O campo 55 da resposta é o ARPC: o chip o confere com a chave dele.";
   $("msgnota").textContent = nota;
 }
@@ -282,9 +344,19 @@ function linhaHsm(ev, i) {
 }
 // O emissor chama o A0 duas vezes: a primeira confere o ARQC; a segunda,
 // depois da decisão, faz o ARPC com o código de resposta.
+// O uso e o algoritmo da chave estão no cabeçalho do key block (posições 5-6
+// e 7), e a página lê de lá para que serve cada M0 e cada C2.
 function paraQue(ev) {
-  if (ev.comando !== "A0") return PARAQUE[ev.comando] || "";
-  return ev.nA0 === 1 ? "confere o ARQC" : "ARPC com o código de resposta";
+  const uso = ev.campos.substr(5, 2), alg = ev.campos[7];
+  if (ev.comando === "A0") return ev.nA0 % 2 === 1 ? "confere o ARQC" : "ARPC com o código de resposta";
+  if (ev.comando === "M0") return uso === "M3" ? "MAC da resposta (TAK)" : "índice do PAN na base";
+  if (ev.comando === "M2") return "confere o MAC do caixa (TAK)";
+  if (ev.comando === "C2") {
+    if (ev.quem === "biometria") return alg === "T" ? "abre a captura (TDK do caixa)" : "abre o template (BIO_DEK)";
+    if (ev.quem === "adquirente") return "decifrar dados com a ZPK_AB (ataque)";
+  }
+  if (ev.comando === "V6" && MODO === "saque") return "confere o PIN pelo PVV, com a TPK do caixa";
+  return PARAQUE[ev.comando] || "";
 }
 // 00 e 01 são os dois vereditos de um comando de verificação (M4, V6, A0...):
 // 01 é "não confere", uma resposta válida, e não uma falha do HSM.
@@ -306,8 +378,30 @@ function textoEvento(ev) {
 let CENARIOS = [];
 async function carregaCenarios() {
   CENARIOS = await api("/api/cenarios");
-  $("cenario").innerHTML += CENARIOS.map(c => `<option value="${c.nome}">${c.titulo}</option>`).join("");
+  preencheCenarios();
 }
+function preencheCenarios() {
+  const doModo = c => (c.nome.startsWith("saque_") ? "saque" : "compra") === MODO;
+  $("cenario").innerHTML = `<option value="">${MODO === "saque" ? "o saque" : "a compra"}, com os campos acima</option>`
+    + CENARIOS.filter(doModo).map(c => `<option value="${c.nome}">${c.titulo}</option>`).join("");
+  mostraCenario();
+}
+function trocaModo(m) {
+  MODO = m; SUF = m === "saque" ? "-sq" : "";
+  $("aba-compra").classList.toggle("ativa", m === "compra");
+  $("aba-saque").classList.toggle("ativa", m === "saque");
+  $("rede-compra").classList.toggle("oculto", m === "saque");
+  $("rede-saque").classList.toggle("oculto", m === "compra");
+  $("nota-onus").classList.toggle("oculto", m === "saque");
+  $("ctl-bio").classList.toggle("oculto", m === "compra");
+  $("titulo-term").textContent = m === "saque" ? "Caixa CX1 do emissor" : "Terminal T1 · Loja de teste 01";
+  $("comprar").textContent = m === "saque" ? "Sacar" : "Comprar";
+  $("valor").value = m === "saque" ? "20" : "25.90";
+  $("valor").step = m === "saque" ? "10" : "0.01";
+  limpaDesenho(); preencheCenarios();
+}
+$("aba-compra").onclick = () => trocaModo("compra");
+$("aba-saque").onclick = () => trocaModo("saque");
 function mostraCenario() {
   const c = CENARIOS.find(c => c.nome === $("cenario").value);
   $("infocen").innerHTML = c ? `${esc(c.oque)}<br><b>Quem recusa:</b> ${esc(c.onde)}.<br><b>Resposta esperada:</b> ${c.esperado} (${esc(K.respostas[c.esperado] || "")}).` : "";
@@ -371,19 +465,21 @@ $("comprar").onclick = async () => {
   b.disabled = true; b.textContent = "na placa…"; res.className = ""; res.textContent = "";
   limpaDesenho(); $("passo").textContent = "A transação está rodando na placa.";
   try {
-    const r = await api("/api/compra", {cartao:$("cartao").value, valor:$("valor").value, pin, cenario:$("cenario").value});
+    const r = await api(MODO === "saque" ? "/api/saque" : "/api/compra",
+      {cartao:$("cartao").value, valor:$("valor").value, pin, cenario:$("cenario").value, qualidade:$("qualidade").value});
     b.textContent = "repetindo…";
     await repete(r.eventos);
     limpaDesenho();
     res.className = r.codigo === "00" ? "ok" : "nao";
     res.textContent = `${r.codigo}: ${r.texto.toUpperCase()}`
+      + (r.estorno ? ` · estorno ${r.estorno}` : "")
       + (r.conferiu === null ? "" : (r.conferiu ? " · como esperado" : " · NÃO era o esperado"));
     $("passo").innerHTML = `Resultado: <b>${r.codigo}</b>, ${esc(r.texto)}.`;
   } catch (e) {
     res.className = "erro"; res.textContent = e.message;
     if (e.dados && e.dados.eventos) await repete(e.dados.eventos);
   } finally {
-    b.disabled = false; b.textContent = "Comprar";
+    b.disabled = false; b.textContent = MODO === "saque" ? "Sacar" : "Comprar";
     carregaCartoes();
   }
 };
@@ -406,7 +502,12 @@ $("lelog").onclick = async () => {
   } finally { b.disabled = false; b.textContent = "Ler o fim do log"; }
 };
 
-(async () => { K = await api("/api/constantes"); carregaCartoes(); carregaCenarios(); })();
+(async () => {
+  K = await api("/api/constantes"); carregaCartoes(); carregaCenarios();
+  const b = await api("/api/biometria");
+  $("infobio").innerHTML = `Limiar ${b.limiar}: falsa rejeição ${(100*b.fr).toFixed(1)}%, falso aceite ${(100*b.fa).toFixed(1)}% `
+    + `(sorteio com ${b.n} clientes sintéticos). Subir o limiar troca um pelo outro.`;
+})();
 </script>
 </body>
 </html>

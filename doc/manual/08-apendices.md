@@ -124,9 +124,16 @@ multiplicação de ponto, com a mesma sequência de operações para qualquer
 bit do expoente: um produto e um quadrado por bit. O tempo não revela o
 expoente. Não é o produto de Montgomery. Seção 30.
 
+**Estorno** — a mensagem que desfaz uma transação aprovada que não se
+completou (no caixa, o dispensador falhou). Aponta a transação original.
+
 **Exportabilidade** — campo do cabeçalho do key block que diz se a chave
 pode sair do equipamento: `N` nunca, `E` só em key block sob uma KEK, `S`
 também em formatos legados. Não limita o uso da chave. Seção 8.
+
+**Falsa rejeição / falso aceite** — os dois erros de uma comparação
+biométrica: recusar o próprio cliente, aceitar outra pessoa. O limiar troca
+um pelo outro.
 
 **Fronteira criptográfica** — o limite físico e lógico dentro do qual
 material de chave em claro existe. Ver seção 5.
@@ -197,6 +204,10 @@ hierarquia. Nunca sai, nem embrulhada.
 
 **Luhn** — o dígito verificador do PAN: pega erro de digitação, não fraude.
 Seção 52.1.
+
+**Mestre/sessão** — modelo de chaves de caixa e de terminal: uma chave mestra
+(TMK) por componentes, e chaves de sessão trocadas sob ela. O outro modelo
+é o DUKPT.
 
 **MAC (Ethernet)** — *Media Access Controller*. O bloco que monta e
 desmonta os quadros Ethernet e confere o FCS. Não confundir com o MAC de
@@ -303,9 +314,21 @@ Ver seção 18.1.
 cifrando. Chave de **comprimento duplo** (16 bytes) ou **triplo** (24
 bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
 
+**TAK** — *Terminal Authentication Key*. A chave de MAC das mensagens de um
+caixa, no modelo mestre/sessão.
+
+**TDK** — *Terminal Data Key*. A chave de dados de um caixa; aqui, cifra a
+captura biométrica.
+
+**Template biométrico** — a referência guardada de uma característica
+biométrica. Comparado por semelhança (nota e limiar), nunca por igualdade.
+
 **Tempo constante** — código cujo tempo de execução não depende de valores
 secretos: sem desvio e sem acesso à memória pelo valor do segredo.
 Seções 16.1 e 46.1.
+
+**TMK** — *Terminal Master Key*. A chave mestra de um caixa, carregada por
+componentes; transporta as chaves de sessão (TPK, TAK, TDK).
 
 **TPK** — *Terminal PIN Key*. A chave de PIN de um equipamento, aqui a do
 PIN pad da agência (TPK_AG). Seção 51.1.
@@ -1580,7 +1603,7 @@ os da Parte IX, em `app/`.
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
 | `scripts/*.sh`, `scripts/*.py` | simular, construir, gravar, gerar vetores e o PDF | só o `program.sh` |
-| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py`, `app/cenarios.py`, `app/web.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão, compra, recusas e a página | sim |
+| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py`, `app/saque.py`, `app/cenarios.py`, `app/web.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão, compra, saque, recusas e a página | sim |
 
 Todos os programas Python devolvem 0 quando tudo deu certo e 1 quando o
 dispositivo recusou ou uma conferência falhou. O `hsmtool.py` devolve 2
@@ -1926,7 +1949,7 @@ Durante a cerimônia nenhum outro programa pode usar a placa (seção 51.3).
 | `emite --nome N --pin P [--saldo R]` | emite um cartão (PIN de 4 a 12 dígitos, saldo em reais) e o confere |
 | `lista` | mostra a base, com o PAN aberto pelo `C2` |
 | `confere` | confere cada cartão emitido (`M0`, `C2`, `W2`, `V6`, `A0`) e as recusas |
-| `desbloqueia --cartao NNNN` | a retaguarda do emissor: zera os contadores de PIN e de CVV2 errados e tira os bloqueios |
+| `desbloqueia --cartao NNNN` | a retaguarda do emissor: zera os contadores de PIN, de CVV2 e de biometria e tira os bloqueios |
 
 ```bash
 python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
@@ -1950,9 +1973,30 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
 
-**`app/cenarios.py`** — os cenários de recusa e de ataque da seção 54. Roda
+**`app/saque.py`** — o saque no caixa do emissor, com biometria simulada
+(seção 55).
+
+| Forma | O que faz |
+|---|---|
+| `cadastra` | cadastra o template de referência de cada cliente na base do servidor biométrico |
+| `--cartao NNNN --valor R` | saque de R reais (múltiplo de 10) com o dedo do titular |
+| `--pin P` | o portador digita P no lugar do PIN dele |
+| `--cenario NOME` | um cenário da seção 55.6 (`saque_bio_nao_ok`, `saque_captura_antiga`, `saque_falha_entrega`, ...) |
+
+```bash
+python3 app/saque.py --cartao 9010 --valor 20
+# ...
+#   biometria: nota 72.3, limiar 55: confere
+#   chip: ARPC confere: a resposta veio do emissor
+#   caixa: entrega 2 notas de R$ 10
+# == 00: APROVADA
+```
+
+**`app/cenarios.py`** — os cenários de recusa e de ataque das seções 54 e
+55.6. Roda
 cada um na placa e confere o código de resposta e a recusa do HSM no passo
-esperado. Sem argumento roda os treze; com nomes, só esses. Cada cenário
+esperado. Sem argumento roda os vinte e um (13 da compra, 8 do saque); com
+nomes, só esses. Cada cenário
 começa zerando os contadores de erro do cartão. Devolve 0 quando
 todos conferem.
 
@@ -1960,7 +2004,7 @@ todos conferem.
 python3 app/cenarios.py
 # PASS compra normal              esperado 00, veio 00   HSM: M4=00 P2=00 ...
 # PASS key block alterado         esperado 96, veio 96   HSM: M4=00 P2=00 P0=10 M6=00
-# 13 de 13 cenários conferem
+# 21 de 21 cenários conferem
 ```
 
 **`app/web.py`** — a página da seção 53.5. Escuta só em `127.0.0.1`, porta
