@@ -160,7 +160,8 @@ transação ele incrementa o ATC e calcula o ARQC com a chave de sessão comum
 Na emissão o PIN é **escolhido pelo cliente**, no PIN pad da agência. A outra
 forma comum no mercado é o emissor **gerar** o PIN dentro do HSM e imprimir a
 carta-senha (PIN mailer) sem que ninguém o veja. Este HSM não tem comando para
-isso. Fica registrado; a decisão volta ao usuário.
+isso. *Decisão do usuário (2026-12-05):* por enquanto o cliente escolhe o PIN;
+a geração do PIN no firmware fica para decidir mais tarde.
 
 ### Como rodar
 
