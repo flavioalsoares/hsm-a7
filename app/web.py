@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Fase 10, etapa 10.4: a página web das aplicações de teste.
+
+    python3 app/web.py              # http://127.0.0.1:8010
+    python3 app/web.py --porta 8080
+
+O servidor só escuta em 127.0.0.1. Ele roda os mesmos programas da linha de
+comando (compra.py, emissor.py), e a página repete a trilha da transação
+passo a passo (trilha.py).
+
+Um pedido por vez: o servidor não tem threads, porque o HSM atende uma
+conexão por vez. Dois navegadores fazem fila aqui, como as instituições
+fazem fila na placa.
+
+O log de auditoria vem pelo CONSOLE (UART). Não ler o log durante uma
+cerimônia: o console é uma serial só, e as respostas se misturam.
+"""
+
+import argparse
+import json
+import os
+import struct
+import sys
+import traceback
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import compra
+import hsm
+import inventario as inv
+import trilha
+from emissor import Emissor
+from hsm import hsmtool
+from mensagens import CIFRADOS, MAC_CAMPOS, RESPOSTAS
+
+PAGINA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+def cartoes():
+    """Os cartões da carteira, com o que o emissor sabe deles."""
+    e = Emissor()
+    base = {c["final4"]: c for c in e.db.execute(
+        "SELECT c.final4, c.bloqueado, c.pin_errado, c.atc, t.titular, "
+        "t.saldo FROM cartoes c JOIN contas t ON t.id = c.conta")}
+    r = []
+    for pan, c in inv.le("carteira").items():
+        b = base.get(pan[-4:])
+        if b is None:
+            continue
+        r.append({"final4": pan[-4:], "nome": c["nome"],
+                  "validade": c["validade"], "saldo": b["saldo"],
+                  "bloqueado": bool(b["bloqueado"]),
+                  "pin_errado": b["pin_errado"],
+                  "atc_chip": c["chip"]["atc"], "atc_emissor": b["atc"]})
+    return r
+
+
+def log_auditoria(n=40):
+    """Os últimos `n` registros do log, pelo console."""
+    with hsm.console() as c:
+        p = c.command(hsmtool.CMD_AUDIT_READ, struct.pack(">I", 0))
+        proximo = struct.unpack(">I", p[:4])[0]
+        seq = max(0, proximo - n)
+        linhas = []
+        while seq < proximo:
+            p = c.command(hsmtool.CMD_AUDIT_READ, struct.pack(">I", seq))
+            proximo, continuar = struct.unpack(">II", p[:8])
+            for i in range(8, len(p), 16):
+                s, nome, est, det, res = hsmtool.audit_decodifica(p[i:i + 16])
+                if s >= max(0, proximo - n):
+                    linhas.append({"seq": s, "nome": nome, "estado": est,
+                                   "detalhe": det, "resultado": res})
+            if continuar <= seq:
+                break
+            seq = continuar
+    return linhas
+
+
+class Pagina(BaseHTTPRequestHandler):
+    def _json(self, obj, codigo=200):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _arquivo(self, nome, tipo):
+        with open(os.path.join(PAGINA, nome), "rb") as f:
+            b = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _corpo(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        try:
+            if self.path == "/":
+                self._arquivo("index.html", "text/html; charset=utf-8")
+            elif self.path == "/api/cartoes":
+                self._json(cartoes())
+            elif self.path == "/api/constantes":
+                self._json({"respostas": RESPOSTAS,
+                            "cifrados": sorted(CIFRADOS),
+                            "mac_campos": MAC_CAMPOS})
+            elif self.path.startswith("/api/log"):
+                n = 150 if "conexoes=0" in self.path else 40
+                self._json(log_auditoria(n))
+            else:
+                self.send_error(404)
+        except Exception as e:
+            traceback.print_exc()
+            self._json({"erro": str(e)}, 500)
+
+    def do_POST(self):
+        try:
+            d = self._corpo()
+            if self.path == "/api/compra":
+                trilha.limpa()
+                centavos = int(round(float(d["valor"]) * 100))
+                if centavos <= 0:
+                    raise ValueError("valor tem de ser positivo")
+                pin = d.get("pin") or None
+                codigo = compra.compra(d["cartao"], centavos, pin,
+                                       log=trilha.nota)
+                self._json({"codigo": codigo,
+                            "texto": RESPOSTAS.get(codigo, "?"),
+                            "eventos": trilha.EVENTOS})
+            elif self.path == "/api/desbloqueia":
+                e = Emissor()
+                e.db.execute("UPDATE cartoes SET bloqueado = 0, "
+                             "pin_errado = 0 WHERE final4 = ?",
+                             (d["cartao"],))
+                e.db.commit()
+                self._json({"ok": True})
+            else:
+                self.send_error(404)
+        except Exception as e:
+            traceback.print_exc()
+            self._json({"erro": "%s: %s" % (type(e).__name__, e),
+                        "eventos": trilha.EVENTOS}, 500)
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("web: %s\n" % (fmt % args))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="página das aplicações de teste")
+    ap.add_argument("--porta", type=int, default=8010)
+    a = ap.parse_args(argv)
+    print("http://127.0.0.1:%d  (Ctrl-C para parar)" % a.porta)
+    HTTPServer(("127.0.0.1", a.porta), Pagina).serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

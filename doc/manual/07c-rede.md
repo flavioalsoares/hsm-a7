@@ -438,3 +438,20 @@ terceiro erro) levam o ARPC, mesmo numa recusa: o chip precisa saber que a
 recusa também veio do emissor. As recusas anteriores ao ARQC (`14`, `54`, e
 o `75` de um cartão já bloqueado) e o ARQC que não confere (`05`) saem sem
 ARPC.
+
+### 53.5 A compra na página
+
+`app/web.py` mostra a mesma compra numa página local
+(`http://127.0.0.1:8010`). A transação acontece inteira na placa primeiro;
+depois a página a repete passo a passo, com os valores reais:
+
+- o desenho da rede, com cada salto e cada chamada ao HSM acendendo;
+- a mensagem de cada salto, campo por campo, com o que viaja em claro, o que
+  viaja cifrado e o que o MAC cobre; o PIN block muda de valor a cada salto;
+- cada chamada ao HSM, com quem chamou, os campos, a resposta, o código e o
+  tempo;
+- o fim do log de auditoria, lido pelo console.
+
+O log mostra uma coisa que a página não esconde: **o HSM não sabe qual
+instituição chamou.** Ele registra o comando e o IP da conexão. Com um HSM por
+instituição, cada log seria de uma só; aqui as três saem do mesmo PC.

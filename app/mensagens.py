@@ -26,6 +26,8 @@ Campos usados:
 Códigos de resposta (campo 39), da ISO 8583:
 """
 
+import trilha
+
 RESPOSTAS = {
     "00": "aprovada",
     "05": "não autorizada",
@@ -63,7 +65,12 @@ def codifica(msg):
 
 
 def mostra(msg, titulo, log=print):
-    """Uma linha por campo, marcando o que viaja cifrado."""
+    """Uma linha por campo, marcando o que viaja cifrado. A mensagem também
+    vai para a trilha, com o caminho tirado do título ("a -> b -> c")."""
+    trilha.anota("msg", caminho=[x.strip() for x in titulo.split("->")],
+                 msg=dict(msg))
+    if log is trilha.nota:          # a página desenha a tabela ela mesma
+        return
     log("  %s  MTI %s" % (titulo, msg["mti"]))
     for k in sorted((k for k in msg if k != "mti"), key=int):
         marca = ("cifrado" if k in CIFRADOS else

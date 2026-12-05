@@ -1580,7 +1580,7 @@ os da Parte IX, em `app/`.
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
 | `scripts/*.sh`, `scripts/*.py` | simular, construir, gravar, gerar vetores e o PDF | só o `program.sh` |
-| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão e compra | sim |
+| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py`, `app/web.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão, compra e a página | sim |
 
 Todos os programas Python devolvem 0 quando tudo deu certo e 1 quando o
 dispositivo recusou ou uma conferência falhou. O `hsmtool.py` devolve 2
@@ -1948,6 +1948,14 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 | `--pin P` | o portador digita P no lugar do PIN dele |
 
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
+
+**`app/web.py`** — a página da seção 53.5. Escuta só em `127.0.0.1`, porta
+8010 (`--porta` muda). Atende um pedido por vez, como o HSM. Lê o log pelo
+console: não use a página durante uma cerimônia.
+
+```bash
+python3 app/web.py      # abra http://127.0.0.1:8010
+```
 
 ```bash
 python3 app/compra.py --cartao 9010 --valor 25.90

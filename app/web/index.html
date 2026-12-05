@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>hsm-a7 — rede de pagamentos</title>
+<style>
+:root { --tinta:#1d2733; --cinza:#6b7785; --linha:#c9d1da; --fundo:#f6f8fa;
+        --azul:#2f6fb3; --verde:#2e8540; --vermelho:#b3261e; --amarelo:#e8a317;
+        --claro:#e8f0fa; --cifrado:#fbe9e7; --mac:#ede7f6; }
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--tinta); background:var(--fundo); }
+header { background:var(--tinta); color:#fff; padding:10px 18px; display:flex; align-items:center; gap:24px; }
+header h1 { font-size:17px; margin:0; font-weight:600; }
+.abas button { background:none; border:0; color:#b8c4d0; font-size:14px; padding:6px 10px; cursor:pointer; border-bottom:2px solid transparent; }
+.abas button.ativa { color:#fff; border-color:#fff; }
+.abas button:disabled { cursor:default; opacity:.55; }
+main { display:grid; grid-template-columns:290px 1fr; gap:14px; padding:14px; }
+.cartao { background:#fff; border:1px solid var(--linha); border-radius:6px; padding:12px 14px; }
+.cartao h2 { font-size:14px; margin:0 0 8px; text-transform:uppercase; letter-spacing:.04em; color:var(--cinza); }
+label { display:block; margin:8px 0 3px; font-size:12px; color:var(--cinza); }
+select, input { width:100%; padding:6px 8px; border:1px solid var(--linha); border-radius:4px; font:inherit; }
+input[type=checkbox] { width:auto; }
+button.acao { margin-top:12px; width:100%; padding:9px; background:var(--azul); color:#fff; border:0; border-radius:4px; font-size:15px; cursor:pointer; }
+button.acao:disabled { background:var(--cinza); cursor:wait; }
+button.sec { margin-top:8px; padding:5px 10px; background:#fff; border:1px solid var(--linha); border-radius:4px; cursor:pointer; }
+.info { font-size:12px; color:var(--cinza); margin-top:6px; }
+.bloq { color:var(--vermelho); font-weight:600; }
+#resultado { margin-top:12px; padding:10px; border-radius:4px; font-weight:600; text-align:center; display:none; }
+#resultado.ok { display:block; background:#e5f3e8; color:var(--verde); }
+#resultado.nao { display:block; background:#fbe9e7; color:var(--vermelho); }
+#resultado.erro { display:block; background:#fff4e0; color:#8a5a00; }
+.col { display:flex; flex-direction:column; gap:14px; min-width:0; }
+svg text { font-family:system-ui, sans-serif; }
+.cx { fill:#fff; stroke:var(--cinza); stroke-width:1.2; transition:fill .2s, stroke .2s; }
+.cx.ativo { fill:#fff6d6; stroke:var(--amarelo); stroke-width:2.5; }
+.hsmcx { fill:#eaf4ec; stroke:var(--verde); stroke-width:1.4; transition:fill .2s; }
+.hsmcx.ativo { fill:#c9ebd0; stroke-width:3; }
+.seta { stroke:var(--linha); stroke-width:2; fill:none; transition:stroke .2s; }
+.seta.ativa { stroke:var(--azul); stroke-width:3.5; }
+.seta.volta.ativa { stroke:var(--verde); }
+.fio { stroke:var(--linha); stroke-width:1.5; stroke-dasharray:4 3; transition:stroke .2s; }
+.fio.ativo { stroke:var(--verde); stroke-width:3; stroke-dasharray:none; }
+.tb { font-size:14px; font-weight:600; fill:var(--tinta); }
+.ts { font-size:11px; fill:var(--cinza); }
+#passo { font-size:15px; min-height:24px; }
+#passo b { color:var(--azul); }
+table { border-collapse:collapse; width:100%; font-size:12.5px; }
+th { text-align:left; color:var(--cinza); font-weight:500; border-bottom:1px solid var(--linha); padding:3px 6px; }
+td { border-bottom:1px solid #eef1f4; padding:3px 6px; vertical-align:top; }
+td.v { font-family:ui-monospace, monospace; word-break:break-all; }
+.marca { font-size:11px; padding:1px 6px; border-radius:3px; white-space:nowrap; }
+.m-claro { background:var(--claro); }
+.m-cifrado { background:var(--cifrado); color:var(--vermelho); font-weight:600; }
+.m-mac { background:var(--mac); }
+.coberto { color:#5e35b1; font-size:11px; }
+tr.mudou td.v { background:#fff6d6; }
+.duas { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+#hsmtab tr.atual td { background:#fff6d6; }
+.cod-ok { color:var(--verde); font-weight:600; }
+.cod-nao { color:var(--vermelho); font-weight:600; }
+#trilha { list-style:none; margin:0; padding:0; max-height:330px; overflow:auto; font-size:12.5px; }
+#trilha li { padding:3px 4px; border-bottom:1px solid #eef1f4; color:var(--cinza); }
+#trilha li.feito { color:var(--tinta); }
+#trilha li.atual { background:#fff6d6; color:var(--tinta); }
+#trilha .quem { display:inline-block; min-width:80px; font-weight:600; }
+.aviso { font-size:12px; color:var(--cinza); border-left:3px solid var(--amarelo); padding:4px 8px; background:#fffaf0; margin-top:8px; }
+#logtab td { font-family:ui-monospace, monospace; font-size:12px; }
+.oculto { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>hsm-a7 · rede de pagamentos</h1>
+  <nav class="abas">
+    <button class="ativa">Compra</button>
+    <button disabled title="Aplicação 2, etapa 10.6">Saque com biometria (etapa 10.6)</button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================= coluna da esquerda: o terminal ================ -->
+<div class="col">
+  <div class="cartao">
+    <h2>Terminal T1 · Loja de teste 01</h2>
+    <label for="cartao">Cartão</label>
+    <select id="cartao"></select>
+    <div class="info" id="infocartao"></div>
+    <label for="valor">Valor (R$)</label>
+    <input id="valor" type="number" min="0.01" step="0.01" value="25.90">
+    <label><input type="checkbox" id="pincerto" checked> o portador digita o PIN dele</label>
+    <input id="pin" class="oculto" placeholder="PIN digitado (4 a 12 dígitos)" maxlength="12" inputmode="numeric">
+    <label for="veloc">Velocidade da repetição</label>
+    <select id="veloc">
+      <option value="1600">devagar</option>
+      <option value="800" selected>normal</option>
+      <option value="250">rápida</option>
+      <option value="0">sem animação</option>
+    </select>
+    <button class="acao" id="comprar">Comprar</button>
+    <button class="sec oculto" id="desbloq">Desbloquear o cartão (retaguarda do emissor)</button>
+    <div id="resultado"></div>
+  </div>
+
+  <div class="cartao">
+    <h2>Trilha</h2>
+    <ul id="trilha"><li>Faça uma compra.</li></ul>
+  </div>
+</div>
+
+<!-- ======================= coluna da direita ============================= -->
+<div class="col">
+  <div class="cartao">
+    <svg viewBox="0 0 900 300" width="100%">
+      <defs>
+        <marker id="pta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a96a3"/></marker>
+      </defs>
+      <!-- caixas -->
+      <rect id="b-terminal" class="cx" x="10" y="20" width="160" height="96" rx="6"/>
+      <text x="90" y="44" text-anchor="middle" class="tb">terminal T1</text>
+      <text x="90" y="64" text-anchor="middle" class="ts">chip: ARQC, ARPC</text>
+      <text x="90" y="80" text-anchor="middle" class="ts">PIN block e MAC</text>
+      <text x="90" y="96" text-anchor="middle" class="ts">DUKPT (IPEK)</text>
+
+      <rect id="b-adquirente" class="cx" x="250" y="20" width="160" height="96" rx="6"/>
+      <text x="330" y="44" text-anchor="middle" class="tb">adquirente</text>
+      <text x="330" y="64" text-anchor="middle" class="ts">BDK, ZPK_AB</text>
+
+      <rect id="b-bandeira" class="cx" x="490" y="20" width="160" height="96" rx="6"/>
+      <text x="570" y="44" text-anchor="middle" class="tb">bandeira</text>
+      <text x="570" y="64" text-anchor="middle" class="ts">ZPK_AB, ZPK_BE</text>
+
+      <rect id="b-emissor" class="cx" x="730" y="20" width="160" height="96" rx="6"/>
+      <text x="810" y="44" text-anchor="middle" class="tb">emissor</text>
+      <text x="810" y="64" text-anchor="middle" class="ts">ZPK_BE, PVK, IMK</text>
+      <text x="810" y="80" text-anchor="middle" class="ts">base de cartões</text>
+
+      <!-- setas: pedido em cima, resposta embaixo -->
+      <line id="s-terminal-adquirente" class="seta" x1="170" y1="50" x2="248" y2="50" marker-end="url(#pta)"/>
+      <line id="s-adquirente-bandeira" class="seta" x1="410" y1="50" x2="488" y2="50" marker-end="url(#pta)"/>
+      <line id="s-bandeira-emissor" class="seta" x1="650" y1="50" x2="728" y2="50" marker-end="url(#pta)"/>
+      <line id="s-emissor-bandeira" class="seta volta" x1="730" y1="94" x2="652" y2="94" marker-end="url(#pta)"/>
+      <line id="s-bandeira-adquirente" class="seta volta" x1="490" y1="94" x2="412" y2="94" marker-end="url(#pta)"/>
+      <line id="s-adquirente-terminal" class="seta volta" x1="250" y1="94" x2="172" y2="94" marker-end="url(#pta)"/>
+      <text x="209" y="40" text-anchor="middle" class="ts">0200</text>
+      <text x="209" y="112" text-anchor="middle" class="ts">0210</text>
+
+      <!-- o HSM e os fios -->
+      <line id="f-adquirente" class="fio" x1="330" y1="116" x2="380" y2="196"/>
+      <line id="f-bandeira" class="fio" x1="570" y1="116" x2="520" y2="196"/>
+      <line id="f-emissor" class="fio" x1="810" y1="116" x2="590" y2="210"/>
+      <rect id="b-hsm" class="hsmcx" x="300" y="196" width="300" height="70" rx="6"/>
+      <text x="450" y="218" text-anchor="middle" class="tb">HSM (a placa) · porta host 1500</text>
+      <text id="hsmcmd" x="450" y="242" text-anchor="middle" class="ts">uma LMK; um comando por vez</text>
+      <text x="450" y="290" text-anchor="middle" class="ts">"on-us geral": na vida real cada instituição tem o seu HSM e a sua LMK. Aqui as três dividem uma placa,</text>
+      <text x="40" y="196" class="ts">o terminal não fala</text>
+      <text x="40" y="210" class="ts">com o HSM: ele tem</text>
+      <text x="40" y="224" class="ts">a IPEK dele</text>
+    </svg>
+    <div class="info" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
+    <div id="passo">&nbsp;</div>
+    <div class="aviso">A transação acontece inteira na placa primeiro. Depois a página a repete passo a passo, com os valores reais de cada mensagem e de cada chamada ao HSM.</div>
+  </div>
+
+  <div class="duas">
+    <div class="cartao">
+      <h2 id="msgtitulo">Mensagem</h2>
+      <table id="msgtab"><tr><td class="info">A mensagem de cada salto aparece aqui.</td></tr></table>
+      <div class="info" id="msgnota"></div>
+    </div>
+    <div class="cartao">
+      <h2>Chamadas ao HSM</h2>
+      <table id="hsmtab"><thead><tr><th>quem</th><th>cmd</th><th>para quê</th><th>código</th><th>ms</th></tr></thead><tbody></tbody></table>
+      <div class="info" id="hsmdet"></div>
+      <div class="aviso">Os campos e as respostas têm só key blocks, PIN blocks, MACs e criptogramas. Chave e PIN em claro não saem do HSM. Clique numa linha para ver os campos.</div>
+    </div>
+  </div>
+
+  <div class="cartao">
+    <h2>Log de auditoria do HSM (pelo console)</h2>
+    <button class="sec" id="lelog">Ler o fim do log</button>
+    <label style="display:inline"><input type="checkbox" id="conexoes"> mostrar as aberturas e os fechamentos de conexão</label>
+    <div class="aviso">O log é gravado na placa <b>antes</b> de cada comando executar, e vem pela UART, a porta do console. Não leia o log durante uma cerimônia: o console é uma serial só.
+    O HSM não sabe qual instituição chamou: o log mostra o comando e o IP da conexão. Aqui as três instituições saem do mesmo PC (10.10.10.1); com um HSM por instituição, cada log seria de uma só.</div>
+    <table id="logtab"></table>
+  </div>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const CAMPOS = {"2":"PAN","3":"processamento","4":"valor (centavos)","11":"nº da transação","14":"validade","22":"modo de entrada",
+  "23":"PSN","39":"resposta","41":"terminal","42":"estabelecimento","52":"PIN block","53":"KSN (DUKPT)","55":"dados do chip","64":"MAC"};
+const PARAQUE = {M4:"confere o MAC do terminal", P2:"PIN: chave do terminal → ZPK_AB", P0:"PIN: ZPK_AB → ZPK_BE",
+  M0:"índice do PAN na base", V6:"confere o PIN pelo PVV", M6:"MAC da resposta", W2:"confere o CVV2", C2:"abre o PAN"};
+const CHAVE52 = {"terminal-adquirente":"a chave DUKPT desta transação", "adquirente-bandeira":"a ZPK_AB",
+  "bandeira-emissor":"a ZPK_BE"};
+let K = {respostas:{}, cifrados:["52"], mac_campos:{}};
+let CARTOES = [];
+let ultimo52 = null;
+
+async function api(caminho, corpo) {
+  const r = await fetch(caminho, corpo === undefined ? {} :
+    {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
+  const j = await r.json();
+  if (!r.ok) { const e = new Error(j.erro || r.statusText); e.dados = j; throw e; }
+  return j;
+}
+
+async function carregaCartoes() {
+  CARTOES = await api("/api/cartoes");
+  const sel = $("cartao"), atual = sel.value;
+  sel.innerHTML = CARTOES.map(c => `<option value="${c.final4}">${c.nome} · **** ${c.final4}</option>`).join("");
+  if (atual) sel.value = atual;
+  mostraCartao();
+}
+function mostraCartao() {
+  const c = CARTOES.find(c => c.final4 === $("cartao").value);
+  if (!c) return;
+  $("infocartao").innerHTML = `saldo R$ ${(c.saldo/100).toFixed(2)} · validade ${c.validade.slice(2)}/${c.validade.slice(0,2)}`
+    + ` · ATC ${c.atc_chip}` + (c.pin_errado ? ` · ${c.pin_errado} PIN errado` : "")
+    + (c.bloqueado ? ` · <span class="bloq">BLOQUEADO</span>` : "");
+  $("desbloq").classList.toggle("oculto", !c.bloqueado);
+}
+
+// ----------------------------------------------------------------- desenho
+function limpaDesenho() {
+  document.querySelectorAll(".ativo,.ativa").forEach(e => e.classList.remove("ativo","ativa"));
+  $("hsmcmd").textContent = "uma LMK; um comando por vez";
+}
+function acende(id) { const e = $(id); if (e) e.classList.add(e.tagName === "line" && e.classList.contains("seta") ? "ativa" : "ativo"); }
+function caixa(quem) { return "b-" + (quem === "chip" ? "terminal" : quem); }
+
+function mostraMsg(ev) {
+  const m = ev.msg, cam = ev.caminho;
+  const salto = cam[0] + "-" + cam[1];
+  $("msgtitulo").textContent = `Mensagem ${m.mti} · ${cam.join(" → ")}`;
+  const cobre = K.mac_campos[m.mti] || [];
+  const comMac = "64" in m;
+  let h = "<tr><th>campo</th><th>o quê</th><th>viaja</th><th>valor</th></tr>";
+  for (const k of Object.keys(m).filter(k => k !== "mti").sort((a,b) => a-b)) {
+    const marca = K.cifrados.includes(k) ? "cifrado" : (k === "64" ? "mac" : "claro");
+    const txt = marca === "mac" ? "MAC" : marca;
+    let v = m[k];
+    if (k === "39") v += " (" + (K.respostas[v] || "?") + ")";
+    const mudou = k === "52" && ultimo52 !== null && ultimo52 !== m[k];
+    h += `<tr class="${mudou ? "mudou" : ""}"><td>${k}</td><td>${CAMPOS[k] || ""}${comMac && cobre.includes(k) ? ' <span class="coberto" title="coberto pelo MAC">✓MAC</span>' : ""}</td>`
+       + `<td><span class="marca m-${marca}">${txt}</span></td><td class="v">${v}</td></tr>`;
+  }
+  $("msgtab").innerHTML = h;
+  let nota = "";
+  if ("52" in m) {
+    nota = `O PIN block (campo 52) vai cifrado sob ${CHAVE52[salto] || "?"}.`;
+    if (ultimo52 !== null && ultimo52 !== m["52"]) nota += " O valor mudou: o HSM trocou a chave no salto anterior, e o PIN em claro só existiu dentro dele.";
+    ultimo52 = m["52"];
+  }
+  if (comMac) nota += (nota ? " " : "") + "O MAC (campo 64) vale só neste salto, entre o terminal e o adquirente.";
+  if (m.mti === "0210" && "55" in m) nota += (nota ? " " : "") + "O campo 55 da resposta é o ARPC: o chip o confere com a chave dele.";
+  $("msgnota").textContent = nota;
+}
+
+function linhaHsm(ev, i) {
+  const ok = ev.erro === 0 || ev.erro === null;
+  const pq = paraQue(ev);
+  const cod = textoCodigo(ev.erro);
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${ev.quem}</td><td><b>${ev.comando}</b></td><td>${pq}</td>`
+    + `<td class="${ok ? "cod-ok" : "cod-nao"}">${cod}</td><td>${ev.ms.toFixed(0)}</td>`;
+  tr.style.cursor = "pointer";
+  tr.onclick = () => {
+    $("hsmdet").innerHTML = `<b>${ev.comando}</b>, campos (${ev.campos.length} caracteres):<br><span class="v" style="font-family:monospace;word-break:break-all">${esc(ev.campos)}</span>`
+      + `<br><b>resposta:</b> <span style="font-family:monospace;word-break:break-all">${esc(ev.resposta) || "(só o código)"}</span>`;
+  };
+  return tr;
+}
+// O emissor chama o A0 duas vezes: a primeira confere o ARQC; a segunda,
+// depois da decisão, faz o ARPC com o código de resposta.
+function paraQue(ev) {
+  if (ev.comando !== "A0") return PARAQUE[ev.comando] || "";
+  return ev.nA0 === 1 ? "confere o ARQC" : "ARPC com o código de resposta";
+}
+// 00 e 01 são os dois vereditos de um comando de verificação (M4, V6, A0...):
+// 01 é "não confere", uma resposta válida, e não uma falha do HSM.
+function textoCodigo(e) {
+  if (e === null) return "?";
+  const c = String(e).padStart(2, "0");
+  return c === "01" ? "01 não confere" : c;
+}
+function esc(s) { return s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function textoEvento(ev) {
+  if (ev.tipo === "msg") return [ev.caminho[0], `envia ${ev.msg.mti} → ${ev.caminho.slice(1).join(" → ")}`];
+  if (ev.tipo === "hsm") return [ev.quem, `HSM ${ev.comando}: ${paraQue(ev)}`
+      + ` → ${ev.erro === 0 ? "ok" : textoCodigo(ev.erro)} (${ev.ms.toFixed(0)} ms)`];
+  return [ev.quem, ev.texto];
+}
+
+// --------------------------------------------------------------- repetição
+const espera = ms => new Promise(r => setTimeout(r, ms));
+async function repete(eventos) {
+  const veloc = +$("veloc").value;
+  let nA0 = 0;
+  eventos.forEach(ev => { if (ev.tipo === "hsm" && ev.comando === "A0") ev.nA0 = ++nA0; });
+  const ul = $("trilha");
+  ul.innerHTML = "";
+  const lis = eventos.map(ev => {
+    const [q, t] = textoEvento(ev);
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="quem">${q || ""}</span>${esc(t)}`;
+    ul.appendChild(li);
+    return li;
+  });
+  const tb = $("hsmtab").querySelector("tbody");
+  tb.innerHTML = "";
+  ultimo52 = null;
+  for (let i = 0; i < eventos.length; i++) {
+    const ev = eventos[i];
+    limpaDesenho();
+    lis.forEach((li, j) => li.className = j < i ? "feito" : (j === i ? "atual" : ""));
+    if (veloc) lis[i].scrollIntoView({block:"nearest"});
+    const [q, t] = textoEvento(ev);
+    $("passo").innerHTML = q ? `<b>${q}</b>: ${esc(t)}` : esc(t);
+    if (ev.tipo === "msg") {
+      for (let j = 0; j + 1 < ev.caminho.length; j++) acende(`s-${ev.caminho[j]}-${ev.caminho[j+1]}`);
+      acende(caixa(ev.caminho[ev.caminho.length - 1]));
+      mostraMsg(ev);
+    } else if (ev.tipo === "hsm") {
+      acende(caixa(ev.quem)); acende("f-" + ev.quem); acende("b-hsm");
+      $("hsmcmd").textContent = `${ev.comando} para o ${ev.quem} · ${ev.ms.toFixed(0)} ms`;
+      const tr = linhaHsm(ev, i); tb.appendChild(tr);
+      tb.querySelectorAll("tr").forEach(r => r.classList.remove("atual")); tr.classList.add("atual");
+    } else if (ev.quem) {
+      acende(caixa(ev.quem));
+    }
+    if (veloc) await espera(ev.tipo === "nota" && !ev.quem ? veloc / 2 : veloc);
+  }
+  lis.forEach(li => li.className = "feito");
+}
+
+// ----------------------------------------------------------------- ações
+$("cartao").onchange = mostraCartao;
+$("pincerto").onchange = () => $("pin").classList.toggle("oculto", $("pincerto").checked);
+
+$("comprar").onclick = async () => {
+  const b = $("comprar"), res = $("resultado");
+  const pin = $("pincerto").checked ? null : $("pin").value.trim();
+  if (pin !== null && !/^\d{4,12}$/.test(pin)) { alert("PIN: de 4 a 12 dígitos"); return; }
+  b.disabled = true; b.textContent = "na placa…"; res.className = ""; res.textContent = "";
+  limpaDesenho(); $("passo").textContent = "A transação está rodando na placa.";
+  try {
+    const r = await api("/api/compra", {cartao:$("cartao").value, valor:$("valor").value, pin});
+    b.textContent = "repetindo…";
+    await repete(r.eventos);
+    limpaDesenho();
+    res.className = r.codigo === "00" ? "ok" : "nao";
+    res.textContent = `${r.codigo}: ${r.texto.toUpperCase()}`;
+    $("passo").innerHTML = `Resultado: <b>${r.codigo}</b>, ${esc(r.texto)}.`;
+  } catch (e) {
+    res.className = "erro"; res.textContent = e.message;
+    if (e.dados && e.dados.eventos) await repete(e.dados.eventos);
+  } finally {
+    b.disabled = false; b.textContent = "Comprar";
+    carregaCartoes();
+  }
+};
+
+$("desbloq").onclick = async () => {
+  await api("/api/desbloqueia", {cartao:$("cartao").value});
+  carregaCartoes();
+};
+
+$("lelog").onclick = async () => {
+  const b = $("lelog"); b.disabled = true; b.textContent = "lendo pelo console…";
+  try {
+    const todas = $("conexoes").checked;
+    let l = await api("/api/log?conexoes=" + (todas ? 1 : 0));
+    if (!todas) l = l.filter(x => !x.nome.startsWith("TCP_"));
+    $("logtab").innerHTML = "<tr><th>seq</th><th>registro</th><th>estado</th><th>detalhe</th><th>resultado</th></tr>"
+      + l.reverse().map(x => `<tr><td>${x.seq}</td><td>${esc(x.nome)}</td><td>${x.estado}</td><td>${esc(x.detalhe)}</td><td>${esc(x.resultado)}</td></tr>`).join("");
+  } catch (e) {
+    $("logtab").innerHTML = `<tr><td class="cod-nao">${esc(e.message)}</td></tr>`;
+  } finally { b.disabled = false; b.textContent = "Ler o fim do log"; }
+};
+
+(async () => { K = await api("/api/constantes"); carregaCartoes(); })();
+</script>
+</body>
+</html>

@@ -47,7 +47,7 @@ def compra(final4, centavos, pin=None, log=print):
     carteira = inv.le("carteira")
     pans = [p for p in carteira if p.endswith(final4)]
     if len(pans) != 1:
-        raise SystemExit("cartão terminado em %s: %d na carteira"
+        raise ValueError("cartão terminado em %s: %d na carteira"
                          % (final4, len(pans)))
     pan = pans[0]
     cartao = carteira[pan]
@@ -117,7 +117,11 @@ def main(argv=None):
     ap.add_argument("--pin", default=None,
                     help="o PIN digitado (padrão: o do portador)")
     a = ap.parse_args(argv)
-    codigo = compra(a.cartao, round(float(a.valor) * 100), a.pin)
+    try:
+        codigo = compra(a.cartao, round(float(a.valor) * 100), a.pin)
+    except ValueError as e:
+        print(e)
+        return 2
     print()
     print("chamadas ao HSM:")
     for r in hsm.REGISTRO:

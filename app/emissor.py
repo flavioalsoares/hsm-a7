@@ -209,8 +209,11 @@ class Emissor:
 
         c = self.acha(pan)                                       # M0
         if c is None:
+            log("  emissor: nenhum cartão com este índice")
             return fim("14")
+        log("  emissor: M0, cartão achado pelo índice do PAN")
         if c["bloqueado"]:
+            log("  emissor: o cartão está bloqueado (PIN errado)")
             return fim("75")
         hoje = datetime.date.today()
         if c["validade"] < "%02d%02d" % (hoje.year % 100, hoje.month):
@@ -226,6 +229,8 @@ class Emissor:
             log("  emissor: ATC %d já visto (último %d): repetição"
                 % (int.from_bytes(atc, "big"), c["atc"]))
             return fim("05")
+        log("  emissor: A0, ARQC confere; ATC %d maior que o último (%d)"
+            % (int.from_bytes(atc, "big"), c["atc"]))
 
         pin_ok = self.h.pvv_verifica(self.chave("ZPK_BE"), self.chave("PVK"),
                                      "0", pan, bytes.fromhex(msg["52"]),
@@ -240,16 +245,23 @@ class Emissor:
                                 "bloqueado = ? WHERE id = ?",
                                 (n, int(n >= MAX_PIN_ERRADO), c["id"]))
                 codigo = "75" if n >= MAX_PIN_ERRADO else "55"
+                log("  emissor: V6, PIN não confere (%d de %d)"
+                    % (n, MAX_PIN_ERRADO))
             else:
                 self.db.execute("UPDATE cartoes SET pin_errado = 0 "
                                 "WHERE id = ?", (c["id"],))
                 saldo = self.db.execute("SELECT saldo FROM contas WHERE id = ?",
                                         (c["conta"],)).fetchone()[0]
+                log("  emissor: V6, PIN confere")
                 if saldo < valor:
+                    log("  emissor: saldo R$ %.2f menor que R$ %.2f"
+                        % (saldo / 100, valor / 100))
                     codigo = "51"
                 else:
                     self.db.execute("UPDATE contas SET saldo = saldo - ? "
                                     "WHERE id = ?", (valor, c["conta"]))
+                    log("  emissor: débito de R$ %.2f; saldo R$ %.2f"
+                        % (valor / 100, (saldo - valor) / 100))
                     codigo = "00"
 
         # O ARPC leva o código de resposta (ARC) e prova ao chip que a

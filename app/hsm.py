@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(RAIZ, "host"))
 
 import hsmhost   # noqa: E402
 import hsmtool   # noqa: E402
+import trilha    # noqa: E402
 
 DADOS = os.path.join(RAIZ, "app", "dados")
 
@@ -41,6 +42,7 @@ class Host(hsmhost.Host):
         self.t = hsmhost.Tcp(self.destino)
         t0 = time.monotonic()
         erro = None
+        resto = b""
         try:
             erro, resto = super().pede(comando, campos, aceita)
             return erro, resto
@@ -50,13 +52,17 @@ class Host(hsmhost.Host):
         finally:
             self.t.close()
             self.t = None
+            ms = round((time.monotonic() - t0) * 1000, 1)
             REGISTRO.append({"quem": self.quem, "comando": comando,
-                             "erro": erro,
-                             "ms": round((time.monotonic() - t0) * 1000, 1)})
+                             "erro": erro, "ms": ms})
+            trilha.anota("hsm", quem=self.quem, comando=comando,
+                         campos=campos.decode("ascii", "replace"),
+                         resposta=resto.decode("ascii", "replace"),
+                         erro=erro, ms=ms)
 
 
 # Cada chamada ao HSM: quem chamou, o comando, o código devolvido e o tempo.
-# Nunca os campos: eles têm key blocks e PIN blocks.
+# Os campos e a resposta vão para a trilha (trilha.py), para a página.
 REGISTRO = []
 
 

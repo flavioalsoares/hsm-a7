@@ -1084,6 +1084,44 @@ def cmd_env(client, args):
     print("retido      : %s" % (", ".join(env_causas(e["retido"])) or "nada"))
 
 
+def audit_decodifica(r):
+    """Um registro de 16 bytes do log -> (seq, nome, estado, detalhe,
+    resultado). Usado pelo `audit` e pela página da fase 10."""
+    s_, op, est, arg, res = struct.unpack(">IBBBB", r[:8])
+    if op == 0x00:
+        extra = []
+        if arg & 0x80: extra.append("POST REPROVOU")
+        if arg & 0x40: extra.append("SEM FLASH")
+        extra.append({0: "sem registro persistente", 1: "restaurado",
+                      2: "registro INVALIDO"}.get(arg & 3, "?"))
+        detalhe = ", ".join(extra)
+    elif op == 0x0F:
+        detalhe = ", ".join(env_causas(arg))
+    elif op in (0x0D, 0x0E):
+        # Porta host na Ethernet (etapa 9.4): o IP do outro lado
+        # nos bytes 8..11; no fechamento, o motivo.
+        detalhe = "%d.%d.%d.%d" % tuple(r[8:12])
+        if op == 0x0E:
+            detalhe += {0: "", 1: ", pedido recusado",
+                        2: ", prazo", 3: ", sem log",
+                        4: ", ociosa"}.get(
+                            arg, ", motivo %d" % arg)
+    elif 0x30 <= op <= 0x7E:
+        # Porta host (fase 5): os dois caracteres do comando ASCII
+        # e o codigo de erro dele, em decimal.
+        nome = "HOST %c%c" % (op, arg)
+        detalhe = ""
+        resultado = ("PENDENTE" if res == 0xFF
+                     else ("OK" if res == 0 else "erro %02d" % res))
+    else:
+        detalhe = "arg=0x%02X" % arg
+    if not (0x30 <= op <= 0x7E):
+        nome = OPCODE_NAMES.get(op, "0x%02X" % op)
+        resultado = ("PENDENTE" if res == 0xFF
+                     else STATUS_NAMES.get(res, "0x%02X" % res))
+    return s_, nome, ESTADO_NOMES.get(est, "?"), detalhe, resultado
+
+
 def cmd_audit(client, args):
     """Le o log de auditoria inteiro (ou a partir de --desde).
 
@@ -1097,42 +1135,9 @@ def cmd_audit(client, args):
         p = client.command(CMD_AUDIT_READ, struct.pack(">I", seq))
         proximo, continuar = struct.unpack(">II", p[:8])
         for i in range(8, len(p), 16):
-            r = p[i:i + 16]
-            s_, op, est, arg, res = struct.unpack(">IBBBB", r[:8])
-            if op == 0x00:
-                extra = []
-                if arg & 0x80: extra.append("POST REPROVOU")
-                if arg & 0x40: extra.append("SEM FLASH")
-                extra.append({0: "sem registro persistente", 1: "restaurado",
-                              2: "registro INVALIDO"}.get(arg & 3, "?"))
-                detalhe = ", ".join(extra)
-            elif op == 0x0F:
-                detalhe = ", ".join(env_causas(arg))
-            elif op in (0x0D, 0x0E):
-                # Porta host na Ethernet (etapa 9.4): o IP do outro lado
-                # nos bytes 8..11; no fechamento, o motivo.
-                detalhe = "%d.%d.%d.%d" % tuple(r[8:12])
-                if op == 0x0E:
-                    detalhe += {0: "", 1: ", pedido recusado",
-                                2: ", prazo", 3: ", sem log",
-                                4: ", ociosa"}.get(
-                                    arg, ", motivo %d" % arg)
-            elif 0x30 <= op <= 0x7E:
-                # Porta host (fase 5): os dois caracteres do comando ASCII
-                # e o codigo de erro dele, em decimal.
-                nome = "HOST %c%c" % (op, arg)
-                detalhe = ""
-                resultado = ("PENDENTE" if res == 0xFF
-                             else ("OK" if res == 0 else "erro %02d" % res))
-            else:
-                detalhe = "arg=0x%02X" % arg
-            if not (0x30 <= op <= 0x7E):
-                nome = OPCODE_NAMES.get(op, "0x%02X" % op)
-                resultado = ("PENDENTE" if res == 0xFF
-                             else STATUS_NAMES.get(res, "0x%02X" % res))
+            s_, nome, est, detalhe, resultado = audit_decodifica(p[i:i + 16])
             print("%6d  %-20s %-3s  %-28s %s"
-                  % (s_, nome, ESTADO_NOMES.get(est, "?"), detalhe,
-                     resultado))
+                  % (s_, nome, est, detalhe, resultado))
             linhas += 1
         if continuar <= seq:
             break

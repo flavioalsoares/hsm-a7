@@ -221,3 +221,31 @@ usuário.
   `55`, `75`; PIN certo com o cartão bloqueado → `75`; depois de
   `emissor.py desbloqueia`, R$ 50,00 → `00`, saldo R$ 30,00.
 - O ATC na base acompanha o chip (Ana 1, Bruno 6).
+
+## Etapa 10.4 — a página web
+
+`python3 app/web.py` e abrir `http://127.0.0.1:8010`. Manual, seção 53.5, e
+apêndice F.8.
+
+- **Como funciona.** O servidor (`http.server` da biblioteca padrão, sem
+  dependência nova) roda o mesmo `compra.compra()` da linha de comando. A
+  trilha (`app/trilha.py`) guarda cada mensagem, cada chamada ao HSM (com
+  campos e resposta) e cada nota, em ordem; a página a repete com animação.
+  A transação já terminou na placa quando a animação começa, e a página diz
+  isso.
+- **Um pedido por vez.** O servidor não tem threads: dois navegadores fazem
+  fila, como as instituições na placa.
+- **Log de auditoria pelo console.** `hsmtool.audit_decodifica()` foi
+  separada de `cmd_audit()`, e a página usa a mesma função. O log não sabe
+  qual instituição chamou: registra o IP, e as três saem do mesmo PC.
+- **Só em `127.0.0.1`.** A página mostra o PAN em claro e os campos das
+  chamadas (key blocks, PIN blocks); fica só na máquina de bancada.
+- **A aba do saque** está desabilitada e entra com a 10.6.
+
+### Resultado (2026-12-05)
+
+Testada na placa com o Chrome sem tela, controlado pelo protocolo de
+depuração (o Playwright desta máquina está quebrado): compra aprovada (Ana,
+R$ 12,34) e PIN errado (Bruno, `55`, com o `V6` mostrado como "01 não
+confere"); o log de auditoria lido pelo console mostra os mesmos comandos.
+Nenhum erro de JavaScript.
