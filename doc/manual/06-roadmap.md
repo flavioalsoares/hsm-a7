@@ -2,7 +2,9 @@
 
 Esta parte descreve o que cada fase acrescentou ao equipamento, e o conceito
 por trás de cada função. As medidas, os testes e o histórico da construção
-ficam nas notas de fase, em `doc/fase1-notas.md` a `doc/fase9-notas.md`.
+ficam nas notas de fase, em `doc/fase1-notas.md` a `doc/fase10-notas.md`.
+A fase 10 não acrescenta função ao equipamento: ela o usa numa rede de
+pagamentos simulada, e está na Parte IX.
 
 Uma regra vale para todas as fases:
 

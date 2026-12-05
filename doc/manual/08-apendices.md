@@ -6,6 +6,9 @@
 programa: para a execução no primeiro acesso fora de um buffer. Usado nos
 testes da pilha TCP/IP no PC. Seção 43.13.
 
+**Adquirente** — a instituição que atende a loja: dá o terminal e recebe a
+transação. Guarda a BDK dos terminais. Seção 50.
+
 **AES-128** — o AES com chave de 16 bytes. O coprocessador só faz AES-256;
 o AES-128 existe aqui como motor em C, só para o DUKPT AES: a BDK, a IK e as
 chaves da transação. Seção 37.3.
@@ -23,6 +26,9 @@ confere. Seção 40.
 
 **ATC** — *Application Transaction Counter*. O contador de transações do
 chip EMV; entra na chave de sessão e nos dados do ARQC. Seção 40.
+
+**Bandeira** — a instituição que liga os adquirentes aos emissores e traduz
+o PIN de uma zona para a outra. Seção 50.
 
 **BBRAM** — memória volátil do FPGA onde pode ficar a chave de decifra do
 bitstream. Perde conteúdo sem alimentação, e por isso é recuperável — ao
@@ -110,6 +116,9 @@ entrega a chave privada. Aqui, sobre a curva P-256, com os comandos `E0`,
 **eFUSE** — memória de programação única do FPGA. **Proibida neste
 projeto**: erro vira brick permanente.
 
+**Emissor** — o banco do cliente: emite o cartão, guarda a base de cartões e
+autoriza a transação. Seções 50 e 52.
+
 **Escada de Montgomery** — modo de fazer uma exponenciação, ou uma
 multiplicação de ponto, com a mesma sequência de operações para qualquer
 bit do expoente: um produto e um quadrado por bit. O tempo não revela o
@@ -176,12 +185,18 @@ calculado com 3DES (seção 39.5).
 
 **KEK** — *Key Encryption Key*. Chave cuja função é proteger outras chaves.
 
+**KIK** — *Key Injection Key*. A KEK que leva a IPEK do HSM do adquirente
+até o terminal; o terminal a recebe por componentes. Seção 51.5.
+
 **KSN** — *Key Serial Number*. Identificador do dispositivo mais o contador
 de transação, enviado junto com cada transação DUKPT. Com ele e a BDK, o HSM
 rederiva a chave usada. Tem 10 bytes no DUKPT TDES e 12 no AES. Seção 37.
 
 **LMK** — *Local Master Key*. A chave mestra do módulo, no topo da
 hierarquia. Nunca sai, nem embrulhada.
+
+**Luhn** — o dígito verificador do PAN: pega erro de digitação, não fraude.
+Seção 52.1.
 
 **MAC (Ethernet)** — *Media Access Controller*. O bloco que monta e
 desmonta os quadros Ethernet e confere o FCS. Não confundir com o MAC de
@@ -203,6 +218,10 @@ possa escolher o PIN: a diferença, dígito a dígito e módulo 10, entre o PIN
 escolhido e o PIN natural, que a chave de verificação deriva do PAN.
 Seção 35.1.
 
+**On-us** — a transação em que o adquirente e o emissor são a mesma
+instituição. Nesta bancada as três instituições dividem o HSM ("on-us
+geral"), mas trocam chaves como se fossem separadas. Seção 50.
+
 **Oráculo** — serviço que responde a perguntas escolhidas pelo atacante e
 entrega, a cada resposta, um pouco de informação sobre um segredo. Um código
 de erro que diz em que etapa a conferência parou é um oráculo. Seção 15.
@@ -222,6 +241,9 @@ corrompida; a cifra não o usa. Seção 39.3.
 **PCI** — *Payment Card Industry*. O conselho das bandeiras que escreve as
 normas de segurança de pagamento, entre elas a PCI PTS HSM (o equipamento) e
 a PCI PIN (a operação). Seção 20.
+
+**Personalizador** — o equipamento que grava o chip do cartão. Recebe a MK
+do chip sob a KEK_PERSO. Seção 52.1.
 
 **PHY** — o chip que liga o MAC Ethernet ao cabo: converte o sinal
 elétrico em bits e negocia a velocidade com a outra ponta. Seção 32.1.
@@ -248,8 +270,14 @@ aceitar comandos.
 `n` por deslocamentos, com os números numa forma transformada. Feito pelo
 coprocessador (`rsa_mont.v`), em tempo constante. Seção 30.
 
+**PSN** — *PAN Sequence Number*. Distingue cartões com o mesmo PAN (uma
+segunda via, por exemplo); entra na derivação da MK do chip. Seção 52.1.
+
 **PUF** — *Physically Unclonable Function*. Raiz de confiança derivada de
 variações de fabricação, em vez de armazenada.
+
+**PVKI** — *PIN Verification Key Index*. Diz qual PVK calculou o PVV;
+permite trocar a PVK sem invalidar os cartões antigos. Seção 35.
 
 **PVV** — *PIN Verification Value*. Quatro dígitos derivados de PAN e PIN
 sob uma chave PVK, guardados pelo emissor no lugar do PIN. Seção 35.1.
@@ -279,6 +307,9 @@ bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
 secretos: sem desvio e sem acesso à memória pelo valor do segredo.
 Seções 16.1 e 46.1.
 
+**TPK** — *Terminal PIN Key*. A chave de PIN de um equipamento, aqui a do
+PIN pad da agência (TPK_AG). Seção 51.1.
+
 **TR-31** — formato de key block da indústria de pagamentos, hoje ANSI
 X9.143. É o formato adotado por este projeto (seção 8).
 
@@ -305,6 +336,12 @@ fase 9 leva ao MAC Ethernet, e só a ele, por um decodificador. Seção 32.2.
 
 **Zeroização** — destruição de material de chave de forma verificável. Ver
 seção 12.
+
+**ZMK** — *Zone Master Key*. A KEK entre duas instituições: nasce por
+componentes e só transporta outras chaves (a ZPK). Seção 51.4.
+
+**ZPK** — *Zone PIN Key*. A chave que cifra o PIN entre duas instituições;
+viaja sob a ZMK. Seção 51.4.
 
 ## B. Especificação do protocolo
 
@@ -1508,7 +1545,8 @@ que não foi escrito:
 
 O apêndice E mostra uma sessão de trabalho. Este apêndice é a referência:
 ele lista os programas que o usuário roda e explica cada subcomando, cada
-parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
+parâmetro e cada controle. Os programas estão em `host/`, em `scripts/` e,
+os da Parte IX, em `app/`.
 
 <figure class="fig">
 <svg viewBox="0 0 680 235" xmlns="http://www.w3.org/2000/svg">
@@ -1542,6 +1580,7 @@ parâmetro e cada controle. Os programas estão em `host/` e em `scripts/`.
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
 | `scripts/*.sh`, `scripts/*.py` | simular, construir, gravar, gerar vetores e o PDF | só o `program.sh` |
+| `app/cerimonia.py`, `app/emissor.py` | a rede de pagamentos da Parte IX: chaves, cerimônias e emissão | sim |
 
 Todos os programas Python devolvem 0 quando tudo deu certo e 1 quando o
 dispositivo recusou ou uma conferência falhou. O `hsmtool.py` devolve 2
@@ -1859,6 +1898,44 @@ inteiro, e confere o que ela faz. Todos rodam pelo `./scripts/sim.sh`
 
 `tb_hmac_kat` existe só como registro: o HMAC é firmware, não circuito, e é
 testado pelo autoteste do boot (seção 47). A suíte o pula.
+
+### F.8 As aplicações da rede de pagamentos
+
+Os programas da Parte IX ficam em `app/`. Eles usam os clientes de `host/`
+(`hsmhost.py` pela rede e `hsmtool.py` pela serial) e não têm comando próprio
+no HSM. As chaves e a base ficam em `app/dados/`, um arquivo por instituição e
+por equipamento. Esse diretório não vai para o repositório, e os arquivos
+valem só sob a LMK em que foram feitos.
+
+**`app/cerimonia.py`** — as cerimônias e o inventário das chaves (seção 51).
+
+| Forma | O que faz |
+|---|---|
+| `python3 app/cerimonia.py` | faz as chaves que faltam. As chaves por componentes pedem os dois botões a cada componente: rode num terminal interativo |
+| `--refaz` | faz todas de novo, e injeta a IPEK no terminal outra vez |
+| `--confere` | não cria nada: abre cada key block guardado (`K2`) e mostra o inventário |
+| `--laboratorio --lmk <hex>` | sem botões: o Python embrulha as chaves de componentes sob a LMK informada. Não é como um banco trabalha; existe para testar sem ninguém na bancada |
+| `--tcp IP:porta`, `--porta /dev/ttyUSBn` | outra porta host, outra serial |
+
+Durante a cerimônia nenhum outro programa pode usar a placa (seção 51.3).
+
+**`app/emissor.py`** — a emissão e a base do emissor (seção 52).
+
+| Forma | O que faz |
+|---|---|
+| `emite --nome N --pin P [--saldo R]` | emite um cartão (PIN de 4 a 12 dígitos, saldo em reais) e o confere |
+| `lista` | mostra a base, com o PAN aberto pelo `C2` |
+| `confere` | confere cada cartão emitido (`M0`, `C2`, `W2`, `V6`, `A0`) e as recusas |
+
+```bash
+python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
+# PAN 9999990623859010, validade 12/30, serviço 201
+# V4: PIN block do PIN pad (TPK_AG) -> PVV 2482 (PVKI 1)
+# W0: CVV 300 (tarja), CVV2 057 (plástico), iCVV 470 (chip)
+# A2: MK do chip sob a KEK_PERSO (KCV 4A5B3C); o personalizador a grava no chip
+# C0/M0: PAN cifrado sob a DEK_BASE e índice sob a IDX_BASE; conta 1
+# **** 9010: índice, PAN, CVV2, PIN e ARQC conferem; errados são recusados
+```
 
 ## G. Leitura
 

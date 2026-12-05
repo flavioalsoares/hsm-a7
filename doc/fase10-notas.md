@@ -184,3 +184,11 @@ errado (CVV2 errado, PIN errado, ARQC com um bit trocado).
 - Conferência independente do HSM, com a LMK de desenvolvimento: a MK gravada
   no chip é igual à do `host/emv.py` (opção A), e o CVV2 é igual ao do
   `host/cvv.py`.
+
+## Manual
+
+A Parte IX do manual (`doc/manual/07c-rede.md`, seções 50 a 52) descreve a
+rede, o inventário das chaves, as cerimônias, a troca de chaves de zona, a
+injeção no terminal e a emissão. Os programas estão no apêndice F.8, e os
+termos novos no glossário. Cada etapa da fase que muda um procedimento muda
+a Parte IX junto.
