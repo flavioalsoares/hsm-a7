@@ -38,6 +38,7 @@ import hsm
 import inventario as inv
 from equipamentos import Chip, Personalizador, PinPad
 from hsm import hsmhost
+from mensagens import RESPOSTAS
 
 BASE = os.path.join(hsm.DADOS, "emissor.db")
 EMISSOR = inv.EMISSOR
@@ -99,7 +100,7 @@ def _pan_dados(pan):
 
 class Emissor:
     def __init__(self, h=None):
-        self.h = h or hsm.host()
+        self.h = h or hsm.host(quem="emissor")
         self.db = sqlite3.connect(BASE)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(ESQUEMA)
@@ -186,6 +187,77 @@ class Emissor:
         inv.grava("carteira", carteira)
         return pan
 
+    # -- a autorização (ato 4) ------------------------------------------------
+    def autoriza(self, msg, log=print):
+        """Pedido 0200 vindo da bandeira -> resposta 0210.
+
+        O PIN block chega sob a ZPK_BE. A ordem das conferências:
+        cartão na base, bloqueio, validade, ARQC e ATC, PIN, saldo. O ARPC
+        (método 1) leva o código de resposta, e só sai se o ARQC conferiu."""
+        resp = {"mti": "0210", "11": msg["11"], "41": msg["41"]}
+        pan = msg["2"]
+        atc_h, dados_h, arqc_h = msg["55"].split(":")
+        atc, dados, arqc = (bytes.fromhex(atc_h), bytes.fromhex(dados_h),
+                            bytes.fromhex(arqc_h))
+
+        def fim(codigo, arpc=None):
+            resp["39"] = codigo
+            if arpc:
+                resp["55"] = arpc.hex().upper()
+            log("  emissor: %s (%s)" % (codigo, RESPOSTAS[codigo]))
+            return resp
+
+        c = self.acha(pan)                                       # M0
+        if c is None:
+            return fim("14")
+        if c["bloqueado"]:
+            return fim("75")
+        hoje = datetime.date.today()
+        if c["validade"] < "%02d%02d" % (hoje.year % 100, hoje.month):
+            return fim("54")
+
+        imk = self.chave("IMK")
+        ok, _ = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
+                            atc, arqc, dados)                    # A0
+        if not ok:
+            log("  emissor: ARQC não confere")
+            return fim("05")
+        if int.from_bytes(atc, "big") <= c["atc"]:
+            log("  emissor: ATC %d já visto (último %d): repetição"
+                % (int.from_bytes(atc, "big"), c["atc"]))
+            return fim("05")
+
+        pin_ok = self.h.pvv_verifica(self.chave("ZPK_BE"), self.chave("PVK"),
+                                     "0", pan, bytes.fromhex(msg["52"]),
+                                     c["pvki"], c["pvv"])        # V6
+        valor = int(msg["4"])
+        with self.db:
+            self.db.execute("UPDATE cartoes SET atc = ? WHERE id = ?",
+                            (int.from_bytes(atc, "big"), c["id"]))
+            if not pin_ok:
+                n = c["pin_errado"] + 1
+                self.db.execute("UPDATE cartoes SET pin_errado = ?, "
+                                "bloqueado = ? WHERE id = ?",
+                                (n, int(n >= MAX_PIN_ERRADO), c["id"]))
+                codigo = "75" if n >= MAX_PIN_ERRADO else "55"
+            else:
+                self.db.execute("UPDATE cartoes SET pin_errado = 0 "
+                                "WHERE id = ?", (c["id"],))
+                saldo = self.db.execute("SELECT saldo FROM contas WHERE id = ?",
+                                        (c["conta"],)).fetchone()[0]
+                if saldo < valor:
+                    codigo = "51"
+                else:
+                    self.db.execute("UPDATE contas SET saldo = saldo - ? "
+                                    "WHERE id = ?", (valor, c["conta"]))
+                    codigo = "00"
+
+        # O ARPC leva o código de resposta (ARC) e prova ao chip que a
+        # resposta veio do emissor.
+        _, arpc = self.h.arqc(imk, Chip.ESQUEMA, str(Chip.PAD), pan, c["psn"],
+                              atc, arqc, dados, "1", codigo.encode())  # A0
+        return fim(codigo, arpc)
+
     # -- conferência ----------------------------------------------------------
     def confere(self, pan, log=print):
         """Confere o cartão emitido pelos mesmos comandos que a compra vai
@@ -232,6 +304,9 @@ def main(argv=None):
     p.add_argument("--saldo", default="1000.00", help="em reais")
     sub.add_parser("lista")
     sub.add_parser("confere")
+    p = sub.add_parser("desbloqueia",
+                       help="zera o contador de PIN errado (retaguarda)")
+    p.add_argument("--cartao", required=True, help="os 4 últimos dígitos")
     a = ap.parse_args(argv)
 
     if not (a.cmd != "emite" or (a.pin.isdigit() and 4 <= len(a.pin) <= 12)):
@@ -248,6 +323,11 @@ def main(argv=None):
                   "saldo R$ %.2f  -> C2: %s"
                   % (c["titular"], c["final4"], c["pan_cif"][:16], c["pvv"],
                      c["atc"], c["saldo"] / 100, e.abre_pan(c)))
+    elif a.cmd == "desbloqueia":
+        n = e.db.execute("UPDATE cartoes SET bloqueado = 0, pin_errado = 0 "
+                         "WHERE final4 = ?", (a.cartao,)).rowcount
+        e.db.commit()
+        print("%d cartão desbloqueado" % n)
     else:
         for pan in inv.le("carteira"):
             e.confere(pan)

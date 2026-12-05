@@ -2,8 +2,8 @@
 
 As Partes VI e VII descrevem cada comando sozinho. Esta parte mostra os
 comandos **em uso**, do jeito que um banco os usa: cada instituição guarda as
-suas chaves, as chaves nascem em cerimônias, e o cartão é emitido por uma
-sequência de chamadas ao HSM.
+suas chaves, as chaves nascem em cerimônias, o cartão é emitido por uma
+sequência de chamadas ao HSM, e uma compra passa por quatro participantes.
 
 O equipamento não ganhou nenhum comando para isso. Tudo o que esta parte
 descreve usa os comandos das Partes VI e VII. Esse é também o teste da parte:
@@ -318,3 +318,123 @@ uma compra vai usar, e exige também a recusa de cada valor errado:
 Uma segunda conferência não depende do HSM: com a LMK de desenvolvimento
 desta bancada, que não é segredo, o Python abre a IMK e a CVK e recalcula a MK
 gravada no chip e o CVV2. Os dois têm de ser iguais aos do HSM.
+
+## 53. A compra
+
+### 53.1 O caminho
+
+Uma compra é um pedido (mensagem `0200`) que vai do terminal até o emissor,
+e uma resposta (`0210`) que faz o caminho de volta. O formato das mensagens é
+deste projeto, simplificado, com os números de campo e os códigos de resposta
+da ISO 8583.
+
+<figure class="fig">
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="10" y="20" width="140" height="120"/><text x="80" y="40" text-anchor="middle" class="tb">terminal T1</text>
+<text x="20" y="60" class="ts">chip: ARQC</text><text x="20" y="76" class="ts">PIN → bloco DUKPT</text><text x="20" y="92" class="ts">MAC DUKPT</text><text x="20" y="118" class="ts">volta: confere MAC</text><text x="20" y="132" class="ts">chip: confere ARPC</text>
+<rect class="cx" x="185" y="20" width="140" height="120"/><text x="255" y="40" text-anchor="middle" class="tb">adquirente</text>
+<text x="195" y="60" class="ts">M4: MAC do terminal</text><text x="195" y="76" class="ts">P2: PIN → ZPK_AB</text><text x="195" y="118" class="ts">volta: M6, MAC</text><text x="195" y="132" class="ts">para o terminal</text>
+<rect class="cx" x="360" y="20" width="140" height="120"/><text x="430" y="40" text-anchor="middle" class="tb">bandeira</text>
+<text x="370" y="60" class="ts">escolhe o emissor</text><text x="370" y="74" class="ts">pelo BIN (999999)</text><text x="370" y="92" class="ts">P0: ZPK_AB → ZPK_BE</text>
+<rect class="cx" x="535" y="20" width="135" height="120"/><text x="602" y="40" text-anchor="middle" class="tb">emissor</text>
+<text x="545" y="60" class="ts">M0: acha o cartão</text><text x="545" y="74" class="ts">A0: ARQC e ATC</text><text x="545" y="88" class="ts">V6: PIN pelo PVV</text><text x="545" y="102" class="ts">saldo, débito</text><text x="545" y="118" class="ts">A0: ARPC com o</text><text x="545" y="132" class="ts">código de resposta</text>
+<line class="ln" x1="150" y1="55" x2="183" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="325" y1="55" x2="358" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="500" y1="55" x2="533" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="533" y1="125" x2="502" y2="125" marker-end="url(#seta)"/>
+<line class="ln" x1="358" y1="125" x2="327" y2="125" marker-end="url(#seta)"/>
+<line class="ln" x1="183" y1="125" x2="152" y2="125" marker-end="url(#seta)"/>
+<text x="340" y="170" text-anchor="middle" class="tb">o PIN block em cada salto</text>
+<rect class="cxd" x="10" y="185" width="200" height="34"/><text x="110" y="206" text-anchor="middle" class="ts">sob a chave DUKPT da transação</text>
+<rect class="cxd" x="240" y="185" width="200" height="34"/><text x="340" y="206" text-anchor="middle" class="ts">sob a ZPK_AB</text>
+<rect class="cxd" x="470" y="185" width="200" height="34"/><text x="570" y="206" text-anchor="middle" class="ts">sob a ZPK_BE</text>
+<line class="ln" x1="210" y1="202" x2="238" y2="202" marker-end="url(#seta)"/><text x="224" y="235" text-anchor="middle" class="ts">P2</text>
+<line class="ln" x1="440" y1="202" x2="468" y2="202" marker-end="url(#seta)"/><text x="454" y="235" text-anchor="middle" class="ts">P0</text>
+<text x="340" y="270" text-anchor="middle" class="ts">entre um salto e outro, o PIN só existe em claro dentro do HSM, durante a tradução</text>
+</svg>
+<figcaption>Figura 53.1 — A compra. Em cima, o que cada participante faz; embaixo, o PIN block trocando de chave.</figcaption>
+</figure>
+
+O que cada participante faz:
+
+1. **No terminal.** O chip aumenta o ATC e calcula o ARQC sobre os dados da
+   transação (valor, moeda, data e um número imprevisível). O terminal avança
+   o contador do KSN, cifra o PIN digitado em formato 0 sob a chave de PIN da
+   transação (DUKPT, seção 37) e faz o MAC do pedido com a chave de MAC da
+   transação.
+2. **No adquirente.** O HSM confere o MAC do terminal (`M4`): a partir da BDK
+   e do KSN, ele refaz a chave do terminal, sem que o adquirente a veja. Depois
+   traduz o PIN block para a ZPK_AB (`P2`). O KSN e o MAC do terminal ficam
+   no adquirente.
+3. **Na bandeira.** O prefixo do PAN (o BIN) diz qual é o emissor. O HSM
+   traduz o PIN block da ZPK_AB para a ZPK_BE (`P0`).
+4. **No emissor.** Ele acha o cartão pelo índice (`M0`), confere o bloqueio e
+   a validade, confere o ARQC (`A0`) e se o ATC é maior que o último visto,
+   confere o PIN pelo PVV (`V6`) e o saldo, e debita. Por fim, o HSM calcula
+   o ARPC com o código de resposta (`A0`, método 1, seção 40).
+5. **Na volta.** O adquirente faz o MAC da resposta para o terminal (`M6`). O
+   terminal confere o MAC, e o chip confere o ARPC: só a chave do cartão faz
+   aquele ARPC, então ele prova que a resposta veio do emissor.
+
+### 53.2 O que viaja cifrado
+
+| Campo | O que é | Como viaja |
+|---|---|---|
+| 2 | PAN | claro; na rede real, dentro de um canal protegido |
+| 4 | valor | claro, coberto pelo MAC |
+| 52 | PIN block | cifrado, sob uma chave diferente em cada salto |
+| 53 | KSN | claro: diz qual chave DUKPT o terminal usou, e não é segredo |
+| 55 | dados do chip: ATC, dados, ARQC; na volta, ARPC | claro; o ARQC e o ARPC são eles próprios a proteção |
+| 39 | código de resposta | claro, coberto pelo MAC e pelo ARPC |
+| 64 | MAC | entre o terminal e o adquirente |
+
+**O MAC cobre uma lista de campos**, e não a mensagem inteira: no pedido, o
+PAN, o processamento, o valor, o número da transação, o modo de entrada, o
+terminal, o PIN block e o KSN; na resposta, o número da transação, o código
+de resposta, o terminal e o ARPC. Muitas redes fazem assim. Neste equipamento
+há também um motivo prático: o `M4` e o `M6` aceitam até 160 bytes de dados.
+
+**O MAC fica só no salto do terminal.** Entre as instituições, esta rede não
+tem chave de MAC de zona; o PIN block é o único campo protegido por chave
+nesses saltos.
+
+### 53.3 As chamadas ao HSM de uma compra aprovada
+
+Medido na placa, numa compra aprovada:
+
+| Quem | Comando | Para quê | Tempo |
+|---|---|---|---|
+| adquirente | `M4` | confere o MAC do terminal | 161 ms |
+| adquirente | `P2` | PIN do terminal para a ZPK_AB | 78 ms |
+| bandeira | `P0` | PIN da ZPK_AB para a ZPK_BE | 36 ms |
+| emissor | `M0` | índice do PAN | 3 ms |
+| emissor | `A0` | confere o ARQC | 71 ms |
+| emissor | `V6` | confere o PIN | 35 ms |
+| emissor | `A0` | ARPC com o código de resposta | 81 ms |
+| adquirente | `M6` | MAC da resposta | 98 ms |
+
+O tempo inclui abrir e fechar a conexão TCP a cada comando. O HSM atende um
+comando por vez: as três instituições fazem fila na mesma placa.
+
+### 53.4 As recusas
+
+| Código | Quando | Quem decide |
+|---|---|---|
+| `00` | aprovada | emissor |
+| `05` | o ARQC não confere, ou o ATC não é maior que o último visto (repetição) | emissor, com o `A0` |
+| `14` | o cartão não está na base, ou o BIN não tem emissor | emissor ou bandeira |
+| `51` | o saldo não cobre o valor | emissor |
+| `54` | o cartão venceu | emissor |
+| `55` | PIN errado | emissor, com o `V6` |
+| `63` | o MAC do terminal não confere | adquirente, com o `M4` |
+| `75` | terceiro PIN errado seguido; o cartão fica bloqueado | emissor |
+
+O contador de PIN errado fica na base do emissor. Um PIN certo o zera. No
+terceiro erro seguido o cartão fica bloqueado, e mesmo o PIN certo recebe
+`75` até a retaguarda do emissor desbloquear o cartão.
+
+As decisões tomadas depois de o ARQC conferir (`00`, `51`, `55` e o `75` do
+terceiro erro) levam o ARPC, mesmo numa recusa: o chip precisa saber que a
+recusa também veio do emissor. As recusas anteriores ao ARQC (`14`, `54`, e
+o `75` de um cartão já bloqueado) e o ARQC que não confere (`05`) saem sem
+ARPC.

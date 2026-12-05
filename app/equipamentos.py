@@ -10,7 +10,9 @@ equipamento, com a KEK que ele mesmo montou.
 
 import inventario as inv
 
+import dukpt
 import emv
+import mac_tdes
 import pinblock
 import tr31
 
@@ -62,3 +64,56 @@ class Chip:
         mk = bytes.fromhex(self.d["mk"])
         chave = emv.csk(mk, emv.r_do_atc(atc))
         return atc, emv.criptograma(chave, dados_transacao, self.PAD)
+
+    def confere_arpc(self, atc, arqc, arc, arpc):
+        """O chip confere a resposta do emissor (ARPC método 1). Só um ARPC
+        feito com a chave do cartão confere: prova que a resposta veio do
+        emissor."""
+        mk = bytes.fromhex(self.d["mk"])
+        chave = emv.csk(mk, emv.r_do_atc(atc))
+        return emv.arpc1(chave, arqc, arc) == arpc
+
+
+class Terminal:
+    """O terminal da loja, com DUKPT TDES. Guarda a IPEK e o contador do KSN
+    (app/dados/terminal.json). A cada transação usa uma chave nova; a BDK fica
+    no HSM do adquirente.
+
+    Um terminal real guarda as chaves futuras e apaga a IPEK; derivar da IPEK
+    a cada transação dá as mesmas chaves e é mais curto de ler."""
+
+    def __init__(self, nome="T1", estabelecimento="LOJA DE TESTE 01"):
+        self.nome = nome
+        self.estab = estabelecimento
+        self.d = inv.le("terminal")[nome]
+
+    def proxima_transacao(self):
+        """Avança o contador até um valor válido (no máximo 10 bits 1, como
+        manda a X9.24-1) e devolve o KSN."""
+        ksn0 = int(self.d["ksn"], 16)
+        c = self.d["contador"]
+        while True:
+            c += 1
+            if bin(c).count("1") <= dukpt.MAX_UNS:
+                break
+        self.d["contador"] = c
+        todos = inv.le("terminal")
+        todos[self.nome] = self.d
+        inv.grava("terminal", todos)
+        return (ksn0 | c).to_bytes(dukpt.KSN_LEN, "big")
+
+    def _chave(self, ksn, uso=None):
+        k = dukpt.chave_transacao(bytes.fromhex(self.d["ipek"]), ksn)
+        if uso is None:                                  # PIN
+            return dukpt._xor(k, dukpt.VARIANTE_PIN)
+        k = bytearray(k)
+        for i in dukpt._VARIANTE[uso]:
+            k[i] ^= 0xFF
+        return bytes(k)
+
+    def pin_block(self, ksn, pin, pan):
+        """O PIN digitado sai em formato 0, sob a chave de PIN da transação."""
+        return dukpt._tdes(self._chave(ksn), pinblock.claro0(pin, pan))
+
+    def mac(self, ksn, dados, uso):
+        return mac_tdes.retail_mac(self._chave(ksn, uso), dados, 1, 8)

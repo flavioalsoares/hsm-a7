@@ -192,3 +192,32 @@ rede, o inventário das chaves, as cerimônias, a troca de chaves de zona, a
 injeção no terminal e a emissão. Os programas estão no apêndice F.8, e os
 termos novos no glossário. Cada etapa da fase que muda um procedimento muda
 a Parte IX junto.
+
+## Etapa 10.3 — a compra em linha de comando (ato 4)
+
+`app/compra.py` faz o papel do terminal T1 e chama `app/adquirente.py`,
+`app/bandeira.py` e o `autoriza()` de `app/emissor.py`. `app/mensagens.py`
+define o formato (MTI e campos da ISO 8583, codificação nossa) e os campos do
+MAC. Cada chamada ao HSM vai para `hsm.REGISTRO` (quem, comando, código,
+tempo; nunca os campos), que a página da 10.4 vai mostrar.
+
+A teoria está no manual, seção 53.
+
+### Achado: o MAC DUKPT aceita até 160 bytes
+
+O `M4` e o `M6` recusam com `15` dados de mais de 160 bytes
+(`ASCII_DADOS_MAX`, `fw/include/cmd_ascii.h`). A primeira versão fazia o MAC
+sobre a mensagem inteira (cerca de 190 bytes) e foi recusada. O MAC passou a
+cobrir uma lista de campos (`MAC_CAMPOS`), como muitas redes fazem. Fica
+registrado; aumentar o limite é mudança de firmware, e a decisão volta ao
+usuário.
+
+### Resultado (2026-12-05, firmware `0.9.3`, chaves da cerimônia)
+
+- **Compra aprovada** (Ana, R$ 25,90): 8 chamadas ao HSM (`M4`, `P2`, `P0`,
+  `M0`, `A0`, `V6`, `A0`, `M6`). O terminal confere o MAC da resposta, e o
+  chip confere o ARPC. O saldo cai de R$ 1500,00 para R$ 1474,10.
+- **Recusas** (Bruno, saldo R$ 80,00): R$ 100,00 → `51`; PIN errado → `55`,
+  `55`, `75`; PIN certo com o cartão bloqueado → `75`; depois de
+  `emissor.py desbloqueia`, R$ 50,00 → `00`, saldo R$ 30,00.
+- O ATC na base acompanha o chip (Ana 1, Bruno 6).

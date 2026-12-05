@@ -13,6 +13,7 @@ existem em host/.
 
 import os
 import sys
+import time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "host"))
@@ -31,22 +32,37 @@ class Host(hsmhost.Host):
     bloquearia todos os outros clientes e cairia pelo prazo. Abrir e fechar
     por pedido custa alguns milissegundos e entra no log (TCP_ABRE/FECHA)."""
 
-    def __init__(self, destino):
+    def __init__(self, destino, quem=""):
         super().__init__(None)
         self.destino = destino
+        self.quem = quem
 
     def pede(self, comando, campos=b"", aceita=(0,)):
         self.t = hsmhost.Tcp(self.destino)
+        t0 = time.monotonic()
+        erro = None
         try:
-            return super().pede(comando, campos, aceita)
+            erro, resto = super().pede(comando, campos, aceita)
+            return erro, resto
+        except hsmhost.HostErro as e:
+            erro = e.codigo
+            raise
         finally:
             self.t.close()
             self.t = None
+            REGISTRO.append({"quem": self.quem, "comando": comando,
+                             "erro": erro,
+                             "ms": round((time.monotonic() - t0) * 1000, 1)})
 
 
-def host(destino="10.10.10.10:1500"):
+# Cada chamada ao HSM: quem chamou, o comando, o código devolvido e o tempo.
+# Nunca os campos: eles têm key blocks e PIN blocks.
+REGISTRO = []
+
+
+def host(destino="10.10.10.10:1500", quem=""):
     """Cliente da porta host, uma conexão por pedido."""
-    return Host(destino)
+    return Host(destino, quem)
 
 
 def console(porta=None):

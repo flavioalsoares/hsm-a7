@@ -1580,7 +1580,7 @@ os da Parte IX, em `app/`.
 | `host/test_*.py` | os testes no PC, C contra Python e contra os valores publicados | não |
 | `host/glitch.py`, `host/puf.py` | as medidas de ataque e do PUF | sim, com bitstream próprio |
 | `scripts/*.sh`, `scripts/*.py` | simular, construir, gravar, gerar vetores e o PDF | só o `program.sh` |
-| `app/cerimonia.py`, `app/emissor.py` | a rede de pagamentos da Parte IX: chaves, cerimônias e emissão | sim |
+| `app/cerimonia.py`, `app/emissor.py`, `app/compra.py` | a rede de pagamentos da Parte IX: chaves, cerimônias, emissão e compra | sim |
 
 Todos os programas Python devolvem 0 quando tudo deu certo e 1 quando o
 dispositivo recusou ou uma conferência falhou. O `hsmtool.py` devolve 2
@@ -1926,6 +1926,7 @@ Durante a cerimônia nenhum outro programa pode usar a placa (seção 51.3).
 | `emite --nome N --pin P [--saldo R]` | emite um cartão (PIN de 4 a 12 dígitos, saldo em reais) e o confere |
 | `lista` | mostra a base, com o PAN aberto pelo `C2` |
 | `confere` | confere cada cartão emitido (`M0`, `C2`, `W2`, `V6`, `A0`) e as recusas |
+| `desbloqueia --cartao NNNN` | a retaguarda do emissor: zera o contador de PIN errado e tira o bloqueio |
 
 ```bash
 python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
@@ -1935,6 +1936,25 @@ python3 app/emissor.py emite --nome "Ana Teste" --pin 1234 --saldo 1500.00
 # A2: MK do chip sob a KEK_PERSO (KCV 4A5B3C); o personalizador a grava no chip
 # C0/M0: PAN cifrado sob a DEK_BASE e índice sob a IDX_BASE; conta 1
 # **** 9010: índice, PAN, CVV2, PIN e ARQC conferem; errados são recusados
+```
+
+**`app/compra.py`** — uma compra de ponta a ponta (seção 53). Faz o papel do
+terminal e chama o adquirente, a bandeira e o emissor. Mostra cada mensagem
+em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
+
+| Forma | O que faz |
+|---|---|
+| `--cartao NNNN --valor R` | compra de R reais com o cartão de final NNNN; o portador digita o PIN certo |
+| `--pin P` | o portador digita P no lugar do PIN dele |
+
+Devolve 0 quando a compra é aprovada e 1 quando é recusada.
+
+```bash
+python3 app/compra.py --cartao 9010 --valor 25.90
+# ...
+#   terminal: MAC da resposta confere
+#   chip: ARPC confere: a resposta veio do emissor
+# == 00: APROVADA
 ```
 
 ## G. Leitura
