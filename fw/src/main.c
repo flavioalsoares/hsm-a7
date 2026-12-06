@@ -29,6 +29,9 @@
 #ifdef HSM_TESTE_ETH
 #include "eth_teste.h"
 #endif
+#ifdef HSM_TESTE_TRNG
+#include "trng_coleta.h"
+#endif
 
 /* PLANO.md secao 2. Nao confundir com os 19200 do bootloader do NEORV32. */
 #define BAUD_RATE  115200u
@@ -267,6 +270,12 @@ int main(void)
         }
         neorv32_uart0_puts(falhas ? "[mr] FAIL\r\n" : "[mr] PASS\r\n");
     }
+#endif
+
+#ifdef HSM_TESTE_TRNG
+    /* Firmware de TESTE (make HSM_TESTE_TRNG=N): amostras brutas pela UART.
+     * Ver fw/src/trng_coleta.c. */
+    trng_coleta();
 #endif
 
 #ifdef HSM_TESTE_ETH

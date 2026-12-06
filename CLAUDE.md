@@ -180,6 +180,12 @@ norma. Ver `doc/fase2-notas.md`.
 verdade estima H de 1.000.000 de amostras reais. É para isso que existe o
 registrador de retrato.
 
+⚠ **H medido na placa em 2026-12-05: 0,739** (`ea_non_iid` do NIST, 1 024 000
+amostras, `make -C fw HSM_TESTE_TRNG=1000 image` + `scripts/trng_coleta.py`).
+O teste de reinício reprovou: as primeiras ~200 amostras depois de ligar a
+fonte se repetem entre reinícios. Com o corte 41, o RCT retido dispara por
+acaso cerca de uma vez a cada 3 h ligada. Ver `doc/fase2-notas.md`, "H medido".
+
 **CTR_DRBG e POST estão implementados** (2026-08-08). O POST roda antes de
 aceitar qualquer comando e cobre AES-256, SHA-256, HMAC-SHA-256 e CTR_DRBG
 contra vetores oficiais, mais os testes de partida da fonte. Falha leva a

@@ -129,6 +129,18 @@ ifdef HSM_TESTE_ETH
 USER_FLAGS += -DHSM_TESTE_ETH
 endif
 
+# Build de TESTE da coleta de amostras brutas -- make HSM_TESTE_TRNG=N image
+#
+# Depois do boot, escreve na UART N retratos de 1024 amostras BRUTAS da
+# fonte de ruido, e N retratos tirados logo depois de religar a fonte
+# (fw/src/trng_coleta.c). Existe para estimar a entropia pela SP 800-90B.
+# NAO E BUILD DE PRODUCAO: a amostra bruta atravessa a fronteira. Quem o usa
+# e o tb_trng_coleta (N pequeno), pela diretiva sim-firmware, e a bancada,
+# com N = 1000 e o scripts/trng_coleta.py.
+ifdef HSM_TESTE_TRNG
+USER_FLAGS += -DHSM_TESTE_TRNG=$(HSM_TESTE_TRNG)
+endif
+
 # ---------------------------------------------------------------------
 # Pilha TCP/IP uIP 1.0 (fase 9, etapa 9.3)
 #

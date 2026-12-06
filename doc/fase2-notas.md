@@ -892,6 +892,71 @@ O que vale para o `ent` vale aqui: nenhuma bateria sobre a saída do CTR_DRBG
 valida a fonte. Quem valida a fonte são os health tests e o retrato de amostras
 brutas, da SP 800-90B.
 
+### H medido: a estimativa da SP 800-90B na placa (2026-12-05)
+
+*Motivo:* um `SELFTEST` reprovou o TRNG (máscara `0x010`) depois de a placa
+ficar muito tempo ligada, e o seguinte passou. O RCT e o APT do hardware são
+retidos desde que a fonte liga, e a fonte dá uma amostra por ciclo de 100 MHz.
+
+**A coleta.** Firmware de teste `make -C fw HSM_TESTE_TRNG=1000 image`
+(`fw/src/trng_coleta.c`, nunca na produção: a amostra bruta sai pela UART),
+`tb_trng_coleta` (cada linha igual, bit a bit, ao retrato do hardware) e
+`scripts/trng_coleta.py`. Na placa, 50 s:
+
+```
+seq.bin  1 024 000 amostras, 1000 retratos de 1024   SHA-256 c2ba2438...0682498
+rst.bin  1000 reinícios x 1000 amostras               SHA-256 142657ef...a085816
+```
+
+A norma pede 1 000 000 de amostras SEGUIDAS; aqui são 1000 retratos de 1024
+seguidas, emendados (o RTL não guarda mais que 1024). O reinício é desligar e
+religar a fonte, não desligar a placa.
+
+**A estimativa.** `ea_non_iid` e `ea_restart` do NIST
+(`usnistgov/SP800-90B_EntropyAssessment`, commit `87c104d`), 1 bit por
+amostra:
+
+| Estimador | Placa | `/dev/urandom` (controle, 1 Mbit) |
+|---|---|---|
+| Colisão | 0,807 | 0,913 |
+| Markov | 0,976 | 0,997 |
+| Compressão | **0,739** | **0,865** |
+| t-tupla | 0,916 | 0,942 |
+| LRS | 0,920 | 0,996 |
+| Previsores (4) | 0,959 a 0,993 | 0,994 a 0,996 |
+| **H (o mínimo)** | **0,739** | **0,865** |
+
+**H = 0,739 bit por amostra**, acima da hipótese de projeto (0,5). O controle
+mostra o teto do método com 1 Mbit: nem o `/dev/urandom` passa de 0,865.
+
+**O teste de reinício reprovou** (`X_max` 840, corte 666). Logo depois de a
+fonte ligar, as amostras se repetem de um reinício para o outro: os anéis
+partem da mesma fase. O efeito some em cerca de 2 µs:
+
+| Posição depois de ligar | Maior coluna (de 1000) | Colunas acima de 666 |
+|---|---|---|
+| 0 a 49 | 840 | 14 |
+| 50 a 99 | 751 | 9 |
+| 100 a 199 | 688 | 2 |
+| 200 a 399 | 650 | 0 |
+| 700 a 999 | 559 | 0 |
+
+**A taxa de alarme falso do RCT.** A fonte repete a amostra anterior em
+50,84% das vezes (correlação de uma amostra para a seguinte). A maior
+corrida na coleta é de 20. Extrapolando a corrida geométrica:
+
+| Corte do RCT | Um disparo falso a cada |
+|---|---|
+| 41 (o atual) | cerca de 3 h ligada |
+| 61 | cerca de 270 anos |
+| 81 | mais de 10⁸ anos |
+
+O modelo geométrico superestima as corridas medidas de 10 e de 15 amostras,
+então a taxa real do corte 41 é um pouco menor. A ordem de grandeza é de
+horas, e explica a reprovação depois de muito tempo ligada. A causa é o
+α = 2⁻²⁰ **por amostra**: a 10⁸ amostras por segundo, ele é pequeno demais
+para um teste que acumula o dia inteiro.
+
 ### NIST SP 800-22 (STS) no lugar do `dieharder -a`
 
 *Medido em 2026-11-27.* A bateria da SP 800-22 cabe no que a UART entrega: 100
