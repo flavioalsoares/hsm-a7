@@ -363,3 +363,29 @@ BIO_DEK não mudaram (o `--so` limita o `--refaz`).
 
 Com as chaves da cerimônia: **21 de 21 cenários** na placa (13 da compra e
 8 do saque). `hsmtool build` CONFERE; `regressao.py` PASS (443 s).
+
+## Fechamento da fase 10 (2026-12-07)
+
+As seis etapas estão feitas e validadas na placa. O fechamento usou o
+firmware `0.9.4` (cortes novos do TRNG, `doc/fase2-notas.md`), que mudou
+depois da última validação da fase.
+
+- Simulação: suíte completa sem `FAIL` em 2026-12-07 (23 h 03), já com o
+  RTL e o firmware de hoje. Nenhuma outra, pela regra de 2026-12-03.
+- Placa: `hsmtool build` CONFERE; `regressao.py` PASS (23 passos, 540 s);
+  `app/cerimonia.py --confere` com as 23 entradas do inventário e o T1
+  conferidos pelo `K2` (LMK KCV `909558`); `app/cenarios.py` com **21 de 21
+  cenários** (13 da compra e 8 do saque).
+
+**Decisão do usuário (2026-12-07):** o projeto, como está, serve ao objetivo
+de estudar e treinar o funcionamento de um HSM. As falhas conhecidas ficam
+como estão, registradas e sem conserto:
+
+- o teste de reinício do TRNG reprovado (`doc/fase2-notas.md`, "H medido");
+- o registro de boot que faltou em um de três religamentos
+  (`doc/fase4-notas.md`);
+- os riscos aceitos já registrados nas fases (LMK em claro na flash, pilha
+  de rede na mesma CPU das chaves).
+
+As ideias em `doc/ideia-*.md` ficam para depois, talvez, e só entram por
+decisão do usuário.

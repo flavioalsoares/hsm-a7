@@ -1196,7 +1196,15 @@ regressão estourou o prazo 11 vezes em 3 018, sem resposta errada.
 (2026-11-30). Separar exige outro processador ou PMP
 (`doc/ideia-processador-rede.md`).
 
-## Fase 10 — rede de pagamentos (etapas 10.1 a 10.6 feitas, 2026-12-05)
+## Fase 10 — rede de pagamentos (fechada em 2026-12-07)
+
+✅ **Fase 10 fechada em 2026-12-07**, com o firmware `0.9.4`: suíte completa
+sem `FAIL` (23 h 03), `regressao.py` PASS (540 s), inventário conferido e 21
+de 21 cenários na placa. **Decisão do usuário:** o projeto, como está, serve
+para estudar e treinar o funcionamento de um HSM. As falhas conhecidas (teste
+de reinício do TRNG, registro de boot que faltou) ficam sem conserto. As
+ideias de `doc/ideia-*.md` ficam para depois, só por decisão do usuário. Ver
+`doc/fase10-notas.md`, "Fechamento da fase 10".
 
 Tudo em `doc/fase10-notas.md`; teoria no manual, Parte IX (seções 50 a 55).
 Nenhum firmware novo: a fase é Python em `app/`, com a placa como HSM das
