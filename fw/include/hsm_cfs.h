@@ -157,9 +157,9 @@ int hsm_trng_byte(uint8_t *out);
  * ver, porque um teste errado passa calado.
  * ------------------------------------------------------------------- */
 
-#define HSM_RCT_CUTOFF  41u    /* H = 0,5 bit/amostra, alpha = 2^-20 */
+#define HSM_RCT_CUTOFF  56u    /* H = 0,739 bit/amostra (medido), alpha = 2^-40 */
 #define HSM_APT_WINDOW  1024u
-#define HSM_APT_CUTOFF  793u   /* ver scripts/health-cutoffs.py */
+#define HSM_APT_CUTOFF  723u   /* ver scripts/health-cutoffs.py */
 
 /* 0 se passou, -1 se reprovou. 'bits' e o numero de amostras em 'amostras'. */
 int hsm_health_rct(const uint8_t *amostras, unsigned bits);

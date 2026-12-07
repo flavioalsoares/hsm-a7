@@ -1112,37 +1112,171 @@ paranoia: é a diferença entre "gerei uma chave fraca e não sei" e "me
 recusei a gerar".
 
 
-O limiar do RCT sai de uma conta simples. Se a fonte tem `H` bits de entropia
-por amostra, a chance de a mesma amostra aparecer `C` vezes seguidas é no
-máximo `2^(−H·(C−1))`. A norma fixa a taxa de alarme falso em `2^−20`. Com a
-hipótese deste projeto, `H = 0,5`, o limiar é `C = 1 + 20/0,5 = 41`
-(`scripts/health-cutoffs.py`). A Figura 10.2 mostra a conta.
+### Os dois números que fixam os limites: H e α
+
+Os dois testes têm um limite. Acima dele, o teste dispara. O limite sai de
+duas grandezas, e as duas precisam de explicação.
+
+**H, a min-entropia por amostra.** Entropia mede quanto um valor é
+imprevisível. A SP 800-90B usa a forma mais pessimista, a **min-entropia**.
+Ela olha só para o valor mais provável da fonte. Seja `p_max` a
+probabilidade desse valor. Então
+
+```
+    H = −log₂(p_max)
+```
+
+A leitura é direta: quem tenta adivinhar a próxima amostra aposta no valor
+mais provável, e acerta com probabilidade `p_max = 2^(−H)`. Para uma fonte de
+um bit por amostra:
+
+| A fonte dá o valor mais provável em | `H` (bits por amostra) | Quem aposta acerta |
+|---|---|---|
+| 50% das vezes (moeda perfeita) | 1,0 | metade das vezes |
+| 60% das vezes | 0,74 | 3 em 5 |
+| 70,7% das vezes | 0,5 | 7 em 10 |
+| 100% das vezes (travada) | 0 | sempre |
+
+A norma usa a min-entropia, e não a entropia de Shannon, porque o atacante
+faz exatamente isso: aposta no valor mais provável. Uma chave de 256 bits
+precisa de 256 bits de min-entropia na semente. Com `H = 0,5`, isso são 512
+amostras da fonte.
+
+`H` não é um número que se escolhe. É uma propriedade da fonte física, e a
+norma manda **medi-lo** (ver abaixo).
+
+**α, a taxa de alarme falso.** Os testes são estatísticos. Uma fonte sadia
+também repete um valor muitas vezes seguidas, só que raramente. Então todo
+limite tem uma chance de disparar sobre uma fonte boa: é o **alarme falso**.
+`α` é essa chance, **por amostra**. A norma recomenda `α` entre `2⁻²⁰` e
+`2⁻⁴⁰`, aceita valores menores, e diz que o valor certo depende da taxa da
+fonte (SP 800-90B, seção 4.4).
+
+A taxa importa porque o `α` é por amostra, e o equipamento fica ligado o dia
+inteiro. O número de alarmes falsos por segundo é aproximadamente `α` vezes o
+número de amostras por segundo. A fonte deste projeto dá uma amostra por
+ciclo de 100 MHz:
+
+| `α` | Amostras por segundo | Um alarme falso a cada |
+|---|---|---|
+| `2⁻²⁰` (cerca de 1 em 1 milhão) | 10⁸ | 0,01 s |
+| `2⁻⁴⁰` (cerca de 1 em 1 trilhão) | 10⁸ | 3 h |
+
+Esta é a conta do pior caso, com a fonte no limite de `H`. A fonte real tem
+mais entropia que o `H` adotado, e dispara menos (a última tabela desta
+seção). Um alarme falso aqui não é inofensivo: o teste retém a falha até o
+equipamento religar, e o próximo autoteste leva o dispositivo a `TAMPERED`.
+
+**Como os dois viram o limite do RCT.** Numa fonte com min-entropia `H`, a
+chance de um valor se repetir `C` vezes seguidas é no máximo
+`p_max^(C−1) = 2^(−H·(C−1))`. O limite é o menor `C` que deixa essa chance
+abaixo de `α`:
+
+```
+    C = 1 + ⌈ −log₂(α) / H ⌉
+```
+
+Com `α = 2⁻⁴⁰`, `−log₂(α) = 40`. Com o `H` medido, `0,739`:
+
+```
+    C = 1 + ⌈ 40 / 0,739 ⌉ = 1 + ⌈ 54,1 ⌉ = 56
+```
+
+A Figura 10.2 mostra a conta. Cada reta é uma fonte, e cada degrau de
+repetição desce a reta em `H` bits. O limite é onde a reta cruza o `α`.
 
 <figure class="fig">
-<svg viewBox="0 0 680 260" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 680 270" xmlns="http://www.w3.org/2000/svg">
 <line class="ln" x1="60" y1="220" x2="650" y2="220" marker-end="url(#seta)"/>
-<line class="ln" x1="60" y1="220" x2="60" y2="15" marker-end="url(#seta)"/>
-<text x="355" y="252" text-anchor="middle" class="ts">C, repetições seguidas da mesma amostra</text>
+<line class="ln" x1="60" y1="220" x2="60" y2="10" marker-end="url(#seta)"/>
+<text x="355" y="262" text-anchor="middle" class="ts">C, repetições seguidas da mesma amostra</text>
 <text x="20" y="120" class="ts" transform="rotate(-90 20 120)" text-anchor="middle">log₂ da chance (fonte sadia)</text>
 <g class="ts">
-<text x="60" y="235" text-anchor="middle">1</text><text x="170" y="235" text-anchor="middle">11</text><text x="280" y="235" text-anchor="middle">21</text><text x="390" y="235" text-anchor="middle">31</text><text x="500" y="235" text-anchor="middle">41</text><text x="610" y="235" text-anchor="middle">51</text>
-<text x="52" y="224" text-anchor="end">0</text><text x="52" y="166" text-anchor="end">−10</text><text x="52" y="108" text-anchor="end">−20</text><text x="52" y="50" text-anchor="end">−30</text>
+<text x="60" y="235" text-anchor="middle">1</text><text x="200" y="235" text-anchor="middle">21</text><text x="340" y="235" text-anchor="middle">41</text><text x="445" y="235" text-anchor="middle">56</text><text x="620" y="235" text-anchor="middle">81</text>
+<text x="52" y="224" text-anchor="end">0</text><text x="52" y="144" text-anchor="end">−20</text><text x="52" y="64" text-anchor="end">−40</text>
 </g>
-<line class="grade" x1="60" y1="162" x2="640" y2="162"/><line class="grade" x1="60" y1="104" x2="640" y2="104"/><line class="grade" x1="60" y1="46" x2="640" y2="46"/>
-<line x1="60" y1="220" x2="448" y2="15" stroke="#2d4f73" stroke-width="2"/>
+<line class="grade" x1="60" y1="140" x2="640" y2="140"/><line class="grade" x1="60" y1="60" x2="640" y2="60"/>
+<text x="636" y="134" text-anchor="end" class="ts">α = 2⁻²⁰ (até 2026-12-05)</text>
+<text x="636" y="54" text-anchor="end" class="ts tb">α = 2⁻⁴⁰ (hoje)</text>
+<line x1="60" y1="220" x2="410" y2="20" stroke="#2d4f73" stroke-width="1.6"/>
 <text x="150" y="150" class="ts" fill="#2d4f73">H = 1,0</text>
-<line x1="60" y1="220" x2="610" y2="75" stroke="#7a1f1f" stroke-width="2.2"/>
-<text x="230" y="196" class="ts td">H = 0,5</text>
-<line x1="500" y1="220" x2="500" y2="104" stroke="#7a1f1f" stroke-dasharray="5 3"/>
-<line x1="60" y1="104" x2="500" y2="104" stroke="#7a1f1f" stroke-dasharray="5 3"/>
-<circle cx="500" cy="104" r="5" fill="#7a1f1f"/>
-<text x="508" y="124" class="ts td">C = 41: alarme falso 2⁻²⁰</text>
-<line x1="280" y1="220" x2="280" y2="104" stroke="#2d4f73" stroke-dasharray="5 3"/>
-<circle cx="280" cy="104" r="5" fill="#2d4f73"/>
-<text x="288" y="118" class="ts" fill="#2d4f73">C = 21 com H = 1</text>
+<line x1="60" y1="220" x2="620" y2="60" stroke="#888" stroke-width="1.6"/>
+<text x="470" y="118" class="ts" fill="#666">H = 0,5 (hipótese antiga)</text>
+<line x1="60" y1="220" x2="529" y2="22" stroke="#7a1f1f" stroke-width="2.2"/>
+<text x="535" y="30" class="ts td">H = 0,739 (medido)</text>
+<line x1="340" y1="220" x2="340" y2="140" stroke="#888" stroke-dasharray="5 3"/>
+<circle cx="340" cy="140" r="5" fill="#888"/>
+<text x="346" y="158" class="ts" fill="#666">C = 41, antes</text>
+<line x1="445" y1="220" x2="445" y2="60" stroke="#7a1f1f" stroke-dasharray="5 3"/>
+<circle cx="445" cy="60" r="5" fill="#7a1f1f"/>
+<text x="451" y="78" class="ts td">C = 56, hoje</text>
 </svg>
-<figcaption>Figura 10.2 — O limiar do RCT. Quanto menos entropia se supõe, mais repetições a fonte sadia produz, e mais alto fica o limiar.</figcaption>
+<figcaption>Figura 10.2 — O limite do RCT. Cada reta é uma fonte: quanto menos entropia, mais devagar ela desce, e mais alto fica o limite. O ponto de hoje usa o H medido e o α de 2⁻⁴⁰.</figcaption>
 </figure>
+
+O limite do APT segue a mesma lógica, com outra conta. Numa janela de 1024
+amostras, a primeira amostra reaparece um número de vezes que segue uma
+distribuição binomial com probabilidade `p_max`. O limite é o valor que essa
+contagem só ultrapassa com chance `α`. A conta é a cauda da binomial, feita
+por programa (`scripts/health-cutoffs.py`), e dá **723**. O programa confere
+o seu cálculo contra a tabela de exemplo da norma antes de imprimir.
+
+### Medir H em vez de supor
+
+Até 2026-12-05 o projeto usava `H = 0,5` como **hipótese** e `α = 2⁻²⁰`, o
+valor dos exemplos da norma. Os limites eram 41 e 793. Duas coisas
+mostraram que isso não servia.
+
+**1. O equipamento reprovou o próprio autoteste depois de horas ligado.** A
+fonte estava sadia. O RCT disparou por acaso, e a falha ficou retida.
+
+**2. A medida de `H` foi feita.** A norma estima `H` sobre um milhão de
+amostras **brutas**, antes do DRBG. O firmware de teste (`HSM_TESTE_TRNG`)
+manda pela UART os retratos de 1024 amostras que o circuito congela. A
+ferramenta do NIST (`ea_non_iid`) aplica dez estimadores diferentes:
+colisão, Markov, compressão, previsores e outros. Cada um procura um tipo de
+estrutura na sequência, e o resultado é o **menor** dos dez. É uma conta
+pessimista de propósito: basta um estimador achar estrutura.
+
+| Estimador | Placa | `/dev/urandom` (controle) |
+|---|---|---|
+| Compressão (o mínimo) | **0,739** | 0,865 |
+| Colisão | 0,807 | 0,913 |
+| Markov | 0,976 | 0,997 |
+
+O controle mostra o teto do método: com um milhão de amostras, nem uma fonte
+perfeita passa de 0,865. A fonte da placa tem `H = 0,739`, acima da hipótese.
+
+A norma tem também um **teste de reinício**: religar a fonte mil vezes e
+comparar as amostras de mesma posição. Ele **reprovou**. Nas primeiras ~200
+amostras depois de ligar (2 µs), os anéis partem da mesma fase e repetem
+valores entre reinícios. Pela norma, com o reinício reprovado, nenhum `H` é
+concedido à fonte. O projeto usa o 0,739 mesmo assim, e registra a ressalva.
+O efeito some em 2 µs. O autoteste de partida examina as 1024 primeiras
+amostras, com o trecho repetido incluído. O DRBG colhe a semente depois
+disso: o registrador de byte do circuito guarda sempre o byte mais recente,
+e a leitura acontece mais de 1024 amostras depois de a fonte ligar.
+
+### Os limites de hoje
+
+| | Até 2026-12-05 | Desde 2026-12-06 |
+|---|---|---|
+| `H` | 0,5 (hipótese) | 0,739 (medido) |
+| `α` | `2⁻²⁰` | `2⁻⁴⁰` |
+| Limite do RCT | 41 | 56 |
+| Limite do APT | 793 | 723 |
+| Alarme falso do RCT, com a fonte real | cerca de 1 a cada 3 h | cerca de 1 a cada 9 anos |
+| Alarme falso do APT, com a fonte real | nunca, na prática | nunca, na prática |
+| Tempo para pegar uma fonte travada | 0,41 µs | 0,56 µs |
+
+O alarme falso com a fonte real sai da medida: a fonte repete a amostra
+anterior em 50,84% das vezes. A chance de uma corrida de `C` iguais começar
+numa posição é `(1 − 0,50841) · 0,50841^(C−1)`.
+
+O preço do limite maior é pequeno: uma fonte travada é pega 15 amostras mais
+tarde, 0,15 µs. O APT ficou **mais estrito** (723 em vez de 793), porque o `H`
+medido é maior que o suposto: a fonte real fica longe do limite (a maior
+contagem medida foi 558).
 
 Escrever esses testes ensina mais sobre certificação de módulo criptográfico
 que qualquer texto sobre o assunto — eles são boa parte do motivo de uma

@@ -159,7 +159,7 @@ tb_uart_frame  agora inclui GET_DNA ponta a ponta                 PASS
 **O TRNG e os health tests estão em RTL e verificados** (2026-08-08):
 
 ```
-tb_trng_health  fonte travada, borda exata do RCT (41 e nao 40),
+tb_trng_health  fonte travada, borda exata do RCT (56 e nao 55),
                 vies que so o APT pega, fonte equilibrada       PASS
 tb_cfs          retrato de 1024 amostras brutas pelo barramento,
                 fonte travada -> RCT_FAIL visivel pela CPU      PASS
@@ -176,15 +176,21 @@ independente, e discordância entre eles denuncia erro de interpretação da
 norma. Ver `doc/fase2-notas.md`.
 
 ⚠ **Cutoffs vêm de `scripts/health-cutoffs.py`, não de tabela lembrada.**
-`H = 0,5 bit/amostra` é **hipótese**, não medida — uma validação 90B de
-verdade estima H de 1.000.000 de amostras reais. É para isso que existe o
-registrador de retrato.
+Desde 2026-12-06 (decisão do usuário): **RCT 56, APT 723**, com o `H`
+medido (0,739) e `α = 2⁻⁴⁰` por amostra. Até lá eram 41/793 (`H = 0,5`
+hipótese, `α = 2⁻²⁰`). O script confere o APT contra a Tabela 2 da norma. ✅ Validado em
+2026-12-07: suíte completa sem `FAIL` em 23 h 03; firmware `0.9.4` na placa,
+`hsmtool build` CONFERE, `regressao.py` PASS (23 passos, 540 s).
+O valor mora em três lugares que têm de casar: `rtl/crypto/hsm_health.v`,
+`fw/include/hsm_cfs.h` e `sim/tb/tb_trng_health.v`. Teoria: manual, seção 10.
 
 ⚠ **H medido na placa em 2026-12-05: 0,739** (`ea_non_iid` do NIST, 1 024 000
 amostras, `make -C fw HSM_TESTE_TRNG=1000 image` + `scripts/trng_coleta.py`).
 O teste de reinício reprovou: as primeiras ~200 amostras depois de ligar a
-fonte se repetem entre reinícios. Com o corte 41, o RCT retido dispara por
-acaso cerca de uma vez a cada 3 h ligada. Ver `doc/fase2-notas.md`, "H medido".
+fonte se repetem entre reinícios (pela norma, isso impede conceder um H). Com
+o corte antigo, 41, o RCT retido disparava por acaso cerca de uma vez a cada
+3 h ligada; com 56, cerca de uma vez a cada 9 anos. Ver `doc/fase2-notas.md`,
+"H medido" e "Cortes novos".
 
 **CTR_DRBG e POST estão implementados** (2026-08-08). O POST roda antes de
 aceitar qualquer comando e cobre AES-256, SHA-256, HMAC-SHA-256 e CTR_DRBG

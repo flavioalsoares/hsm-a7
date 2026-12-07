@@ -38,23 +38,28 @@
 // scripts/health-cutoffs.py, que imprime a tabela e e a fonte destes
 // defaults. Reproduzir com:  python3 scripts/health-cutoffs.py
 //
-//   alpha = 2^-20                       (SP 800-90B, secao 4.4)
-//   H     = 0,5 bit por amostra bruta   HIPOTESE DE PROJETO, ver abaixo
+//   alpha = 2^-40                      alarme falso POR AMOSTRA (4.4, item 3)
+//   H     = 0,739 bit por amostra      MEDIDO na placa (ea_non_iid do NIST)
 //
-//   RCT:  C = 1 + ceil(-log2(alpha)/H)  = 41        (secao 4.4.1)
+//   RCT:  C = 1 + ceil(-log2(alpha)/H)  = 56        (secao 4.4.1)
 //   APT:  W = 1024, C = menor inteiro com
-//         P(X >= C) <= alpha, X ~ Bin(W, 2^-H) = 793 (secao 4.4.2)
+//         P(X >= C) <= alpha, X ~ Bin(W, 2^-H) = 723 (secao 4.4.2)
 //
-// ATENCAO, e isto e o ponto didatico central deste modulo: H = 0,5 e uma
-// HIPOTESE, nao uma medida. Uma validacao 90B de verdade estima H a
-// partir de 1.000.000 de amostras brutas coletadas do hardware real,
-// pelo track nao-IID da norma (ferramenta ea_non_iid do NIST). Enquanto
-// H for chute, estes cutoffs sao chute -- e um cutoff frouxo demais
-// deixa passar fonte degradada, um cutoff apertado demais desliga o HSM
-// por acaso. E por isso que o buffer de retrato existe: ele e o caminho
-// para coletar as amostras e um dia trocar a hipotese por um numero.
+// Ate 2026-12-05 os valores eram 41 e 793: alpha = 2^-20 e H = 0,5, que
+// era HIPOTESE de projeto. Duas coisas mudaram:
 //
-// Ver doc/fase2-notas.md.
+//   H     as amostras brutas foram coletadas pelo retrato e medidas pela
+//         ferramenta do NIST: 0,739 (doc/fase2-notas.md, "H medido").
+//   alpha a norma recomenda de 2^-20 a 2^-40 e diz que o valor certo
+//         depende da taxa da fonte. Esta da 10^8 amostras por segundo:
+//         com 2^-20 o RCT disparava por acaso cerca de uma vez a cada
+//         3 h ligada, e a falha e permanente. Com 56, uma vez a cada ~9
+//         anos, e a fonte travada continua pega em 0,56 us.
+//
+// Um cutoff frouxo demais deixa passar fonte degradada; um apertado
+// demais desliga o HSM por acaso. Os dois erros so aparecem em campo.
+//
+// Ver doc/fase2-notas.md e o manual, secao 10.
 //
 // ---------------------------------------------------------------------
 // A FALHA E PERMANENTE
@@ -68,9 +73,9 @@
 `timescale 1ns/1ps
 
 module hsm_health #(
-    parameter integer RCT_CUTOFF = 41,     // secao 4.4.1
+    parameter integer RCT_CUTOFF = 56,     // secao 4.4.1
     parameter integer APT_WINDOW = 1024,   // secao 4.4.2, fonte binaria
-    parameter integer APT_CUTOFF = 793,
+    parameter integer APT_CUTOFF = 723,
     parameter integer STARTUP_N  = 1024    // secao 4.3, teste de partida
 ) (
     input  wire        clk_i,

@@ -947,7 +947,7 @@ corrida na coleta é de 20. Extrapolando a corrida geométrica:
 
 | Corte do RCT | Um disparo falso a cada |
 |---|---|
-| 41 (o atual) | cerca de 3 h ligada |
+| 41 (até 2026-12-05) | cerca de 3 h ligada |
 | 61 | cerca de 270 anos |
 | 81 | mais de 10⁸ anos |
 
@@ -956,6 +956,57 @@ então a taxa real do corte 41 é um pouco menor. A ordem de grandeza é de
 horas, e explica a reprovação depois de muito tempo ligada. A causa é o
 α = 2⁻²⁰ **por amostra**: a 10⁸ amostras por segundo, ele é pequeno demais
 para um teste que acumula o dia inteiro.
+
+### Cortes novos: α = 2⁻⁴⁰ e o H medido (2026-12-06)
+
+*Decisão do usuário (opção B), 2026-12-06.* Os cortes passaram de 41/793
+para **56/723**. A teoria (o que são `H` e `α`, e a conta) está no manual,
+seção 10; os casos de teste, na seção 44.
+
+| | Antes | Agora |
+|---|---|---|
+| `H` | 0,5 (hipótese) | 0,739 (`ea_non_iid`, seção anterior) |
+| `α` por amostra | `2⁻²⁰` | `2⁻⁴⁰` |
+| RCT | 41 | 56 |
+| APT (W = 1024) | 793 | 723 |
+| RCT falso, fonte medida | ~3,2 h | ~9,3 anos |
+| APT falso, fonte medida | ~10⁵⁹ anos | ~10²⁷ anos |
+
+**Procedência.** SP 800-90B, seção 4.4, item 3: o `α` é "recomendado entre
+2⁻²⁰ e 2⁻⁴⁰", valores menores são aceitos, e o valor ótimo "pode depender
+da taxa" da fonte. Fórmula do RCT na 4.4.1; do APT na 4.4.2, nota 10
+(`1 + CRITBINOM(W, 2^−H, 1 − α)`). `scripts/health-cutoffs.py` confere a sua
+cauda binomial contra a Tabela 2 da norma (5 valores) antes de imprimir.
+
+**Ressalva.** Pela 3.1.4.2, com o teste de reinício reprovado "nenhuma
+estimativa de entropia é concedida". O 0,739 vale para a fonte depois do
+transitório de ~2 µs. O autoteste de partida examina as 1024 primeiras
+amostras, com o transitório; o DRBG colhe a semente depois, porque o
+registrador de byte do CFS guarda sempre o byte mais recente
+(`rtl/crypto/hsm_cfs.v`, `trng_byte`).
+
+**Por que `α = 2⁻⁴⁰` e não um corte maior.** A norma não recomenda abaixo de
+`2⁻⁴⁰`. O corte maior só atrasa a detecção da fonte travada (0,56 µs com 56;
+0,81 µs com 81). Com 56 o alarme falso, com a fonte medida, é raro o
+bastante para um equipamento ligado o tempo todo.
+
+**O que mudou.** `rtl/crypto/hsm_health.v` (defaults), `fw/include/hsm_cfs.h`
+(o teste de partida em C), `sim/tb/tb_trng_health.v`, o script, e o
+firmware `0.9.4`.
+
+**Validação (2026-12-07).**
+
+- Suíte completa sem `FAIL`, 4 simulações por vez, em 23 h 03 (1383 min).
+  Os mais lentos: `tb_ecdsa` 9 h 59, `tb_kek3` 9 h 07, `tb_arqc` 5 h 08,
+  `tb_dukpt` 5 h 04. Os de firmware de teste, um por vez: `tb_rsa_mr` 2 h 31,
+  `tb_eth_tcp` 1 h 29, `tb_trng_coleta` 25 min. `tb_trng_health` reprova o
+  RCT exatamente na amostra 56.
+- Bitstream: timing +0,444 ns, 0 critical warnings, 8760 LUTs, 8881 FF,
+  BRAM 44,5 (`doc/timing_trng_cortes.txt`,
+  `doc/utilization_trng_cortes.txt`).
+- Placa: `hsmtool build` CONFERE (firmware `0.9.4`, SHA-256 `82be6330…`),
+  `post` com `TRNG / health tests` ok, `regressao.py` PASS com 23 passos em
+  540 s.
 
 ### NIST SP 800-22 (STS) no lugar do `dieharder -a`
 

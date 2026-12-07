@@ -6,6 +6,9 @@
 programa: para a execução no primeiro acesso fora de um buffer. Usado nos
 testes da pilha TCP/IP no PC. Seção 43.13.
 
+**Alarme falso (α)** — a chance de um teste de saúde disparar sobre uma
+fonte sadia, por amostra. Aqui, `2⁻⁴⁰`. Seção 10.
+
 **Adquirente** — a instituição que atende a loja: dá o terminal e recebe a
 transação. Guarda a BDK dos terminais. Seção 50.
 
@@ -15,6 +18,7 @@ chaves da transação. Seção 37.3.
 
 **APT** — *Adaptive Proportion Test*. Teste de saúde de fonte de entropia
 (SP 800-90B) que dispara quando um valor domina uma janela de amostras.
+Limite de 723 em 1024. Seção 44.2.
 
 **ARP** — *Address Resolution Protocol*. Acha o endereço Ethernet de um
 endereço IP, por um pedido em broadcast. Não tem autenticação. Seção 32.3.
@@ -221,6 +225,10 @@ passar um número composto com chance de no máximo 1/4, e várias rodadas com
 bases sorteadas tornam o erro desprezível. É usado na geração de chave RSA.
 Seções 30 e 42.6.
 
+**Min-entropia (H)** — a imprevisibilidade de uma amostra, medida pelo valor
+mais provável: `H = −log₂(p_max)`. Aqui, 0,739 bit por amostra, medido na
+placa. Seção 10.
+
 **MMCM** — *Mixed-Mode Clock Manager*. Bloco do FPGA Xilinx que sintetiza
 clocks. Aqui, 50 → 100 MHz.
 
@@ -294,7 +302,7 @@ permite trocar a PVK sem invalidar os cartões antigos. Seção 35.
 sob uma chave PVK, guardados pelo emissor no lugar do PIN. Seção 35.1.
 
 **RCT** — *Repetition Count Test*. Teste de saúde que dispara na repetição
-excessiva de uma amostra.
+excessiva de uma amostra. Limite de 56 iguais seguidas. Seção 44.1.
 
 **Retail MAC** — o algoritmo 3 da ISO/IEC 9797-1 (a ANSI X9.19): CBC-MAC com
 DES simples sob `K`, e 3DES de chave dupla `K ‖ K'` só no último bloco. O

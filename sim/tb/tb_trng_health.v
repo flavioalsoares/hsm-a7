@@ -19,7 +19,7 @@
 //   travada        sempre o mesmo bit         -> RCT reprova
 //   borda do RCT   exatamente C-1 repeticoes  -> RCT NAO reprova
 //                  exatamente C repeticoes    -> RCT reprova
-//   enviesada      periodo 8 com 7 zeros      -> APT reprova (896 > 793)
+//   enviesada      periodo 8 com 7 zeros      -> APT reprova (896 > 723)
 //                  e corridas de 7            -> RCT nao reprova
 //   LFSR           equilibrada                -> nenhum reprova, e o teste
 //                                                de partida conclui
@@ -32,9 +32,9 @@
 //
 module tb_trng_health;
 
-    localparam integer RCT_CUTOFF = 41;
+    localparam integer RCT_CUTOFF = 56;   // scripts/health-cutoffs.py
     localparam integer APT_WINDOW = 1024;
-    localparam integer APT_CUTOFF = 793;
+    localparam integer APT_CUTOFF = 723;
     localparam integer STARTUP_N  = 1024;
 
     reg clk  = 1'b0;
@@ -122,8 +122,8 @@ module tb_trng_health;
         // --------------------------------------------------------------
         // 2. Borda exata do RCT
         //
-        // C = 41 significa reprovar na 41a amostra IGUAL, contando a
-        // primeira. Com 40 iguais tem de passar.
+        // C = 56 significa reprovar na 56a amostra IGUAL, contando a
+        // primeira. Com 55 iguais tem de passar.
         // --------------------------------------------------------------
         reinicia;
         for (i = 0; i < RCT_CUTOFF - 1; i = i + 1) amostra(1'b0);
@@ -152,7 +152,7 @@ module tb_trng_health;
         // 4. Fonte enviesada: viva, variando, e mesmo assim ruim
         //
         // Periodo 8 com sete zeros e um um: 896 zeros por janela de 1024,
-        // acima do cutoff de 793. Corrida maxima de 7, muito abaixo do
+        // acima do cutoff de 723. Corrida maxima de 7, muito abaixo do
         // cutoff do RCT -- entao SO o APT pega.
         // --------------------------------------------------------------
         reinicia;
