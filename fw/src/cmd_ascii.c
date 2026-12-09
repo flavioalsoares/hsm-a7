@@ -544,6 +544,75 @@ static uint8_t cripto(leitor_t *in, escritor_t *out, int cifrar)
 static uint8_t h_c0(leitor_t *in, escritor_t *out) { return cripto(in, out, 1); }
 static uint8_t h_c2(leitor_t *in, escritor_t *out) { return cripto(in, out, 0); }
 
+/* C8 -- traduzir dados de uma chave para outra (fase 10, etapa 10.7).
+ *
+ * Pedido:   bloco de origem . bloco de destino . IV de origem . IV de destino
+ *           . dados (4 digitos de tamanho + hex)
+ * Resposta: dados sob a chave de destino (4 digitos + hex)
+ *
+ * O dado e decifrado sob a chave de uma zona e cifrado sob a da seguinte
+ * DENTRO do key store (keystore_dados_abre/_fecha): o claro nunca chega a
+ * este arquivo. E o que separa a traducao de um C2 seguido de um C0, em que
+ * o dado passaria em claro pelo programa do host. As duas chaves sao de
+ * dados (D0), AES-256 ou 3DES, cada uma com o seu IV (16 ou 8 bytes); a de
+ * origem com modo 'D' ou 'B', a de destino com 'E' ou 'B' (senao 11). O
+ * tamanho tem de ser multiplo do bloco dos dois algoritmos (senao 15).
+ *
+ * Checklist: OPERATIONAL; sem dual control; respeita o modo e o uso das duas
+ * chaves. Em laco, e um oraculo de decifrar sob a chave de origem PARA a
+ * chave de destino: so entrega o claro a quem tambem pode decifrar sob a de
+ * destino -- o mesmo que um C2 com a de origem. Uma chave de destino de modo
+ * 'E' recebe o dado e nao o devolve. Entra no log, antes. */
+/* O dado do C8 cabe na area do key store: quebra o build se alguem aumentar
+ * um sem o outro. */
+typedef char c8_dados_cabem[(ASCII_DADOS_MAX <= KS_TRADUZ_MAX) ? 1 : -1];
+
+static uint8_t h_c8(leitor_t *in, escritor_t *out)
+{
+    const uint8_t *ko = 0, *kd = 0;
+    uint16_t       kon = 0u, kdn = 0u;
+    uint8_t        ivo[AES_BLOCO], ivd[AES_BLOCO];
+    uint32_t       n = 0u, bo, bd;
+    ks_info_t      info;
+    uint8_t        r;
+    int            v;
+
+    if ((r = le_bloco(in, &ko, &kon)) != ASCII_OK) { return r; }
+    if ((r = le_bloco(in, &kd, &kdn)) != ASCII_OK) { return r; }
+    bo = (ko[7] == (uint8_t)KS_ALG_TDES) ? DES_BLOCO : AES_BLOCO;
+    bd = (kd[7] == (uint8_t)KS_ALG_TDES) ? DES_BLOCO : AES_BLOCO;
+    if ((r = le_hex(in, ivo, bo)) != ASCII_OK)     { return r; }
+    if ((r = le_hex(in, ivd, bd)) != ASCII_OK)     { return r; }
+    if ((r = le_dados(in, g_dados, ASCII_DADOS_MAX, &n)) != ASCII_OK) {
+        return r;
+    }
+    if ((r = fim(in)) != ASCII_OK)                 { return r; }
+    if ((n == 0u) || ((n % bo) != 0u) || ((n % bd) != 0u)) {
+        return ASCII_DADOS;
+    }
+
+    /* Uma chave por vez no slot efemero: a de origem sai antes de a de
+     * destino entrar. Entre as duas, o dado em claro fica no key store. */
+    if ((r = abre_bloco(ko, kon, &info)) != ASCII_OK) { return r; }
+    v = keystore_dados_abre(KS_HANDLE_EFEMERA, ivo, g_dados, n);
+    keystore_efemera_apaga();
+    if (v == 0) {
+        if ((r = abre_bloco(kd, kdn, &info)) != ASCII_OK) {
+            keystore_dados_apaga();
+            return r;
+        }
+        v = keystore_dados_fecha(KS_HANDLE_EFEMERA, ivd, g_res, n);
+    }
+    if (v != 0) {
+        if (v == -1) { return ASCII_MODO; }
+        if (v == -2) { return ASCII_ERRO_GRAVE; }
+        return (v == -4) ? ASCII_DADOS : ASCII_INTERNO;
+    }
+    poe_dec(out, n, 4u);
+    poe_hex(out, g_res, n);
+    return ASCII_OK;
+}
+
 /* Os dois campos do retail MAC (etapa 8.9a), depois do bloco 3DES: o
  * preenchimento da ISO 9797-1 ('1' ou '2') e o tamanho do MAC em bytes
  * ('4' ou '8'). */
@@ -2103,6 +2172,7 @@ static const ascii_entry_t g_ascii[] = {
     { 'K', '6', ST_OPER,   h_k6, L },
     { 'C', '0', ST_OPER,   h_c0, L },
     { 'C', '2', ST_OPER,   h_c2, L },
+    { 'C', '8', ST_OPER,   h_c8, L },
     { 'M', '0', ST_OPER,   h_m0, L },
     { 'M', '2', ST_OPER,   h_m2, L },
     { 'P', '0', ST_OPER,   h_p0, L },
@@ -2219,6 +2289,7 @@ void ascii_despacha(const uint8_t *msg, uint16_t n,
      * coprocessador e os buffers de dados. Em QUALQUER desfecho. */
     keystore_efemera_apaga();
     keystore_pin_apaga();
+    keystore_dados_apaga();
     wipe(g_dados, sizeof g_dados);
     wipe(g_res, sizeof g_res);
 

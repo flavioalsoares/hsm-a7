@@ -34,7 +34,11 @@ EMISSOR = "emissor"
 # O servidor biométrico é do emissor, com base e chaves próprias (etapa
 # 10.6): dado biométrico fica separado da base de contas.
 BIOMETRIA = "biometria"
-INSTITUICOES = (ADQUIRENTE, BANDEIRA, EMISSOR, BIOMETRIA)
+# O concentrador dos caixas é do emissor (etapa 10.7): a rede que liga os
+# caixas ao autorizador. Ele guarda as chaves do caixa e troca a zona do PIN,
+# da captura e do MAC no meio do caminho.
+CONCENTRADOR = "concentrador"
+INSTITUICOES = (ADQUIRENTE, BANDEIRA, EMISSOR, BIOMETRIA, CONCENTRADOR)
 
 # alg: "T2" = 3DES de comprimento duplo; "" = AES-256.
 # Na compra tudo que passa por terminal, zona ou cartão é 3DES, como na maior
@@ -103,20 +107,44 @@ CHAVES = [
          uso="K0", alg="T2", modo="E", exp="E",
          para="chave mestra do caixa CX1: transporta a TPK, a TAK e a TDK; "
               "o caixa recebe os mesmos componentes"),
-    dict(nome="TPK_CX1", origem="equipamento", donos=(EMISSOR,),
-         sob="TMK_CX1", equipamento="caixa",
+    # Desde a etapa 10.7 as chaves de sessão do caixa ficam no concentrador,
+    # que fala com o caixa. Quem as manda ao caixa continua sendo o emissor,
+    # dono da TMK (sob_de).
+    dict(nome="TPK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
+         sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="P0", alg="T2", modo="B", exp="E",
-         para="PIN digitado no teclado do caixa, conferido direto pelo V6"),
-    dict(nome="TAK_CX1", origem="equipamento", donos=(EMISSOR,),
-         sob="TMK_CX1", equipamento="caixa",
+         para="PIN digitado no teclado do caixa; o concentrador o traduz "
+              "para a ZPK_CE (P0)"),
+    dict(nome="TAK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
+         sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="M3", alg="T2", modo="C", exp="E",
-         para="retail MAC das mensagens do caixa (M2 no pedido, M0 na "
-              "resposta)"),
-    dict(nome="TDK_CX1", origem="equipamento", donos=(BIOMETRIA,),
+         para="retail MAC entre o caixa e o concentrador (M2 no pedido, M0 "
+              "na resposta)"),
+    dict(nome="TDK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
          sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="D0", alg="T2", modo="B", exp="E",
-         para="cifra a captura biométrica no caixa; só o servidor "
-              "biométrico a decifra (C2)"),
+         para="cifra a captura biométrica no caixa; o concentrador a traduz "
+              "para a ZDK_CE (C8)"),
+    # -- as zonas do saque (etapa 10.7) ------------------------------------
+    # Geradas no HSM e guardadas pelos dois lados: o concentrador e o
+    # emissor são do mesmo banco e dividem a LMK. Entre bancos, seriam
+    # trocadas sob uma ZMK, como a ZPK_AB.
+    dict(nome="ZPK_CE", origem="gerada", donos=(CONCENTRADOR, EMISSOR),
+         uso="P0", alg="T2", modo="B", exp="N",
+         para="PIN na zona concentrador-emissor (P0 no concentrador, V6 no "
+              "emissor)"),
+    dict(nome="ZAK_CE", origem="gerada", donos=(CONCENTRADOR, EMISSOR),
+         uso="M3", alg="T2", modo="C", exp="N",
+         para="retail MAC na zona concentrador-emissor (M0 e M2 nos dois "
+              "lados)"),
+    dict(nome="ZDK_CE", origem="gerada", donos=(CONCENTRADOR, EMISSOR),
+         uso="D0", alg="T2", modo="B", exp="N",
+         para="captura biométrica na zona concentrador-emissor (C8 nos dois "
+              "lados)"),
+    dict(nome="ZDK_EB", origem="gerada", donos=(EMISSOR, BIOMETRIA),
+         uso="D0", alg="", modo="B", exp="N",
+         para="captura biométrica na zona emissor-servidor biométrico, AES "
+              "(C8 no emissor, C2 no servidor biométrico)"),
     dict(nome="BIO_DEK", origem="gerada", donos=(BIOMETRIA,),
          uso="D0", alg="", modo="B", exp="N",
          para="cifra os templates de referência na base do servidor "

@@ -119,7 +119,7 @@ handler, resultado no log. Nenhum comando de cerimônia está nela.
 
 | Arquivo | O que faz |
 |---|---|
-| `keystore.c` | **o arquivo mais sensível.** Os 16 slots, o slot efêmero da porta host, a LMK, o acumulador de componentes. O tipo que contém chave (`slot_t`) nem aparece no `.h`: nada fora deste arquivo consegue declarar uma variável com chave |
+| `keystore.c` | **o arquivo mais sensível.** Os 16 slots, o slot efêmero da porta host, a LMK, o acumulador de componentes, e as áreas de passagem: o PIN entre o `P0` abrir e fechar (`g_pin`) e os dados entre o `C8` abrir e fechar (`g_dclaro`, `keystore_dados_abre()`/`_fecha()`). O tipo que contém chave (`slot_t`) nem aparece no `.h`: nada fora deste arquivo consegue declarar uma variável com chave |
 | `tr31.c` | key block X9.143 versão D: derivação de KBEK/KBAK por CMAC, embrulhar e desembrulhar. Desde a etapa 8.7, também a versão B (KBPK 3DES), em funções próprias: `tr31b_deriva()`, `tr31b_embrulha()`, `tr31b_desembrulha()` e o autoteste `tr31b_selftest()`. A versão esperada vem de quem chama. A segunda implementação está em `host/tr31.py` |
 
 ### Fase 4: persistência

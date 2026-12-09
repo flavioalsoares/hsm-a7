@@ -287,6 +287,31 @@ int  keystore_pin_fecha(ks_handle_t h, uint8_t formato,
                         const uint8_t *pan_campo, uint8_t *bloco);
 void keystore_pin_apaga(void);
 
+/* Traducao de dados entre duas chaves (fase 10, etapa 10.7, comando C8). O
+ * par de keystore_pin_abre()/_fecha() para dados: abrir sob a chave de uma
+ * zona e fechar sob a da seguinte, sem o dado em claro sair do key store.
+ * As duas chaves nao cabem juntas no slot efemero; entre as duas chamadas o
+ * dado em claro fica numa area propria DESTE arquivo.
+ *
+ * As chaves sao de dados (uso D0), AES-256 ou 3DES. Abrir pede modo 'D' ou
+ * 'B'; fechar, 'E' ou 'B'. CBC, com o IV de cada lado (16 bytes no AES, 8 no
+ * 3DES). `n` multiplo do bloco do algoritmo, de 1 bloco a KS_TRADUZ_MAX. As
+ * duas cifras calculam duas vezes (keystore_cbc_confere() e
+ * keystore_tdes_cbc_confere()).
+ *
+ * Devolvem 0; -1 se o uso, o algoritmo ou o modo proibe; -2 se as duas
+ * execucoes discordaram (erro grave marcado); -3 em erro interno; -4 se `n`
+ * nao cabe no bloco do algoritmo daquela chave. `keystore_dados_fecha()`
+ * escreve `n` bytes de criptograma em `saida` e apaga a area em qualquer
+ * desfecho. `keystore_dados_apaga()` apaga a area; o despachante a chama no
+ * fim de todo comando. */
+#define KS_TRADUZ_MAX  160u
+int  keystore_dados_abre(ks_handle_t h, const uint8_t *iv,
+                         const uint8_t *entrada, uint32_t n);
+int  keystore_dados_fecha(ks_handle_t h, const uint8_t *iv, uint8_t *saida,
+                          uint32_t n);
+void keystore_dados_apaga(void);
+
 /* DUKPT (etapas 8.8a e 8.8b). `h` e a BDK: uso B0, modo 'X', e 3DES duplo
  * (DUKPT TDES, KSN de 10 bytes) ou AES-128/AES-256 (DUKPT AES, KSN de 12).
  *

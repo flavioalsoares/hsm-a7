@@ -1202,6 +1202,53 @@ a placa prova o que a simulação não alcança, e o PC prova a lógica antes.
 - na simulação: `tb_eth_xbus` (o MAC sem CPU), `tb_eth_soc` e `tb_eth_tcp` (com o firmware de teste), `tb_eth_host` e `tb_eth_robusto` (com o de produção)
 - na placa: `porta_rede.py`, e a regressão inteira, pela rede
 
+### 43.14 A tradução de dados
+
+**O que é.** O `C8` recebe dados cifrados sob uma chave e os devolve
+cifrados sob outra, sem que o claro saia do HSM. É a troca de zona dos dados,
+como o `P0` é a do PIN (seção 55.3).
+
+**Como é testado.**
+
+O `C8` não tem vetor próprio: ele é um CBC de decifrar seguido de um CBC de
+cifrar, e os dois têm vetor do NIST (seções 42.1 e 42.3). O teste usa uma
+propriedade que dispensa conta do Python: **traduzir para a mesma chave, com
+o mesmo IV, devolve o mesmo criptograma**. Com o criptograma do NIST na
+entrada, a saída tem de ser o criptograma do NIST.
+
+Entre algoritmos diferentes, o esperado é conta do Python: o claro de um
+vetor cifrado sob a chave do outro. O gerador de vetores confere o AES e o
+3DES do Python contra os vetores do NIST antes de usá-los.
+
+**No firmware real.** O `tb_traduz` leva ao equipamento a chave AES-256 do
+`CBCKeySbox256` e a chave 3DES tripla do `TCBCMMT3`, embrulhadas sob a LMK,
+e pede:
+
+1. o `C8` da chave AES para ela mesma: o criptograma publicado (16 bytes);
+2. o mesmo com a chave 3DES e o vetor de 64 bytes;
+3. o `C8` da 3DES para a AES e da AES para a 3DES: o que o Python calcula;
+4. seis recusas: origem de modo `E` e destino de modo `D` (`11`); uma chave
+   de PIN (`11`); 24 bytes com uma chave AES (`15`); dados vazios (`15`);
+   IV de 16 bytes com origem 3DES (`22`);
+5. o `KEY_INFO` do console no handle 17: o slot efêmero está vazio.
+
+**Na placa.** O `hsmhost.py dados-confere` gera pares de chaves de dados nos
+nove pares de algoritmo (AES-256, 3DES duplo, 3DES triplo), abre os blocos
+com a LMK de desenvolvimento, cifra um texto ao acaso sob a origem e exige
+do `C8` o texto cifrado sob o destino. Ele exige também as recusas de modo,
+de uso (chave de PIN, de MAC e KEK) e de tamanho.
+
+**O que estes testes não provam.** Que o claro não passou por fora da área
+do key store. Isso é da leitura do código: o tratador do comando nunca
+recebe o claro (seção 55.3). A área entra na prova de zeroização (seção
+45.1).
+
+**Onde roda.**
+
+- na simulação: `tb_traduz`
+- no boot: o AES e o 3DES do `C8` são os do autoteste (seções 42.1 e 42.3)
+- na placa: `hsmhost.py dados-confere`
+
 ## 44. Testes do gerador aleatório
 
 Não existe KAT para aleatoriedade. Um gerador que devolve sempre a mesma
@@ -1373,7 +1420,8 @@ laço que zera memória que ninguém lê depois. A prova tem duas camadas, e a
 segunda não confia na primeira:
 
 1. O firmware varre a região de chaves byte a byte e acumula com OU. O
-   resultado tem de ser zero.
+   resultado tem de ser zero. A região inclui as áreas de passagem: o PIN
+   entre o `P0` abrir e fechar, e os dados entre o `C8` abrir e fechar.
 2. O teste refaz a cerimônia com os mesmos componentes e exige o mesmo KCV,
    que é um vetor do CAVP. Um único bit sobrevivente da chave anterior daria
    outra chave, e outro KCV.
@@ -1637,6 +1685,7 @@ implementação independente no PC a refaz ou a desfaz.
 |---|---|---|
 | Chaves simétricas | gera, cifra, decifra, autentica, exporta, importa | abre os blocos com a LMK e refaz AES e CMAC |
 | Tradução de PIN | traduz um PIN block entre duas chaves e entre os formatos 0 e 4 | faz o papel do terminal e o do destino; no formato 0, prevê o bloco de saída |
+| Tradução de dados | traduz dados cifrados de uma chave para outra, entre AES e 3DES | cifra sob a origem com a chave aberta, e confere a saída com a chave de destino |
 | Verificação de PIN | gera e verifica offset e PVV, a partir de um PIN block | faz o papel do terminal e o do emissor; calcula o MAC da tabela com a LMK |
 | CVV | gera e verifica CVV, CVV2 e iCVV de um cartão | faz o papel do emissor e refaz a conta com a chave aberta |
 | Chaves 3DES | gera e devolve o KCV; com uma KEK 3DES, exporta e importa em bloco versão B; cifra e decifra dados e faz o retail MAC | abre o bloco e confere tamanho, paridade e KCV; abre e fecha os blocos B com a KEK, e confere as recusas da regra de força; refaz o 3DES-CBC e o retail MAC com a chave aberta |

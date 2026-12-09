@@ -72,6 +72,11 @@ static uint8_t g_rsa_ok;         /* 0 vazia, ou o algoritmo: 'R' ou 'E'. A
  * outra chave. E dado sensivel como chave: entra na zeroizacao e na prova. */
 static uint8_t g_pin[PIN_BLOCO];
 static uint8_t g_pin_ok;
+/* Etapa 10.7: o dado em claro entre abrir sob a chave de uma zona e fecha-lo
+ * sob a da seguinte (C8). Mesmo tratamento de g_pin: zeroizacao e prova. */
+static uint8_t  g_dclaro[KS_TRADUZ_MAX];
+static uint32_t g_dclaro_n;
+static uint8_t  g_dclaro_ok;
 
 static uint8_t g_comp_n;         /* quantos entraram  */
 static uint8_t g_comp_total;     /* quantos foram anunciados */
@@ -201,6 +206,9 @@ void keystore_init(void)
     g_rsa_ok = 0u;
     wipe_padrao(g_pin, sizeof g_pin);
     g_pin_ok = 0u;
+    wipe_padrao(g_dclaro, sizeof g_dclaro);
+    g_dclaro_n  = 0u;
+    g_dclaro_ok = 0u;
 
     /* A chave expandida do coprocessador tambem e material de chave, e
      * fica fora da DMEM. Zeroizar so a DMEM deixaria a ultima chave usada
@@ -253,6 +261,12 @@ int keystore_prova_zeroizacao(void)
         acc |= p[i];
     }
     acc |= g_pin_ok;
+    p = (const volatile uint8_t *)(const void *)g_dclaro;
+    for (i = 0u; i < (uint32_t)sizeof g_dclaro; i++) {
+        acc |= p[i];
+    }
+    acc |= g_dclaro_ok;
+    acc |= (uint8_t)g_dclaro_n;
     p = (const volatile uint8_t *)(const void *)g_der;
     for (i = 0u; i < (uint32_t)sizeof g_der; i++) {
         acc |= p[i];
@@ -980,6 +994,96 @@ int keystore_pin_fecha(ks_handle_t h, uint8_t formato,
     keystore_pin_apaga();
     (void)hsm_cfs_wipe();
     return r;
+}
+
+/* ------------------------------------------------------------------
+ * Traducao de dados entre zonas (etapa 10.7, comando C8)
+ * ------------------------------------------------------------------ */
+
+void keystore_dados_apaga(void)
+{
+    wipe(g_dclaro, sizeof g_dclaro);
+    g_dclaro_n  = 0u;
+    g_dclaro_ok = 0u;
+}
+
+/* O bloco do algoritmo da chave do slot, ou 0 se nao e AES nem 3DES. */
+static uint32_t dados_bloco(int i)
+{
+    if (g_slots[i].algoritmo == (uint8_t)KS_ALG_AES)  { return AES_BLOCO; }
+    if (g_slots[i].algoritmo == (uint8_t)KS_ALG_TDES) { return DES_BLOCO; }
+    return 0u;
+}
+
+/* CBC com a chave do slot, pela funcao de dupla execucao do algoritmo. As
+ * duas checam o uso (D0) e o modo. Devolve o codigo delas. */
+static int dados_cbc(ks_handle_t h, int i, uint8_t precisa_modo,
+                     const uint8_t *iv, const uint8_t *entrada,
+                     uint8_t *saida, uint32_t n, int cifrar)
+{
+    if (g_slots[i].algoritmo == (uint8_t)KS_ALG_TDES) {
+        return keystore_tdes_cbc_confere(h, precisa_modo, iv, entrada, saida,
+                                         n, cifrar);
+    }
+    return keystore_cbc_confere(h, precisa_modo, iv, entrada, saida, n,
+                                cifrar);
+}
+
+/* FRONTEIRA: dentro. O dado em claro fica em g_dclaro, e so ali. */
+int keystore_dados_abre(ks_handle_t h, const uint8_t *iv,
+                        const uint8_t *entrada, uint32_t n)
+{
+    int      i = indice(h);
+    uint32_t b;
+    int      v;
+
+    keystore_dados_apaga();
+    if ((i < 0) || (iv == 0) || (entrada == 0)) {
+        return -3;
+    }
+    b = dados_bloco(i);
+    if (b == 0u) {
+        return -1;
+    }
+    if ((n == 0u) || (n > KS_TRADUZ_MAX) || ((n % b) != 0u)) {
+        return -4;
+    }
+    v = dados_cbc(h, i, (uint8_t)KS_MODO_DECIFRA, iv, entrada, g_dclaro, n,
+                  0);
+    if (v != 0) {
+        keystore_dados_apaga();
+        return (v == -1 || v == -2) ? v : -3;
+    }
+    g_dclaro_n  = n;
+    g_dclaro_ok = 1u;
+    return 0;
+}
+
+/* FRONTEIRA: dentro ate a ultima linha. O que sai em `saida` e criptograma. */
+int keystore_dados_fecha(ks_handle_t h, const uint8_t *iv, uint8_t *saida,
+                         uint32_t n)
+{
+    int      i = indice(h);
+    uint32_t b;
+    int      v;
+
+    if ((i < 0) || (iv == 0) || (saida == 0) || (g_dclaro_ok == 0u) ||
+        (n != g_dclaro_n)) {
+        keystore_dados_apaga();
+        return -3;
+    }
+    b = dados_bloco(i);
+    if (b == 0u) {
+        keystore_dados_apaga();
+        return -1;
+    }
+    if ((n % b) != 0u) {
+        keystore_dados_apaga();
+        return -4;
+    }
+    v = dados_cbc(h, i, (uint8_t)KS_MODO_CIFRA, iv, g_dclaro, saida, n, 1);
+    keystore_dados_apaga();
+    return (v == 0 || v == -1 || v == -2) ? v : -3;
 }
 
 /* ------------------------------------------------------------------

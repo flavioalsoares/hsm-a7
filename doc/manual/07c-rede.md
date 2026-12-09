@@ -94,14 +94,19 @@ A tabela é o inventário completo desta rede.
 | IDX_BASE | emissor | M0 | AES-256 | C | N | gerada no HSM |
 | DEK_BASE | emissor | D0 | AES-256 | B | N | gerada no HSM |
 | TMK_CX1 | emissor | K0 | 3DES duplo | E | E | componentes; o caixa recebe os mesmos |
-| TPK_CX1 | emissor | P0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
-| TAK_CX1 | emissor | M3 | 3DES duplo | C | E | enviada ao caixa sob a TMK_CX1 |
-| TDK_CX1 | servidor biométrico | D0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| TPK_CX1 | concentrador | P0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| TAK_CX1 | concentrador | M3 | 3DES duplo | C | E | enviada ao caixa sob a TMK_CX1 |
+| TDK_CX1 | concentrador | D0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| ZPK_CE | concentrador, emissor | P0 | 3DES duplo | B | N | gerada no HSM |
+| ZAK_CE | concentrador, emissor | M3 | 3DES duplo | C | N | gerada no HSM |
+| ZDK_CE | concentrador, emissor | D0 | 3DES duplo | B | N | gerada no HSM |
+| ZDK_EB | emissor, servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
 | BIO_DEK | servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
 
 Tudo o que passa por terminal, caixa, zona ou cartão é 3DES, como na maior
 parte do mercado (seção 39). As bases de dados do emissor e do servidor
-biométrico ficam em AES. As cinco últimas chaves são do caixa eletrônico
+biométrico ficam em AES, e a zona entre o emissor e o servidor biométrico
+também. As nove últimas chaves são do caixa eletrônico e do caminho do saque
 (seção 55).
 
 A coluna "Exp." é a exportabilidade do key block (seção 26). As chaves que
@@ -127,7 +132,8 @@ As chaves que precisam viajar saem com `E`.
 <text x="340" y="78" text-anchor="middle" class="ts">sai só o key block sob a LMK</text>
 <text x="340" y="100" text-anchor="middle" class="ts">ninguém vê a chave</text>
 <text x="340" y="176" text-anchor="middle" class="ts">PVK, CVK, IMK,</text>
-<text x="340" y="190" text-anchor="middle" class="ts">IDX_BASE, DEK_BASE</text>
+<text x="340" y="190" text-anchor="middle" class="ts">IDX_BASE, DEK_BASE,</text>
+<text x="340" y="204" text-anchor="middle" class="ts">as zonas do saque</text>
 <rect class="cxa" x="470" y="20" width="200" height="200" rx="6"/>
 <text x="570" y="42" text-anchor="middle" class="tb">gerada e enviada (K4)</text>
 <text x="570" y="64" text-anchor="middle" class="ts">um lado gera (K0)</text>
@@ -149,7 +155,9 @@ As chaves que precisam viajar saem com `E`.
   recebem os mesmos componentes que o HSM).
 - **Gerada no HSM**, quando a chave fica só com uma instituição. O emissor
   não tem por que conhecer a PVK, a CVK ou a IMK: ele só pede ao HSM que as
-  use.
+  use. As chaves das zonas do saque (ZPK_CE, ZAK_CE, ZDK_CE e ZDK_EB) também
+  nascem assim, e o mesmo key block fica com os dois lados: o concentrador,
+  o emissor e o servidor biométrico são do mesmo banco e dividem a LMK.
 - **Gerada e enviada**, quando um lado precisa mandar uma chave a outro que já
   tem uma KEK em comum com ele. A chave viaja embrulhada sob a KEK, em key
   block versão B (porque a KEK é 3DES, seção 39.9).
@@ -675,32 +683,43 @@ da BDK. O caixa usa o outro modelo do mercado, o **mestre/sessão**:
 As chaves de sessão podem ser trocadas a qualquer momento, sem cerimônia:
 basta mandar outras sob a TMK. A TMK só muda com uma cerimônia nova.
 
-A TDK tem um detalhe: **o emissor a manda, mas não a guarda**. Quem a guarda
-é o servidor biométrico, o único que precisa abrir a captura.
+As chaves de sessão têm um detalhe: **o emissor as manda, mas não as
+guarda**. Quem as guarda é o **concentrador** dos caixas, o sistema que fala
+com o caixa (seção 55.2).
 
 ### 55.2 O caminho do saque
 
+O caixa não fala direto com o autorizador. Os caixas de um banco ligam-se a
+um **concentrador**: o sistema que recebe as mensagens de todos os caixas e
+as passa ao autorizador. O concentrador é do emissor e divide a LMK com ele
+(uma placa, seção 50). Ele não decide nada: confere a mensagem do caixa,
+troca a zona do que vai cifrado e passa adiante.
+
 <figure class="fig">
-<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg">
-<rect class="cxa" x="10" y="20" width="170" height="120"/><text x="95" y="40" text-anchor="middle" class="tb">caixa CX1</text>
-<text x="20" y="60" class="ts">chip: ARQC</text><text x="20" y="76" class="ts">PIN → bloco sob a TPK</text><text x="20" y="92" class="ts">dedo → captura sob a TDK</text><text x="20" y="108" class="ts">MAC sob a TAK</text><text x="20" y="130" class="ts">volta: MAC, ARPC, notas</text>
-<rect class="cx" x="255" y="20" width="170" height="120"/><text x="340" y="40" text-anchor="middle" class="tb">emissor</text>
-<text x="265" y="60" class="ts">M2: MAC do caixa</text><text x="265" y="76" class="ts">M0: acha o cartão</text><text x="265" y="92" class="ts">A0: ARQC e ATC</text><text x="265" y="108" class="ts">V6: PIN, com a TPK</text><text x="265" y="124" class="ts">saldo; A0: ARPC; M0: MAC</text>
-<rect class="cx" x="500" y="20" width="170" height="120"/><text x="585" y="40" text-anchor="middle" class="tb">servidor biométrico</text>
-<text x="510" y="60" class="ts">C2: abre a captura (TDK)</text><text x="510" y="76" class="ts">confere o nº da transação</text><text x="510" y="92" class="ts">C2: abre o template</text><text x="510" y="108" class="ts">(BIO_DEK)</text><text x="510" y="124" class="ts">nota contra o limiar</text>
-<line class="ln" x1="180" y1="55" x2="253" y2="55" marker-end="url(#seta)"/>
-<line class="ln" x1="253" y1="115" x2="182" y2="115" marker-end="url(#seta)"/>
-<line class="ln" x1="425" y1="55" x2="498" y2="55" marker-end="url(#seta)"/>
-<line class="ln" x1="498" y1="115" x2="427" y2="115" marker-end="url(#seta)"/>
-<text x="217" y="48" text-anchor="middle" class="ts">0200</text><text x="217" y="130" text-anchor="middle" class="ts">0210</text>
-<text x="462" y="48" text-anchor="middle" class="ts">captura</text><text x="462" y="130" text-anchor="middle" class="ts">veredito</text>
-<text x="340" y="175" text-anchor="middle" class="tb">onde a captura existe em claro</text>
-<rect class="cxd" x="10" y="190" width="170" height="40"/><text x="95" y="208" text-anchor="middle" class="ts">no leitor do caixa,</text><text x="95" y="222" text-anchor="middle" class="ts">antes de cifrar</text>
-<rect class="cxv" x="255" y="190" width="170" height="40"/><text x="340" y="208" text-anchor="middle" class="ts">nunca: o emissor</text><text x="340" y="222" text-anchor="middle" class="ts">não tem a TDK</text>
-<rect class="cxd" x="500" y="190" width="170" height="40"/><text x="585" y="208" text-anchor="middle" class="ts">na memória do servidor,</text><text x="585" y="222" text-anchor="middle" class="ts">durante a comparação</text>
-<text x="340" y="265" text-anchor="middle" class="ts">o PIN, ao contrário, só existe em claro no teclado e dentro do HSM</text>
+<svg viewBox="0 0 680 330" xmlns="http://www.w3.org/2000/svg">
+<rect class="cxa" x="5" y="20" width="150" height="130"/><text x="80" y="40" text-anchor="middle" class="tb">caixa CX1</text>
+<text x="13" y="60" class="ts">chip: ARQC</text><text x="13" y="76" class="ts">PIN → TPK</text><text x="13" y="92" class="ts">captura → TDK</text><text x="13" y="108" class="ts">MAC: TAK</text><text x="13" y="140" class="ts">volta: MAC, ARPC</text>
+<rect class="cx" x="180" y="20" width="150" height="130"/><text x="255" y="40" text-anchor="middle" class="tb">concentrador</text>
+<text x="188" y="60" class="ts">M2: MAC do caixa</text><text x="188" y="76" class="ts">P0: TPK → ZPK_CE</text><text x="188" y="92" class="ts">C8: TDK → ZDK_CE</text><text x="188" y="108" class="ts">M0: MAC (ZAK_CE)</text><text x="188" y="140" class="ts">volta: M2, M0 (TAK)</text>
+<rect class="cx" x="355" y="20" width="150" height="130"/><text x="430" y="40" text-anchor="middle" class="tb">emissor</text>
+<text x="363" y="60" class="ts">M2: MAC (ZAK_CE)</text><text x="363" y="76" class="ts">M0, A0</text><text x="363" y="92" class="ts">V6: PIN (ZPK_CE)</text><text x="363" y="108" class="ts">C8: ZDK_CE → ZDK_EB</text><text x="363" y="124" class="ts">saldo; A0: ARPC</text><text x="363" y="140" class="ts">M0: MAC (ZAK_CE)</text>
+<rect class="cx" x="530" y="20" width="145" height="130"/><text x="602" y="40" text-anchor="middle" class="tb">servidor biométrico</text>
+<text x="538" y="60" class="ts">C2: captura</text><text x="538" y="76" class="ts">(ZDK_EB)</text><text x="538" y="92" class="ts">nº da transação</text><text x="538" y="108" class="ts">C2: template</text><text x="538" y="124" class="ts">(BIO_DEK)</text><text x="538" y="140" class="ts">nota × limiar</text>
+<line class="ln" x1="155" y1="55" x2="178" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="178" y1="125" x2="157" y2="125" marker-end="url(#seta)"/>
+<line class="ln" x1="330" y1="55" x2="353" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="353" y1="125" x2="332" y2="125" marker-end="url(#seta)"/>
+<line class="ln" x1="505" y1="55" x2="528" y2="55" marker-end="url(#seta)"/>
+<line class="ln" x1="528" y1="125" x2="507" y2="125" marker-end="url(#seta)"/>
+<text x="167" y="172" text-anchor="middle" class="ts">zona do caixa</text><text x="342" y="172" text-anchor="middle" class="ts">zona CE</text><text x="517" y="172" text-anchor="middle" class="ts">zona EB</text>
+<text x="167" y="188" text-anchor="middle" class="ts">TPK · TAK · TDK</text><text x="342" y="188" text-anchor="middle" class="ts">ZPK · ZAK · ZDK_CE</text><text x="517" y="188" text-anchor="middle" class="ts">ZDK_EB (AES)</text>
+<text x="340" y="215" text-anchor="middle" class="tb">onde a captura existe em claro</text>
+<rect class="cxd" x="5" y="228" width="150" height="40"/><text x="80" y="246" text-anchor="middle" class="ts">no leitor do caixa,</text><text x="80" y="260" text-anchor="middle" class="ts">antes de cifrar</text>
+<rect class="cxv" x="180" y="228" width="325" height="40"/><text x="342" y="246" text-anchor="middle" class="ts">nunca: nas duas trocas de zona (C8) ela só</text><text x="342" y="260" text-anchor="middle" class="ts">existe em claro dentro do HSM</text>
+<rect class="cxd" x="530" y="228" width="145" height="40"/><text x="602" y="246" text-anchor="middle" class="ts">na memória do servidor,</text><text x="602" y="260" text-anchor="middle" class="ts">durante a comparação</text>
+<text x="340" y="300" text-anchor="middle" class="ts">o PIN só existe em claro no teclado e dentro do HSM (P0, V6)</text>
 </svg>
-<figcaption>Figura 55.1 — O saque. Embaixo, onde a captura biométrica existe em claro.</figcaption>
+<figcaption>Figura 55.1 — O saque, com as três zonas. Embaixo, onde a captura biométrica existe em claro.</figcaption>
 </figure>
 
 1. **No caixa.** O chip calcula o ARQC. O teclado cifra o PIN em formato 0
@@ -708,25 +727,79 @@ A TDK tem um detalhe: **o emissor a manda, mas não a guarda**. Quem a guarda
    captura e cifra os dois sob a TDK (campo 63). O caixa faz o retail MAC do
    pedido sob a TAK. O MAC cobre o resumo SHA-256 da captura cifrada, e não a
    cifra inteira: o `M2` aceita até 160 bytes de dados.
-2. **No emissor.** O HSM confere o MAC (`M2`). O emissor acha o cartão
-   (`M0`), confere os bloqueios, a validade e se o valor é múltiplo de R$ 10.
-   O HSM confere o ARQC (`A0`) e o emissor, o ATC e o pedido repetido. O HSM
-   confere o PIN pelo PVV (`V6`) **direto com a TPK do caixa**: o PIN não
-   precisa de tradução, porque o caixa e o emissor são o mesmo banco.
-3. **No servidor biométrico.** O emissor repassa a captura como chegou,
-   cifrada. O HSM a decifra com a TDK (`C2`). O servidor confere se o número
-   da transação de dentro é o do pedido. O HSM decifra o template de
-   referência com a BIO_DEK (`C2`). O servidor compara e devolve só o
-   veredito e a nota.
-4. **De volta ao emissor.** Ele confere o saldo e debita. O HSM faz o ARPC
-   com o código de resposta (`A0`) e o MAC da resposta (`M0`, com a TAK).
-5. **No caixa.** O caixa confere o MAC, o chip confere o ARPC, e o
+2. **No concentrador.** O HSM confere o MAC do caixa (`M2`, TAK). O HSM
+   traduz o PIN block da TPK para a ZPK_CE (`P0`) e a captura da TDK para a
+   ZDK_CE (`C8`). O HSM faz um MAC novo sob a ZAK_CE (`M0`), e o pedido vai
+   ao emissor.
+3. **No emissor.** O HSM confere o MAC do concentrador (`M2`, ZAK_CE). O
+   emissor acha o cartão (`M0`), confere os bloqueios, a validade e se o
+   valor é múltiplo de R$ 10. O HSM confere o ARQC (`A0`) e o emissor, o ATC
+   e o pedido repetido. O HSM confere o PIN pelo PVV (`V6`) com a ZPK_CE.
+   O HSM traduz a captura da ZDK_CE para a ZDK_EB (`C8`), e ela vai ao
+   servidor biométrico.
+4. **No servidor biométrico.** O HSM decifra a captura com a ZDK_EB (`C2`).
+   O servidor confere se o número da transação de dentro é o do pedido. O
+   HSM decifra o template de referência com a BIO_DEK (`C2`). O servidor
+   compara e devolve só o veredito e a nota.
+5. **De volta ao emissor.** Ele confere o saldo e debita. O HSM faz o ARPC
+   com o código de resposta (`A0`) e o MAC da resposta (`M0`, ZAK_CE).
+6. **De volta ao concentrador.** O HSM confere o MAC do emissor (`M2`,
+   ZAK_CE) e faz o MAC para o caixa (`M0`, TAK).
+7. **No caixa.** O caixa confere o MAC, o chip confere o ARPC, e o
    dispensador entrega as notas.
 
 O PIN é conferido antes da biometria. Com o PIN errado, o servidor
 biométrico nem é consultado.
 
-### 55.3 Por que o HSM não compara biometria
+### 55.3 As zonas e a tradução de dados
+
+Uma **zona** é o trecho em que uma chave vale. Num salto, o que viaja
+cifrado está sob a chave daquele salto. Onde a zona muda, alguém precisa
+abrir e fechar de novo. Num sistema sem HSM, esse ponto é onde o dado
+existe em claro na memória de um servidor. Com HSM, o ponto de troca é
+**uma chamada ao HSM**: o dado entra sob a chave de uma zona e sai sob a
+da seguinte, e o claro não sai da fronteira.
+
+| Campo | Zona do caixa | Troca | Zona CE | Troca | Zona EB |
+|---|---|---|---|---|---|
+| PIN (52) | TPK | `P0` no concentrador | ZPK_CE | `V6` confere no emissor | — |
+| captura (63) | TDK | `C8` no concentrador | ZDK_CE | `C8` no emissor | ZDK_EB |
+| MAC (64) | TAK | `M2` + `M0` no concentrador | ZAK_CE | `M2` no emissor | — |
+
+O PIN já tinha a tradução: o `P0` (seção 34). Para dados, o equivalente é o
+**`C8`**, a tradução de dados. Ele recebe dois key blocks (origem e
+destino), o IV de cada lado e os dados cifrados sob a origem, e devolve os
+mesmos dados cifrados sob o destino. Os HSMs de pagamento comerciais têm
+comando com esta função. O que ele evita é o caminho ingênuo: um `C2` com a
+chave de origem, seguido de um `C0` com a de destino. Nesse caminho, o dado
+em claro passa pelo programa do concentrador, entre as duas chamadas.
+
+Dentro do HSM, o `C8` segue o modelo do `P0`. As duas chaves não cabem
+juntas no slot efêmero (seção 28). A chave de origem entra, o dado é aberto
+numa área do key store, a chave sai, a de destino entra e o dado é fechado.
+O dado em claro nunca chega ao código que trata o comando, e a área é
+apagada no fim de todo comando. As duas cifras são calculadas duas vezes,
+como tudo o que sai ao host (seção 29).
+
+O `C8` respeita o uso e o modo das duas chaves: as duas têm uso `D0`; a de
+origem precisa poder decifrar (modo `D` ou `B`), e a de destino, cifrar
+(`E` ou `B`). A origem e o destino podem ter algoritmos diferentes: no
+emissor, a captura sai do 3DES (ZDK_CE) para o AES (ZDK_EB). O tamanho tem
+de ser múltiplo do bloco dos dois algoritmos. Por isso o caixa completa a
+captura até um múltiplo de 16 bytes, e não de 8: a tradução não muda o
+tamanho, e a zona AES vem adiante.
+
+Em laço, o `C8` é um oráculo de decifrar sob a chave de origem **para** a
+chave de destino. Ele só entrega o claro a quem também decifra sob a de
+destino, o que já era possível com um `C2` sob a de origem. Por isso o
+controle é o mesmo do `C2`: quem tem o key block, e o log.
+
+Uma limitação deste projeto: o concentrador e o emissor dividem a LMK, e as
+chaves de zona deles nascem no HSM e ficam com os dois (seção 51.2). Entre
+bancos diferentes, cada lado teria o seu HSM, e a chave de zona seria
+trocada sob uma ZMK, como a ZPK_AB.
+
+### 55.4 Por que o HSM não compara biometria
 
 Um HSM de pagamento compara por **igualdade**: o PVV calculado é o PVV da
 base, ou não é; o MAC calculado é o MAC recebido, ou não é. Duas leituras do
@@ -742,9 +815,10 @@ dentro do servidor biométrico. A proteção do template é outra:
   block, e o servidor guarda só o id da conta, sem nome e sem PAN;
 - a base biométrica fica separada da base de contas: dado biométrico é dado
   sensível, de acesso restrito;
-- o emissor nunca vê um template nem uma captura em claro.
+- o emissor e o concentrador nunca veem um template nem uma captura em
+  claro: eles traduzem a captura (`C8`), e não a decifram.
 
-### 55.4 A nota, o limiar e os dois erros
+### 55.5 A nota, o limiar e os dois erros
 
 Nesta simulação, o template é um vetor sintético de 64 números, gerado a
 partir do nome do cliente fictício. Uma leitura do próprio cliente é o
@@ -769,23 +843,24 @@ sorteio com 2000 clientes sintéticos:
 Os números são da simulação, não de um leitor real. A forma do compromisso
 é a mesma.
 
-### 55.5 O estorno
+### 55.6 O estorno
 
 Se o dispensador falha depois da aprovação, o dinheiro saiu da conta e não
 saiu do caixa. O caixa manda um **estorno** (mensagem `0400`) com MAC, que
 aponta o saque original pelo campo 90 (o número da transação e a data). O
-emissor confere o MAC (`M2`), acha o saque, devolve o valor à conta e
+estorno faz o mesmo caminho, pelo concentrador, e só o MAC muda de zona. O
+emissor confere o MAC (`M2`, ZAK_CE), acha o saque, devolve o valor à conta e
 responde `0410`. Um estorno repetido responde `00` e não devolve de novo.
 
-### 55.6 Recusas e ataques no caixa
+### 55.7 Recusas e ataques no caixa
 
 | Cenário | O que muda | Quem recusa | HSM | Resposta |
 |---|---|---|---|---|
-| saque normal | nada | ninguém | — | `00` |
+| saque normal | nada | ninguém; a captura muda de zona duas vezes | `C8` → `00` | `00` |
 | biometria não confere | o cartão e o PIN certos, o dedo de outra pessoa | servidor biométrico, pela nota | `C2` → `00` | `05` |
-| PIN errado | o dedo certo, o PIN errado | emissor; a biometria nem é consultada | `V6` → `01` | `55` |
+| PIN errado | o dedo certo, o PIN errado | emissor, com a ZPK_CE; a biometria nem é consultada | `V6` → `01` | `55` |
 | saldo insuficiente | o valor passa do saldo | emissor | — | `51` |
-| MAC adulterado | o valor muda entre o caixa e o emissor | emissor | `M2` → `01` | `63` |
+| MAC adulterado | o valor muda entre o caixa e o concentrador | concentrador | `M2` → `01` | `63` |
 | captura antiga | a captura gravada de um saque anterior, num saque novo | servidor biométrico: o número da transação é outro | `C2` → `00` | `05` |
 | falha na entrega | o dispensador falha | ninguém; o estorno devolve o valor | `M2` → `00` | `00` |
 | biometria por tentativa | três dedos errados, depois o certo | emissor, pelo contador | — | `62` |

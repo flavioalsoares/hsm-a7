@@ -173,7 +173,10 @@ def ato1(h, args):
         elif c["origem"] == "gerada":
             bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
             confere_bloco(h, c, bloco, kcv)
-            guarda(c["donos"][0], c["nome"], bloco, kcv, "gerada")
+            # Com mais de um dono, todos são do mesmo banco e da mesma LMK
+            # (o concentrador e o emissor): o mesmo bloco serve aos dois.
+            for d in c["donos"]:
+                guarda(d, c["nome"], bloco, kcv, "gerada")
 
         elif c["origem"] == "equipamento":
             # Quem tem a KEK do equipamento manda a chave; pode não ser quem
@@ -221,6 +224,24 @@ def ato1(h, args):
             print("  sob %s, a caminho (versão %s): %s..."
                   % (c["sob"], viaja[0], viaja[:40]))
         print("  KCV %s" % kcv)
+    retira_antigas()
+
+
+def retira_antigas():
+    """Tira do arquivo de cada instituição as chaves que o inventário não dá
+    mais a ela (a TPK, a TAK e a TDK do caixa passaram ao concentrador na
+    etapa 10.7)."""
+    for i in inv.INSTITUICOES:
+        d = inv.le(i)
+        ch = d.get("chaves", {})
+        fora = [n for n in ch if n in inv.POR_NOME
+                and i not in inv.POR_NOME[n]["donos"]]
+        for n in fora:
+            del ch[n]
+            print("-- %s: retirada de %s (agora é de %s)"
+                  % (n, i, ", ".join(inv.POR_NOME[n]["donos"])))
+        if fora:
+            inv.grava(i, d)
 
 
 # -- ato 3 -------------------------------------------------------------------

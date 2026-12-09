@@ -149,9 +149,11 @@ class Caixa:
 
     def cifra_captura(self, stan, cap):
         """A captura vai cifrada sob a TDK, com o número da transação dentro:
-        uma captura gravada não serve para outra transação."""
+        uma captura gravada não serve para outra transação. O enchimento vai
+        a múltiplo de 16 bytes, e não de 8: a captura cruza uma zona AES
+        adiante (ZDK_EB), e a tradução (C8) não muda o tamanho."""
         claro = stan.encode() + cap
-        claro += b"\x00" * (-len(claro) % 8)
+        claro += b"\x00" * (-len(claro) % 16)
         iv = os.urandom(8)
         return iv, mac_tdes.cbc(self.tdk, iv, claro, True)
 

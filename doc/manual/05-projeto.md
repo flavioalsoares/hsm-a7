@@ -1143,7 +1143,7 @@ pede ao HSM: o PIN confere? O código confere? Sai um bit.
 emitem, e depois verificam. A tabela de decimalização do `V0` e do `V2` só
 entra com o MAC que o console calcula (`tabela-autoriza`, seção 35).
 
-#### Dados e MAC: `C0`, `C2`, `M0`, `M2`
+#### Dados e MAC: `C0`, `C2`, `C8`, `M0`, `M2`
 
 <figure class="fig">
 <svg viewBox="0 0 680 312" xmlns="http://www.w3.org/2000/svg">
@@ -1194,6 +1194,11 @@ um arquivo, e o HSM decifra para quem tem a chave.
 **Neste equipamento**, os mesmos comandos atendem chave AES (CBC e CMAC) e
 chave 3DES (CBC e retail MAC, seção 39.10). `confere` e `tdes-confere`
 comparam cada resultado com uma implementação de fora da placa.
+
+Quando os dados passam de uma zona para outra, o `C8` os traduz: entram
+cifrados sob uma chave e saem sob outra, e o claro não sai do HSM. É o que o
+concentrador dos caixas e o emissor fazem com a captura biométrica (seção
+55.3). `dados-confere` o compara com uma implementação de fora da placa.
 
 #### Assinatura: `R0`, `R2`, `R4`, `E0`, `E2`, `E4`
 
@@ -1381,7 +1386,7 @@ de teste e um PAN inventado, e o teste confere tudo com os valores publicados
 | Terminal DUKPT | fabricação; autorizador do adquirente | uma vez; em cada transação | `I0`; `P2` `M4` `M6` `C4` `C6` | `dukpt-confere` |
 | Emissão | sistema do emissor | quando o cartão é emitido | `V0` `V4` `W0` | `pinv-confere`, `cvv-confere` |
 | Chip EMV | personalização; autorizador do emissor | na emissão; em cada compra | `A2`; `A0` | `arqc-confere` |
-| Dados e MAC | aplicações das instituições | em cada mensagem ou arquivo | `C0` `C2` `M0` `M2` | `confere`, `tdes-confere` |
+| Dados e MAC | aplicações das instituições | em cada mensagem ou arquivo | `C0` `C2` `C8` `M0` `M2` | `confere`, `tdes-confere`, `dados-confere` |
 | Assinatura | aplicações | carga remota, arquivos | `R0` `R2` `R4` `E0` `E2` `E4` | `rsa-confere`, `ecdsa-confere` |
 | Diagnóstico | monitoramento | de tempos em tempos | `D0` | `hsmhost.py diag` |
 

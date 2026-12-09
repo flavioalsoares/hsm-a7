@@ -1241,6 +1241,25 @@ Aumentar o limite é mudança de firmware: decisão do usuário.
 página** (`app/hsm.py`). O HSM não compara biometria, e não é para criar
 comando que compare.
 
+✅ **Etapa 10.7 (2026-12-09, depois do fechamento, pedido do usuário): o
+concentrador dos caixas e a troca de zona.** Comando ASCII novo **`C8`**
+(tradução de dados: dois key blocks `D0`, AES ou 3DES, IV de cada lado),
+firmware `0.9.5`. `tb_traduz` PASS (195 min); na placa `build` CONFERE,
+`regressao.py` PASS (24 passos, 492 s), 21 de 21 cenários. No saque, o
+concentrador (`app/concentrador.py`) faz `M2` (TAK), `P0` (TPK → ZPK_CE),
+`C8` (TDK → ZDK_CE) e `M0` (ZAK_CE); o emissor faz `V6` com a ZPK_CE e `C8`
+(ZDK_CE → ZDK_EB, AES). Manual seção 55.3; teste seção 43.14.
+
+⚠ **O claro do `C8` só existe em `g_dclaro`, dentro de `keystore.c`**, como o
+PIN do `P0` em `g_pin`. O tratador `h_c8()` nunca o recebe. `g_dclaro` entra
+no `keystore_init()` e na prova de zeroização, e o despachante o apaga no fim
+de todo comando (`keystore_dados_apaga()`). Não trocar por um `C2` + `C0` no
+app: o claro passaria pelo programa do concentrador.
+
+⚠ **O caixa completa a captura até múltiplo de 16 bytes**: o `C8` não muda o
+tamanho, e a ZDK_EB é AES. `ASCII_DADOS_MAX` (160) não pode passar de
+`KS_TRADUZ_MAX`: um `typedef` em `cmd_ascii.c` quebra o build.
+
 ## Bancada — leia `doc/bancada.md` antes de depurar hardware
 
 **Grave na flash, não na SRAM:**

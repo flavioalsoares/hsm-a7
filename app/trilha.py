@@ -27,7 +27,8 @@ def nota(texto):
     t = texto.strip()
     quem, sep, resto = t.partition(": ")
     if sep and quem in ("terminal", "chip", "adquirente", "bandeira",
-                        "emissor", "atacante", "caixa", "biometria"):
+                        "emissor", "atacante", "caixa", "biometria",
+                        "concentrador"):
         anota("nota", quem=quem, texto=resto)
     else:
         anota("nota", quem="", texto=t.strip("= "))

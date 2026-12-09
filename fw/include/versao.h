@@ -15,7 +15,7 @@
 
 #define HSM_VERSAO_MAJOR  0u
 #define HSM_VERSAO_MINOR  9u    /* fase 9 */
-#define HSM_VERSAO_PATCH  4u    /* cortes do RCT e do APT com o H medido e alpha = 2^-40 */
+#define HSM_VERSAO_PATCH  5u    /* C8: traducao de dados entre zonas (etapa 10.7) */
 
 /* A memoria de codigo: comeca no endereco 0 e tem 128 KB. Tem de casar com
  * __neorv32_rom_size no Makefile e com IMEM_SIZE no wrapper. */

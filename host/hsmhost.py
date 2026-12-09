@@ -18,6 +18,7 @@ Uso:
     hsmhost.py import KEK BLOCO             # K6: sob a KEK -> sob a LMK
     hsmhost.py encrypt BLOCO IV DADOS       # C0, hex
     hsmhost.py decrypt BLOCO IV DADOS       # C2, hex
+    hsmhost.py dados-traduz ORIGEM DESTINO IV_O IV_D DADOS   # C8: de uma chave para outra
     hsmhost.py mac BLOCO DADOS              # M0
     hsmhost.py mac-verify BLOCO MAC DADOS   # M2: o veredito e o codigo
     hsmhost.py rsa-verify N E DIGEST S      # R4: RSA-2048, PKCS#1 v1.5, SHA-256
@@ -193,6 +194,16 @@ class Host:
     def cripto(self, bloco, iv, d, cifrar):
         _, c = self.pede("C0" if cifrar else "C2",
                          bloco.encode() + iv.hex().upper().encode() + dados(d))
+        return le_dados(c)[0]
+
+    def traduz_dados(self, origem, destino, iv_o, iv_d, d):
+        """C8 (etapa 10.7): dados cifrados sob a chave do bloco `origem`
+        (CBC, IV `iv_o`) -> os mesmos dados sob a de `destino` (IV `iv_d`).
+        O claro fica dentro do HSM. IV de 16 bytes com chave AES, 8 com
+        3DES."""
+        _, c = self.pede("C8", origem.encode() + destino.encode()
+                         + iv_o.hex().upper().encode()
+                         + iv_d.hex().upper().encode() + dados(d))
         return le_dados(c)[0]
 
     def mac(self, bloco, d, rmac=None):
@@ -979,6 +990,81 @@ def tdes_confere(h, lmk, n):
             == kcv_a4, "A4"
         print("volta %d: chaves 3DES duplas e triplas, dados e retail MAC conferidos"
               % (volta + 1))
+    print("%d de %d voltas conferidas" % (n, n))
+    return 0
+
+
+def dados_confere(h, lmk, n):
+    """C8 (etapa 10.7): traduz dados entre chaves AES e 3DES, nos quatro
+    sentidos, e confere com AES e 3DES independentes (tr31.py e
+    mac_tdes.py): o que o HSM devolve tem de ser o que o Python cifra com a
+    chave de destino aberta do bloco. Exige as recusas de modo, de uso e de
+    tamanho.
+
+    ⚠ PRECISA DA LMK, como o `confere`."""
+    import mac_tdes
+    import random
+    import tr31
+    from hsmtool import _kcv_local
+
+    d = h.diag()
+    if d["kcv_lmk"] != _kcv_local(lmk).hex().upper():
+        print("KCV da LMK nao confere: dispositivo %s, informada %s"
+              % (d["kcv_lmk"], _kcv_local(lmk).hex().upper()))
+        return 1
+
+    def recusa(codigo, f, *args):
+        try:
+            f(*args)
+        except HostErro as e:
+            assert e.codigo == codigo, "%d, esperado %d" % (e.codigo, codigo)
+        else:
+            raise AssertionError("aceito, esperado %d" % codigo)
+
+    def cbc(alg, chave, iv, texto, cifrar):
+        if alg == "":
+            return tr31._cbc(chave, iv, texto, cifrar)
+        return mac_tdes.cbc(chave, iv, texto, cifrar)
+
+    algs = ("", "T2", "T3")
+    for volta in range(n):
+        for ao in algs:
+            for ad in algs:
+                bo, _ = h.gen("D0", "B", "E", ao)
+                bd, _ = h.gen("D0", "B", "E", ad)
+                ko, _ = tr31.desembrulha(lmk, bo)
+                kd, _ = tr31.desembrulha(lmk, bd)
+                io = os.urandom(8 if ao else 16)
+                idd = os.urandom(8 if ad else 16)
+                texto = os.urandom(16 * random.randint(1, 10))
+                entra = cbc(ao, ko, io, texto, True)
+                sai = h.traduz_dados(bo, bd, io, idd, entra)
+                assert sai == cbc(ad, kd, idd, texto, True), \
+                    "C8 %s -> %s" % (ao or "AES", ad or "AES")
+                assert cbc(ad, kd, idd, sai, False) == texto, "C8: o claro"
+        # As recusas, com uma chave AES e uma 3DES.
+        ba, _ = h.gen("D0", "B", "E")
+        bt, _ = h.gen("D0", "B", "E", "T2")
+        iva, ivt = os.urandom(16), os.urandom(8)
+        dado = os.urandom(32)
+        be, _ = h.gen("D0", "E", "E")          # so cifra: nao e origem
+        recusa(11, h.traduz_dados, be, ba, iva, iva, dado)
+        bdd, _ = h.gen("D0", "D", "E")         # so decifra: nao e destino
+        recusa(11, h.traduz_dados, ba, bdd, iva, iva, dado)
+        bp, _ = h.gen("P0", "B", "E", "T2")    # chave de PIN nao traduz dado
+        recusa(11, h.traduz_dados, bp, bt, ivt, ivt, dado)
+        recusa(11, h.traduz_dados, bt, bp, ivt, ivt, dado)
+        bm, _ = h.gen("M0", "C", "E")          # chave de MAC tambem nao
+        recusa(11, h.traduz_dados, ba, bm, iva, iva, dado)
+        bk, _ = h.gen("K0", "B", "E")          # nem KEK
+        recusa(11, h.traduz_dados, bk, ba, iva, iva, dado)
+        recusa(15, h.traduz_dados, bt, ba, ivt, iva, dado[:24])  # 24: 3DES sim, AES nao
+        recusa(15, h.traduz_dados, ba, bt, iva, ivt, b"")
+        recusa(15, h.traduz_dados, ba, ba, iva, iva, os.urandom(176))  # > 160
+        torto = bt[:-1] + ("0" if bt[-1] != "0" else "1")
+        recusa(10, h.traduz_dados, ba, torto, iva, ivt, dado)
+        print("volta %d: C8 nos 9 pares AES/3DES duplo/3DES triplo, e as "
+              "recusas, conferidos" % (volta + 1))
     print("%d de %d voltas conferidas" % (n, n))
     return 0
 
@@ -1853,6 +1939,12 @@ def main(argv=None):
     p = sub.add_parser("tdes-confere")
     p.add_argument("--lmk", required=True, help="LMK em hex (brinquedo)")
     p.add_argument("-n", type=int, default=5)
+    p = sub.add_parser("dados-traduz")
+    for c in ("origem", "destino", "iv_origem", "iv_destino", "dados"):
+        p.add_argument(c)
+    p = sub.add_parser("dados-confere")
+    p.add_argument("--lmk", required=True, help="LMK em hex (brinquedo)")
+    p.add_argument("-n", type=int, default=3)
     p = sub.add_parser("pin-traduz")
     for c in ("origem", "destino", "pan", "bloco"):
         p.add_argument(c)
@@ -1955,6 +2047,13 @@ def main(argv=None):
             return pkcs8_confere(h, bytes.fromhex(a.lmk), a.n)
         elif a.cmd == "tdes-confere":
             return tdes_confere(h, bytes.fromhex(a.lmk), a.n)
+        elif a.cmd == "dados-traduz":
+            print(h.traduz_dados(a.origem, a.destino,
+                                 bytes.fromhex(a.iv_origem),
+                                 bytes.fromhex(a.iv_destino),
+                                 bytes.fromhex(a.dados)).hex().upper())
+        elif a.cmd == "dados-confere":
+            return dados_confere(h, bytes.fromhex(a.lmk), a.n)
         elif a.cmd == "pin-traduz":
             print(h.pin_traduz(a.origem, a.destino, a.pan,
                                bytes.fromhex(a.bloco),

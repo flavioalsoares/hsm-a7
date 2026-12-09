@@ -984,6 +984,68 @@ def arqc_tb():
     escreve("arqc_dados", ["%02x" % ord(c) for c in pedido], 2)
 
 
+def traduz_tb():
+    """Vetores do tb_traduz (etapa 10.7): o C8 entre chaves AES e 3DES.
+
+    Chaves e criptogramas do NIST: o primeiro vetor de cifrar do
+    CBCKeySbox256 (AES-256, 16 bytes) e o vetor de 64 bytes do TCBCMMT3
+    (3DES triplo), o mesmo do tb_mac3. Traduzir para a MESMA chave com o
+    MESMO IV tem de devolver o criptograma publicado: so terceiros. Entre os
+    algoritmos, o esperado e conta do Python (tr31._cbc e mac_tdes.cbc, os
+    dois conferidos aqui contra os vetores publicados antes do uso).
+    """
+    sys.path.insert(0, str(ROOT / "host"))
+    import mac_tdes
+    import tr31
+
+    lmk = bytes(((0x10 + i) ^ (0x5A ^ ((i * 7) & 0xFF)) ^ ((0xC3 + i) & 0xFF)) & 0xFF
+                for i in range(32))
+    ench = bytes(range(16))
+
+    va = parse_rsp(VEC / "aes" / "CBCKeySbox256.rsp")["ENCRYPT"][0]
+    ka, iva = bytes.fromhex(va["KEY"]), bytes.fromhex(va["IV"])
+    pa, ca = bytes.fromhex(va["PLAINTEXT"]), bytes.fromhex(va["CIPHERTEXT"])
+    if tr31._cbc(ka, iva, pa, True) != ca:
+        raise SystemExit("tb_traduz: o Python nao reproduz o vetor AES do NIST")
+
+    vt = None
+    for bloco in (VEC / "tdes" / "TCBCMMT3.rsp").read_text().split("\n\n"):
+        d = dict(re.findall(r"^(\w+) = (\w+)$", bloco, re.M))
+        if "KEY1" in d and len(d["PLAINTEXT"]) == 2 * 64 and "[ENCRYPT]" not in d:
+            vt = d
+            break
+    if vt is None:
+        raise SystemExit("tb_traduz: nenhum vetor CBC de 64 bytes do NIST")
+    kt = bytes.fromhex(vt["KEY1"] + vt["KEY2"] + vt["KEY3"])
+    ivt = bytes.fromhex(vt["IV"])
+    pt, ct = bytes.fromhex(vt["PLAINTEXT"]), bytes.fromhex(vt["CIPHERTEXT"])
+    if mac_tdes.cbc(kt, ivt, pt, True) != ct:
+        raise SystemExit("tb_traduz: o Python nao reproduz o vetor 3DES do NIST")
+
+    def sob_lmk(chave, alg, uso, modo, n):
+        b = tr31.embrulha(lmk, chave, uso=uso, algoritmo=alg, modo=modo,
+                          exportabilidade="E", enchimento=ench)
+        if len(b) != n:
+            raise SystemExit("tb_traduz: bloco de %d caracteres" % len(b))
+        return b
+
+    pin = hashlib.sha256(b"tb_traduz: pin").digest()[:24]
+    b144 = (sob_lmk(ka, "A", "D0", "B", 144)            # 0: AES, cifra e decifra
+            + sob_lmk(ka, "A", "D0", "E", 144))         # 1: AES, so cifra
+    b112 = (sob_lmk(kt, "T", "D0", "B", 112)            # 0: 3DES, cifra e decifra
+            + sob_lmk(kt, "T", "D0", "D", 112)          # 1: 3DES, so decifra
+            + sob_lmk(pin, "T", "P0", "B", 112))        # 2: chave de PIN
+    escreve("traduz_b144", ["%02x" % ord(c) for c in b144], 2)
+    escreve("traduz_b112", ["%02x" % ord(c) for c in b112], 2)
+    t2a = tr31._cbc(ka, iva, pt, True)                  # o claro do 3DES sob a AES
+    a2t = mac_tdes.cbc(kt, ivt, pa, True)               # o claro do AES sob a 3DES
+    dados = (iva + ivt + ca + ct + t2a + a2t).hex().upper()
+    # ivA 32 . ivT 16 . CA 32 . CT 128 . T->A 128 . A->T 32 = 368
+    if len(dados) != 368:
+        raise SystemExit("tb_traduz: dados de %d caracteres" % len(dados))
+    escreve("traduz_dados", ["%02x" % ord(c) for c in dados], 2)
+
+
 def main():
     if not VEC.exists():
         raise SystemExit("vectors/ ausente — rode ./scripts/fetch-vectors.sh")
@@ -1002,6 +1064,7 @@ def main():
     mac3_tb()
     dukpt_mac_tb()
     arqc_tb()
+    traduz_tb()
 
     # As contagens saem daqui em vez de serem repetidas no testbench: um
     # numero desatualizado la faria o teste rodar sobre lixo silenciosamente.

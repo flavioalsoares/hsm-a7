@@ -389,3 +389,77 @@ como estão, registradas e sem conserto:
 
 As ideias em `doc/ideia-*.md` ficam para depois, talvez, e só entram por
 decisão do usuário.
+
+## Etapa 10.7 — o concentrador dos caixas e a troca de zona (2026-12-09)
+
+Pedido do usuário, depois do fechamento: ver as chaves de zona no saque,
+"tanto para a biometria quanto para o PIN", com os pontos onde a informação
+é aberta e cifrada de novo para a zona seguinte. A pergunta era se isso é
+possível com um HSM só. É: a zona é definida pela chave, e não pela caixa.
+
+Decisões do usuário (2026-12-09): fazer o concentrador dos caixas, e criar
+o comando de tradução de dados, "mais correto e mais próximo do real".
+
+### O comando `C8`
+
+O caminho sem ele seria um `C2` com a chave de origem seguido de um `C0`
+com a de destino: o dado em claro passaria pelo programa do concentrador. A
+categoria tem um comando de tradução de dados; o `C8` é o deste projeto
+(códigos próprios, como todos).
+
+- `keystore_dados_abre()`, `keystore_dados_fecha()` e
+  `keystore_dados_apaga()`, em `keystore.c`, seguem o modelo do PIN no `P0`:
+  o claro fica em `g_dclaro`, dentro do key store, entre abrir e fechar. O
+  tratador (`h_c8()`) nunca o vê. `g_dclaro` entra no `keystore_init()` e na
+  prova de zeroização; o despachante a apaga no fim de todo comando.
+- As cifras são as de `keystore_cbc_confere()` e
+  `keystore_tdes_cbc_confere()`: dupla execução, e o uso e o modo conferidos
+  lá. Nenhuma checagem nova de chave.
+- Uma chave por vez no slot efêmero, como no `P0`.
+
+Checklist do comando:
+
+- Estados: só `OPERATIONAL`.
+- Dual control: não. É operação, não cerimônia.
+- Em laço, com entradas escolhidas: decifra sob a origem **para** a chave
+  de destino. Só entrega o claro a quem também decifra sob o destino, o que
+  já era possível com um `C2` sob a origem. Destino de modo `E` recebe e não
+  devolve.
+- `exportability`: não se aplica; nenhuma chave sai.
+- Log: entra antes, como todo comando da porta host.
+
+### O concentrador
+
+`app/concentrador.py`. O concentrador é do emissor e divide a LMK com ele.
+Ele guarda as chaves de sessão do caixa (TPK, TAK e TDK passaram do emissor
+e do servidor biométrico para ele) e as de zona com o emissor. As quatro
+chaves de zona (ZPK_CE, ZAK_CE, ZDK_CE e ZDK_EB) nascem no HSM (`K0`) e o
+mesmo key block fica com os dois lados: `cerimonia.py` passou a guardar a
+chave gerada para todos os donos, e tira do arquivo de cada instituição as
+chaves que o inventário não dá mais a ela.
+
+A ZDK_EB é AES, e as outras são 3DES: o emissor traduz do 3DES para o AES.
+Por isso o caixa completa a captura até múltiplo de 16 bytes (era 8).
+
+A página ganhou a caixa do concentrador e as três zonas. `hsm.Host` ganhou
+o campo `para`, que diz para que serve um pedido quando o comando e a chave
+não bastam (o concentrador faz `M2` e `M0` com a TAK e com a ZAK_CE, as duas
+`M3`).
+
+### Resultado (2026-12-09, firmware `0.9.5`)
+
+- Simulação: `tb_traduz` PASS (195 min), `tb_ascii` PASS (46 min) e
+  `tb_zeroize` PASS (39 min), os três em paralelo. As variantes do firmware
+  (`HSM_TESTE_ETH`, `HSM_TESTE_MR`, `HSM_TESTE_TRNG`) compilam.
+- Bitstream: timing +0,444 ns, 0 critical warnings. Só o firmware mudou.
+- Placa: `hsmtool build` CONFERE (SHA-256 `6c4d2c55…`); a LMK continuou
+  (KCV `909558`, `OPERATIONAL`). `regressao.py` PASS, 24 passos em 492 s;
+  `dados-confere` em 4,4 s.
+- `cerimonia.py --so ...`: as sete chaves sem botões. A TPK, a TAK e a TDK
+  novas foram ao caixa sob a TMK_CX1, e as antigas saíram do emissor e do
+  servidor biométrico.
+- `cenarios.py`: 21 de 21. No saque normal, 15 chamadas ao HSM, com os dois
+  `C8`. O `C8` levou 150 ms na placa.
+- A página (`/api/saque`) mostra o caminho caixa → concentrador → emissor →
+  biometria e o propósito de cada `M2`/`M0` do concentrador.
+

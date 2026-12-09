@@ -679,6 +679,7 @@ comprimento em 4 dígitos decimais seguido de hex.
 | `K6` | `K7` | bloco da KEK (sob a LMK) ‖ bloco da chave (sob a KEK) | bloco da chave sob a LMK ‖ KCV(6) | `OPERATIONAL` |
 | `C0` | `C1` | key block ‖ IV(32, ou 16 com chave 3DES) ‖ dados | dados | `OPERATIONAL` |
 | `C2` | `C3` | key block ‖ IV(32, ou 16 com chave 3DES) ‖ dados | dados | `OPERATIONAL` |
+| `C8` | `C9` | bloco de origem ‖ bloco de destino ‖ IV de origem(32 ou 16) ‖ IV de destino(32 ou 16) ‖ dados | dados sob o destino | `OPERATIONAL` |
 | `M0` | `M1` | key block ‖ dados; com chave 3DES, key block ‖ preenchimento(1) ‖ tamanho(1) ‖ dados | MAC(32); com chave 3DES, MAC(8 ou 16) | `OPERATIONAL` |
 | `M2` | `M3` | key block ‖ MAC(32) ‖ dados; com chave 3DES, key block ‖ preenchimento(1) ‖ tamanho(1) ‖ MAC(8 ou 16) ‖ dados | — (o veredito é o erro) | `OPERATIONAL` |
 | `R0` | `R1` | exportabilidade(1) | key block ‖ n(512) ‖ e(8) | `OPERATIONAL` |
@@ -721,6 +722,13 @@ No `K0`, os dois últimos campos são opcionais e vêm juntos: `A4` é AES-256,
 que também é o padrão sem o campo; `T2` é 3DES de comprimento duplo; `T3` é
 3DES de comprimento triplo. Outro valor responde `16`. A seção 39.8 explica
 o que cada comando faz com uma chave 3DES.
+
+`C8` traduz dados cifrados de uma chave para outra (seção 55.3). As duas
+chaves têm uso `D0`, AES-256 ou 3DES, e cada IV tem o tamanho do bloco do
+algoritmo da sua chave. A de origem precisa de modo `D` ou `B`, e a de
+destino, `E` ou `B`; senão, `11`. Os dados são CBC sem preenchimento, de 1
+a 160 bytes, e o tamanho tem de ser múltiplo do bloco dos dois algoritmos;
+senão, `15`. O dado em claro não sai do HSM.
 
 `P0` traduz um PIN block ISO 9564 de uma chave de PIN para outra, e de um
 formato para outro. As duas chaves têm uso `P0`. Cada campo de formato
@@ -1758,6 +1766,7 @@ apêndice B e o texto dele.
 | `ecdsa-gen [--exp X]` | `E0` | gera um par P-256 |
 | `ecdsa-sign BLOCO DIGEST` | `E2` | assina |
 | `ecdsa-verify QX QY DIGEST R S` | `E4` | confere |
+| `dados-traduz ORIGEM DESTINO IV_O IV_D DADOS` | `C8` | traduz dados de uma chave para outra |
 | `pin-traduz [--formatos OD] ORIGEM DESTINO PAN BLOCO` | `P0` | traduz um PIN block. `--formatos`: origem e destino, `4` (AES) ou `0` (3DES); padrão `44` |
 
 **Conferências.** Cada uma faz N voltas com dados ao acaso, e o Python
@@ -1774,6 +1783,7 @@ chave mestra. Os PANs são inventados, com o prefixo `999999`.
 | `ecdsa-confere [-n N]` | 3 | `E0` `E2` `E4` | verifica só com o ponto público |
 | `ecdsa-cavp [--lmk HEX]` | | `E4`, e `E2` com a LMK | os vetores do CAVP, e chaves públicas inválidas |
 | `pkcs8-confere --lmk HEX [-n N]` | 3 | `R0` `E0` `R2` `E2` `R4` `E4` | troca chaves com a biblioteca `cryptography`, nos dois sentidos |
+| `dados-confere --lmk HEX [-n N]` | 3 | `C8` | cifra sob a origem e confere a saída sob o destino, nos nove pares AES/3DES, e as recusas |
 | `pin-confere --lmk HEX [-n N]` | 10 | `P0` | faz o papel do terminal e do destino |
 | `pinv-confere --lmk HEX [-n N] [--tabela B --kcv K]` | 10 | `V0` `V2` `V4` `V6` | refaz o offset e o PVV. Com `--tabela` (o bloco do `tabela-autoriza`) e o `--kcv` da chave `V1`, confere também o MAC dessa tabela |
 | `cvv-confere --lmk HEX [-n N]` | 10 | `W0` `W2` | refaz o CVV, o CVV2 e o iCVV |
@@ -1930,6 +1940,7 @@ inteiro, e confere o que ela faz. Todos rodam pelo `./scripts/sim.sh`
 | `tb_tdes` | produção | chaves 3DES duplas e triplas: geração, KCV e o autoteste de primeiro uso | 42.3 |
 | `tb_kek3` | produção | a KEK 3DES por componentes, e a troca de chaves em bloco versão B, com blocos de terceiros | 43.7 |
 | `tb_mac3` | produção | o retail MAC e o 3DES-CBC contra valores publicados | 43.10 |
+| `tb_traduz` | produção | a tradução de dados (`C8`) entre AES e 3DES: para a mesma chave, o criptograma do NIST; nada fica no slot temporário | 43.14 |
 | **Pagamento** | | | |
 | `tb_pin` | produção | a tradução de PIN block formato 4: o PIN chega igual, e o bloco muda a cada pedido | 43.2 |
 | `tb_pin0` | produção | o formato 0 e a tradução entre formatos, comparados inteiros com o Python | 43.2 |
@@ -2002,14 +2013,15 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
 
 **`app/saque.py`** — o saque no caixa do emissor, com biometria simulada
-(seção 55).
+(seção 55). O pedido passa pelo concentrador dos caixas
+(`app/concentrador.py`), que troca a zona do PIN, da captura e do MAC.
 
 | Forma | O que faz |
 |---|---|
 | `cadastra` | cadastra o template de referência de cada cliente na base do servidor biométrico |
 | `--cartao NNNN --valor R` | saque de R reais (múltiplo de 10) com o dedo do titular |
 | `--pin P` | o portador digita P no lugar do PIN dele |
-| `--cenario NOME` | um cenário da seção 55.6 (`saque_bio_nao_ok`, `saque_captura_antiga`, `saque_falha_entrega`, ...) |
+| `--cenario NOME` | um cenário da seção 55.7 (`saque_bio_nao_ok`, `saque_captura_antiga`, `saque_falha_entrega`, ...) |
 
 ```bash
 python3 app/saque.py --cartao 9010 --valor 20
@@ -2021,7 +2033,7 @@ python3 app/saque.py --cartao 9010 --valor 20
 ```
 
 **`app/cenarios.py`** — os cenários de recusa e de ataque das seções 54 e
-55.6. Roda
+55.7. Roda
 cada um na placa e confere o código de resposta e a recusa do HSM no passo
 esperado. Sem argumento roda os vinte e um (13 da compra, 8 do saque); com
 nomes, só esses. Cada cenário

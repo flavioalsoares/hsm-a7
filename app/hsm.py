@@ -37,6 +37,10 @@ class Host(hsmhost.Host):
         super().__init__(None)
         self.destino = destino
         self.quem = quem
+        # Para que serve o próximo pedido, quando o comando e a chave não
+        # bastam para a página dizer (o concentrador faz M2 e M0 com a chave
+        # do caixa e com a da zona, as duas M3). Vale para um pedido só.
+        self.para = ""
 
     def pede(self, comando, campos=b"", aceita=(0,)):
         self.t = hsmhost.Tcp(self.destino)
@@ -65,7 +69,8 @@ class Host(hsmhost.Host):
                             % (len(resto), self.quem))
             trilha.anota("hsm", quem=self.quem, comando=comando,
                          campos=campos.decode("ascii", "replace"),
-                         resposta=resposta, erro=erro, ms=ms)
+                         resposta=resposta, erro=erro, ms=ms, para=self.para)
+            self.para = ""
 
 
 # Cada chamada ao HSM: quem chamou, o comando, o código devolvido e o tempo.

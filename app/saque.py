@@ -8,18 +8,22 @@ Uso:
     python3 app/saque.py --cartao 9010 --valor 20
     python3 app/saque.py --cartao 9010 --valor 20 --cenario bio_nao_ok
 
-O caminho, sem adquirente nem bandeira (o caixa é do emissor):
+O caminho, sem adquirente nem bandeira (o caixa é do emissor), pelo
+concentrador dos caixas (etapa 10.7):
 
-    caixa CX1 --0200--> emissor --BIO1--> servidor biométrico
-              <-0210--          <-BIO2--
+    caixa CX1 --0200--> concentrador --0200--> emissor --BIO1--> biometria
+              <-0210--               <-0210--          <-BIO2--
 
 No caixa: o chip calcula o ARQC; o teclado cifra o PIN em formato 0 sob a
 TPK; o leitor lê o dedo, e a captura vai cifrada sob a TDK com o número da
-transação dentro; o pedido leva retail MAC sob a TAK. No emissor: M2, M0, A0,
-V6 (com a TPK do caixa, sem tradução), a biometria, o saldo, o ARPC (A0) e o
-MAC da resposta (M0). No servidor biométrico: C2 da captura (TDK) e do
-template de referência (BIO_DEK), a nota e o veredito. Se o dispensador
-falha depois da aprovação, o caixa manda o estorno (0400).
+transação dentro; o pedido leva retail MAC sob a TAK. No concentrador: M2
+(TAK), P0 (TPK -> ZPK_CE), C8 (TDK -> ZDK_CE) e M0 (ZAK_CE). No emissor: M2
+(ZAK_CE), M0, A0, V6 (ZPK_CE), C8 (ZDK_CE -> ZDK_EB), a biometria, o saldo,
+o ARPC (A0) e o MAC da resposta (M0, ZAK_CE). No servidor biométrico: C2 da
+captura (ZDK_EB) e do template de referência (BIO_DEK), a nota e o
+veredito. Na volta, o concentrador confere o MAC do emissor e faz o do
+caixa. Se o dispensador falha depois da aprovação, o caixa manda o estorno
+(0400), pelo mesmo caminho.
 """
 
 import argparse
@@ -32,6 +36,7 @@ import biometria
 import hsm
 import inventario as inv
 from biometria import ServidorBiometrico
+from concentrador import Concentrador
 from emissor import Emissor
 from equipamentos import Caixa, Chip
 from mensagens import RESPOSTAS, codifica, mostra
@@ -42,8 +47,8 @@ CENARIOS = {
     "saque_normal": (
         "saque normal",
         "Cartão, PIN e o dedo do titular.",
-        "ninguém recusa",
-        ("C2", 0), "00"),
+        "ninguém recusa; a captura muda de zona duas vezes (C8)",
+        ("C8", 0), "00"),
     "saque_bio_nao_ok": (
         "biometria não confere",
         "O cartão e o PIN certos, mas o dedo é de outra pessoa: quem achou "
@@ -53,7 +58,7 @@ CENARIOS = {
     "saque_pin_errado": (
         "PIN errado no caixa",
         "O dedo do titular, com o PIN errado.",
-        "o emissor, no V6, com a TPK do caixa; a biometria nem é consultada",
+        "o emissor, no V6, com a ZPK_CE; a biometria nem é consultada",
         ("V6", 1), "55"),
     "saque_saldo": (
         "saldo insuficiente",
@@ -62,9 +67,9 @@ CENARIOS = {
         ("C2", 0), "51"),
     "saque_mac_adulterado": (
         "MAC adulterado no caixa",
-        "Alguém entre o caixa e o emissor multiplica o valor por 10 depois "
-        "do MAC.",
-        "o emissor, no M2: o retail MAC não confere",
+        "Alguém entre o caixa e o concentrador multiplica o valor por 10 "
+        "depois do MAC.",
+        "o concentrador, no M2: o retail MAC do caixa não confere",
         ("M2", 1), "63"),
     "saque_captura_antiga": (
         "captura antiga reenviada",
@@ -120,6 +125,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
     cx = Caixa()
     chip = Chip(cartao["chip"])
     emissor = Emissor(hsm.host(quem="emissor"))
+    conc = Concentrador(hsm.host(quem="concentrador"), log)
     bio = ServidorBiometrico(log=log)
 
     log("== caixa %s do emissor: saque de R$ %.2f, cartão **** %s"
@@ -160,14 +166,13 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
                                arqc.hex().upper()),
            "63": campo63}
     msg["64"] = cx.mac(codifica(msg)).hex().upper()
-    mostra(msg, "caixa -> emissor", log)
+    mostra(msg, "caixa -> concentrador", log)
     if cenario == "saque_mac_adulterado":
         msg["4"] = "%012d" % (centavos * 10)
         log("  atacante: no caminho, muda o valor de R$ %.2f para R$ %.2f"
             % (centavos / 100, centavos / 10))
 
-    resp = emissor.saque(msg, bio, log)
-    mostra(resp, "emissor -> caixa", log)
+    resp = conc.saque(msg, emissor, bio)
 
     codigo = resp["39"]
     mac_ok = cx.mac(codifica(resp)).hex().upper() == resp["64"]
@@ -194,9 +199,8 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
                "11": cx.proximo_stan(), "13": msg["13"], "41": cx.NOME,
                "90": "%s:%s" % (stan, msg["13"])}
         est["64"] = cx.mac(codifica(est)).hex().upper()
-        mostra(est, "caixa -> emissor", log)
-        r = emissor.estorno(est, log)
-        mostra(r, "emissor -> caixa", log)
+        mostra(est, "caixa -> concentrador", log)
+        r = conc.estorno(est, emissor)
         ok = cx.mac(codifica(r)).hex().upper() == r["64"]
         log("  caixa: MAC da resposta do estorno %s"
             % ("confere" if ok else "NÃO confere"))
