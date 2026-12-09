@@ -122,7 +122,8 @@ os componentes passam pelo host.
 - *O console com o controle fino da categoria: identidade de cada officer,
   várias LMKs e a troca da LMK com tradução dos key blocks, autorização por
   atividade com prazo, configurações de segurança. Registrada em 2026-12-03.
-  Análise em `doc/ideia-console-comercial.md`.*
+  Em 2026-12-08 entrou o item 8: console de texto, operável por um humano
+  num terminal serial. Análise em `doc/ideia-console-comercial.md`.*
 - *Autenticação na porta host da rede: lista de clientes permitidos, TLS com
   autenticação mútua, comandos liberados por cliente. Hoje qualquer máquina
   da sub-rede conecta. Registrada em 2026-12-03. Análise em

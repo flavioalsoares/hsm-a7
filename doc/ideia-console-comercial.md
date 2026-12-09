@@ -28,6 +28,7 @@ fidelidade").
 | 5 | Configurações de segurança: ligar e desligar comandos do host, regras de PIN, formatos de PIN block aceitos | fixo no firmware | médio |
 | 6 | Console remoto pela rede, com TLS e smartcard | só a UART local | baixo aqui: ver `doc/ideia-autenticacao-rede.md` |
 | 7 | Atualização de firmware assinada e licença por função | firmware em ROM no bitstream, de propósito (seção 24 do manual) | fora de escopo |
+| 8 | Console de texto: o operador digita os comandos num terminal serial | quadro binário com CRC; o `hsmtool` faz o papel do terminal | médio: análise abaixo, "Item 8" |
 
 Os itens 1 e 2 já têm análise em `doc/ideia-lmk-em-cartao.md`.
 
@@ -42,6 +43,101 @@ Os itens 1 e 2 já têm análise em `doc/ideia-lmk-em-cartao.md`.
   comandos que hoje pedem os botões continuariam pedindo.
 - **5, configurações:** um registro de configuração na flash (como o da
   rede, D5 da fase 9), lido pelo despachante ASCII.
+
+## Item 8: console de texto, operável por um humano
+
+*Análise de 2026-12-08, a pedido do usuário. Não implementada; o usuário vai
+pensar.*
+
+| Na categoria | Aqui |
+|---|---|
+| o console é de texto: o operador digita os comandos num terminal serial | quadro binário `LEN \| CMD \| PAYLOAD \| CRC32` (apêndice B do manual); um terminal comum não serve, e o `hsmtool` faz o papel do terminal |
+
+### A proposta do usuário
+
+Cada pedido vira uma linha de texto, com o opcode e os valores em hex, sem
+`0x`. Os programas em Python continuam fazendo a mesma coisa, mas passam a
+"digitar" os mesmos comandos que um humano digitaria.
+
+```
+> 2C 00 02 4B30 54 42 45 0123...CDEF      pedido: opcode e payload em hex, Enter
+00 A1B2C3 01 02 05                        resposta: status e payload em hex
+```
+
+### Por que é viável
+
+- **Firmware:** `fw/src/cmd.c` recebe o quadro e chama `dispatch()`. Dali em
+  diante, a tabela de comandos, o estado, o log e os cerca de 35 handlers
+  trabalham sobre o payload binário. O console de texto troca só a camada de
+  transporte. O hex é convertido em byte enquanto chega, direto no `g_rx`
+  que já existe, e a resposta é convertida para hex durante o envio. Não
+  precisa de buffer novo (a DMEM tem cerca de 4,9 KB livres). Nenhum handler
+  muda.
+- **Python:** tudo passa pelo `command(cmd, payload)` do `hsmtool`. Mudam esse
+  método e o modelo do dispositivo em `host/test_hsmtool.py`. O
+  `cerimonia.py`, a `regressao.py` e a `app/` não mudam.
+
+### Regras do hex (combinadas com o usuário)
+
+- Valores sem `0x`: `0x2C` vira `2C`; uma chave vira a sua sequência de dígitos.
+- Número par de dígitos: o payload é feito de bytes. Uma quantidade ímpar é
+  recusada, e o firmware não completa o valor sozinho, porque um dígito
+  esquecido viraria outro componente e o erro só apareceria no KCV.
+- Maiúscula e minúscula valem (`2c` = `2C`).
+- Espaços são opcionais e só separam campos visualmente.
+- Qualquer outro caractere recusa a linha inteira; nada é executado.
+
+### Os dois níveis de legibilidade
+
+| | Nível 1: hex por linha | Nível 2: sintaxe por comando |
+|---|---|---|
+| Exemplo | `2C 00 02 4B30 54 42 45 <comp>` | `2C 0 2 K0 T B E <comp>` |
+| Campos | em hex; o operador consulta o apêndice B | com nome e valor em texto |
+| Firmware | um leitor de linha genérico, cerca de 150 a 250 linhas | um analisador para cada um dos ~35 comandos |
+| Superfície de ataque | pequena: decodificar hex | maior: um analisador por comando |
+| Esforço | 2 a 3 dias com os testes | várias semanas |
+
+### Texto ao lado do binário (A) ou no lugar dele (B)
+
+Os dois convivem na UART sem ambiguidade: um quadro binário começa pelo byte
+alto do `LEN` (`0x00` a `0x0C`), e uma linha de texto começa por um caractere
+imprimível.
+
+| | A. ao lado | B. no lugar |
+|---|---|---|
+| Testbenches | os 26 que montam quadros ficam iguais; entra um `tb_console_texto` | os 26 mudam; cada um tem a própria cópia de `send_cmd_pl`/`get_response`, que iriam para um `sim/tb/inc/console.vh` comum |
+| Injetor de glitch | igual | muda o RTL: `rtl/soc/glitch_inj.v` reconhece o quadro binário de configuração; mudam também `glitch.py` e `tb_glitch` |
+| Simulação exigida | só firmware: o testbench novo e os que cobrem o código, mais a `regressao.py` | RTL alterado: suíte completa, cerca de 23 h |
+| Tempo dos testbenches | igual | os de console ficam mais lentos: o hex dobra os bytes a 115 200 baud |
+| Cobertura do texto | a placa (`regressao.py`) e o testbench novo | tudo |
+
+### Pontos a decidir no caminho
+
+- **CRC:** a linha de texto não tem. Um erro na UART deixa de ser detectado
+  pelo transporte. Para componentes, o KCV continua pegando digitação errada.
+- **Eco e edição:** o firmware passaria a ecoar o que é digitado e a aceitar
+  backspace e cancelar a linha (Ctrl-C ou ESC). O Python ignoraria o eco.
+- **Prazo de 250 ms entre bytes:** protege hoje contra quadro truncado, e uma
+  pessoa digita mais devagar. No texto, quem fecha o pedido é o Enter, e uma
+  linha longa demais é recusada.
+- **Prompt:** mostrar `>` depois de cada resposta, ou continuar "mudo até ser
+  perguntado". Banner no boot, nenhum dos dois.
+- **Leitura do log:** cerca de 2 vezes mais lenta, com o payload em hex.
+- **Documentação:** o apêndice B, o F.1, a seção 7 e a 51.3 do manual dizem
+  hoje que o console não é de texto.
+
+### Os testes (com o nível 1 e a opção A)
+
+- `tb_console_texto`: eco, backspace, hex inválido, dígitos ímpares, linha
+  longa, cancelar, e comandos com dual control;
+- `host/test_hsmtool.py` com o modelo do dispositivo em texto;
+- a `regressao.py` na placa.
+
+### Recomendação da análise
+
+Nível 1 com a opção A: só firmware, sem tocar o RTL nem a bancada de ataque,
+sem a suíte de 23 h. Decisões pendentes do usuário: o nível, A ou B, e o
+prompt.
 
 ## O que este texto não decide
 
