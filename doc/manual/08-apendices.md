@@ -1633,6 +1633,20 @@ Os valores de chave, de mensagem e de MAC entram em hexadecimal. Um
 `handle` é o número do slot (1 a 16) que o `gen-key`, o `import-key` e o
 `comp-load` devolvem.
 
+**O `hsmtool.py` é o terminal do console.** O console não é uma linha de
+comando de texto: cada pedido é um quadro binário com `LEN`, opcode e CRC32
+(apêndice B). Um terminal serial comum (minicom, screen, PuTTY) não serve: o
+operador teria de digitar bytes não imprimíveis e calcular o CRC, e um quadro
+com CRC errado é recusado com `BAD_CRC`. O dispositivo também não mostra
+prompt: ele é mudo até ser perguntado. O operador digita um subcomando
+legível no `hsmtool`, e o programa monta o quadro, confere o CRC da resposta
+e a mostra em texto. Os botões continuam com as pessoas.
+
+Na categoria, o console costuma ser de texto: o operador digita os comandos
+num terminal e responde às perguntas do equipamento. Aqui o console é um
+protocolo de quadros desde a fase 1, e o `hsmtool` faz o papel desse
+terminal.
+
 **Sem placa**
 
 | Subcomando | O que faz |
@@ -1715,7 +1729,13 @@ python3 host/hsmhost.py [--tcp HOST:PORTA] [--cab CCCC] SUBCOMANDO ...
 | `--cab` | `0000` | o cabeçalho de 4 caracteres, que volta igual na resposta (apêndice B) |
 
 O programa não guarda nada. Os key blocks entram e saem pela linha de
-comando: o host é quem os guarda. Uma recusa mostra o código de erro do
+comando: o host é quem os guarda.
+
+Os comandos são ASCII, mas cada pedido começa com o `LEN` binário de 2
+bytes (apêndice B). Por isso um `telnet` ou um `nc` direto na porta 1500 não
+funciona: ele não monta o `LEN`, e a conexão fecha em 5 s com o pedido
+incompleto. O `hsmhost.py` monta o `LEN`, abre uma conexão por pedido e a
+fecha depois da resposta. Uma recusa mostra o código de erro do
 apêndice B e o texto dele.
 
 **Comandos avulsos**

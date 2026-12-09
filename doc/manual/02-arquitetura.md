@@ -333,6 +333,29 @@ com smartcard e PIN, e o log registra *quem* autorizou. Mas a estrutura é a
 mesma, e a versão com dois botões torna visível o que a versão com
 smartcards esconde atrás de conveniência.
 
+### De onde vêm os componentes
+
+Este equipamento **recebe** componentes. Ele **não gera** componentes. Cada
+componente chega de fora, pelo console:
+
+| Chave | Comando de console | `hsmtool` |
+|---|---|---|
+| LMK, 3 componentes | `0x20 LMK_LOAD_COMPONENT` | `lmk-load N COMP` |
+| chave de trabalho ou KEK, 2 ou mais componentes | `0x2C KEY_FROM_COMPONENTS` | `comp-load N TOTAL COMP` |
+
+O componente pode vir do envelope do custodiante, de outra instituição ou do
+PC (`--random`, que sorteia no PC e mostra na tela). Para cada componente, o
+dispositivo pede os dois botões e devolve o KCV **daquele componente**. Com o
+último, ele monta a chave por XOR. Uma chave de trabalho fica num slot, e o
+`export-key` a entrega como key block sob a LMK.
+
+Na categoria, o HSM normalmente tem também a etapa anterior: um comando que
+**gera** um componente, o mostra ou imprime para um custodiante, e não o
+guarda. O comando roda uma vez para cada custodiante. Depois, cada
+custodiante digita o seu componente no HSM de destino, que monta a chave e a
+devolve sob a LMK. Aqui só existe a segunda etapa. A primeira fica fora do
+equipamento.
+
 ### Por que a integridade do botão é código de segurança
 
 Um contato mecânico produz dezenas de transições elétricas em poucos

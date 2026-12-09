@@ -158,8 +158,10 @@ As chaves que precisam viajar saem com `E`.
 
 Cada chave por componentes nasce assim, pelo console (`comp-load`, seção 26):
 
-1. O programa sorteia dois componentes de 16 bytes, com paridade ímpar, e
-   mostra cada um com o seu KCV. Cada componente vai para um custodiante.
+1. O programa, **no PC**, sorteia dois componentes de 16 bytes, com paridade
+   ímpar, e mostra cada um com o seu KCV. Cada componente vai para um
+   custodiante. O HSM não gera componentes (seção 7, "De onde vêm os
+   componentes").
 2. O custodiante A entrega o componente A. Os dois botões de dual control são
    apertados juntos. O HSM devolve o KCV **do componente**, e o custodiante
    confere com o do envelope.
@@ -172,6 +174,27 @@ Cada chave por componentes nasce assim, pelo console (`comp-load`, seção 26):
 
 Se um KCV não confere, o programa apaga o slot e para: uma chave montada sem
 dono não fica no HSM.
+
+**O programa faz dois papéis.** O `app/cerimonia.py` faz o papel de cada
+custodiante (sorteia e guarda o componente, que é o envelope) e o do operador
+no console (envia o componente e confere o KCV). A parte humana são os dois
+botões, apertados a cada componente. Com custodiantes de verdade, cada um
+digita o seu componente pelo `hsmtool`, num terminal interativo:
+
+```bash
+# cada custodiante confere o KCV do seu componente, sem a placa
+python3 host/hsmtool.py kcv --tdes <componente>
+
+# custodiante A, com os dois botões apertados
+python3 host/hsmtool.py comp-load 0 2 <componente_A> --alg T2 --uso K0 --modo B --exp E
+# custodiante B, com os dois botões apertados
+python3 host/hsmtool.py comp-load 1 2 <componente_B> --alg T2 --uso K0 --modo B --exp E
+#   -> o handle do slot e o KCV do componente
+
+# a chave sai como key block sob a LMK, e o slot fica livre
+python3 host/hsmtool.py export-key -o chave.txt <handle>
+python3 host/hsmtool.py delete-key <handle>
+```
 
 > **Durante a cerimônia, ninguém mais usa o equipamento.** O console é uma
 > serial; dois programas lendo a mesma serial misturam as respostas, e um KCV
@@ -327,6 +350,38 @@ uma compra vai usar, e exige também a recusa de cada valor errado:
 Uma segunda conferência não depende do HSM: com a LMK de desenvolvimento
 desta bancada, que não é segredo, o Python abre a IMK e a CVK e recalcula a MK
 gravada no chip e o CVV2. Os dois têm de ser iguais aos do HSM.
+
+### 52.5 O que fica no HSM
+
+Nenhuma chave e nenhum dado do cliente. Cada comando da emissão é da porta
+host, e em cada um o emissor manda a chave no próprio pedido, como key block
+sob a LMK. O HSM abre o bloco no slot efêmero, faz a conta, devolve o
+resultado e apaga o slot no fim do comando (seção 28). O key store e a sua
+cópia na flash não mudam.
+
+O que o HSM grava é o **log de auditoria**: um registro por comando, e a
+abertura e o fechamento de cada conexão de rede. Uma emissão, com a
+conferência da seção 52.4, deixa esta sequência (sem os registros de conexão):
+
+| Registro | Resultado | O que é |
+|---|---|---|
+| `HOST M0` | OK | o índice do PAN sorteado: o PAN ainda não existe na base |
+| `HOST V4` | OK | o PVV |
+| `HOST W0` (3 vezes) | OK | CVV, CVV2 e iCVV |
+| `HOST A2` | OK | a MK do chip sob a KEK_PERSO |
+| `HOST C0`, `HOST M0` | OK | o PAN cifrado e o índice |
+| `HOST M0`, `HOST C2` | OK | a conferência: acha o cartão e abre o PAN |
+| `HOST W2`, `HOST V6`, `HOST A0` | OK | CVV2, PIN e ARQC certos |
+| `HOST W2`, `HOST V6`, `HOST A0` | erro `01` | os valores errados, recusados de propósito |
+
+O log não tem valor nenhum: nem PIN, nem PAN, nem CVV, nem chave. E ele não
+diz de quem é o cartão. Para o HSM, a sequência é uma série de contas; quem
+sabe que ela é a emissão de um cliente é o emissor. Por isso um cliente novo
+não ocupa espaço no HSM: um emissor real emite milhões de cartões com um HSM
+que guarda poucas chaves.
+
+Para ler o log, use `hsmtool audit --desde SEQ` (apêndice F.1). Sem o
+`--desde`, o programa lê o log inteiro pela UART, o que leva minutos.
 
 ## 53. A compra
 
