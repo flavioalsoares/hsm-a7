@@ -37,7 +37,7 @@ Além das instituições, há equipamentos que não são HSM, mas guardam chave:
 <figure class="fig">
 <svg viewBox="0 0 680 270" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxa" x="20" y="30" width="120" height="44"/><text x="80" y="50" text-anchor="middle" class="tb">terminal T1</text><text x="80" y="64" text-anchor="middle" class="ts">IPEK (DUKPT)</text>
-<rect class="cx" x="190" y="30" width="130" height="58"/><text x="255" y="50" text-anchor="middle" class="tb">adquirente</text><text x="255" y="64" text-anchor="middle" class="ts">BDK, KIK</text><text x="255" y="77" text-anchor="middle" class="ts">ZMK_AB, ZPK_AB</text>
+<rect class="cx" x="190" y="30" width="130" height="58"/><text x="255" y="50" text-anchor="middle" class="tb">adquirente</text><text x="255" y="64" text-anchor="middle" class="ts">BDK, KEK_T1</text><text x="255" y="77" text-anchor="middle" class="ts">ZMK_AB, ZPK_AB</text>
 <rect class="cx" x="370" y="30" width="130" height="58"/><text x="435" y="50" text-anchor="middle" class="tb">bandeira</text><text x="435" y="64" text-anchor="middle" class="ts">ZMK_AB, ZPK_AB</text><text x="435" y="77" text-anchor="middle" class="ts">ZMK_BE, ZPK_BE</text>
 <rect class="cx" x="550" y="30" width="120" height="58"/><text x="610" y="50" text-anchor="middle" class="tb">emissor</text><text x="610" y="64" text-anchor="middle" class="ts">PVK, CVK, IMK, KEKs</text><text x="610" y="77" text-anchor="middle" class="ts">base de cartões</text>
 <line class="ln" x1="140" y1="52" x2="188" y2="52" marker-end="url(#seta)"/>
@@ -82,12 +82,12 @@ A tabela é o inventário completo desta rede.
 | ZMK_AB | adquirente, bandeira | K0 | 3DES duplo | B | E | componentes |
 | ZMK_BE | bandeira, emissor | K0 | 3DES duplo | B | E | componentes |
 | BDK | adquirente | B0 | 3DES duplo | X | E | componentes |
-| KIK | adquirente | K0 | 3DES duplo | E | E | componentes |
+| KEK_T1 | adquirente | K0 | 3DES duplo | E | E | componentes |
 | KEK_PERSO | emissor | K0 | 3DES duplo | E | E | componentes |
-| KEK_AG | emissor | K0 | 3DES duplo | E | E | componentes |
+| TMK_AG | emissor | K0 | 3DES duplo | E | E | componentes |
 | ZPK_AB | adquirente, bandeira | P0 | 3DES duplo | B | E | trocada sob a ZMK_AB |
 | ZPK_BE | bandeira, emissor | P0 | 3DES duplo | B | E | trocada sob a ZMK_BE |
-| TPK_AG | emissor | P0 | 3DES duplo | B | E | enviada ao PIN pad sob a KEK_AG |
+| TPK_AG | emissor | P0 | 3DES duplo | B | E | enviada ao PIN pad sob a TMK_AG |
 | PVK | emissor | V2 | 3DES duplo | C | N | gerada no HSM |
 | CVK | emissor | C0 | 3DES duplo | C | N | gerada no HSM |
 | IMK | emissor | E0 | 3DES duplo | X | N | gerada no HSM |
@@ -96,11 +96,11 @@ A tabela é o inventário completo desta rede.
 | TMK_CX1 | emissor | K0 | 3DES duplo | E | E | componentes; o caixa recebe os mesmos |
 | TPK_CX1 | concentrador | P0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
 | TAK_CX1 | concentrador | M3 | 3DES duplo | C | E | enviada ao caixa sob a TMK_CX1 |
-| TDK_CX1 | concentrador | D0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
+| TEK_CX1 | concentrador | D0 | 3DES duplo | B | E | enviada ao caixa sob a TMK_CX1 |
 | ZPK_CE | concentrador, emissor | P0 | 3DES duplo | B | N | gerada no HSM |
 | ZAK_CE | concentrador, emissor | M3 | 3DES duplo | C | N | gerada no HSM |
-| ZDK_CE | concentrador, emissor | D0 | 3DES duplo | B | N | gerada no HSM |
-| ZDK_EB | emissor, servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
+| ZEK_CE | concentrador, emissor | D0 | 3DES duplo | B | N | gerada no HSM |
+| ZEK_EB | emissor, servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
 | BIO_DEK | servidor biométrico | D0 | AES-256 | B | N | gerada no HSM |
 
 Tudo o que passa por terminal, caixa, zona ou cartão é 3DES, como na maior
@@ -124,8 +124,8 @@ As chaves que precisam viajar saem com `E`.
 <text x="110" y="100" text-anchor="middle" class="ts">dual control a cada um</text>
 <text x="110" y="122" text-anchor="middle" class="ts">o HSM monta A ⊕ B</text>
 <text x="110" y="144" text-anchor="middle" class="ts">KCV de cada parte e da chave</text>
-<text x="110" y="176" text-anchor="middle" class="ts">ZMKs, BDK, KIK,</text>
-<text x="110" y="190" text-anchor="middle" class="ts">KEK_PERSO, KEK_AG</text>
+<text x="110" y="176" text-anchor="middle" class="ts">ZMKs, BDK, KEK_T1,</text>
+<text x="110" y="190" text-anchor="middle" class="ts">KEK_PERSO, TMK_AG</text>
 <rect class="cxv" x="240" y="20" width="200" height="200" rx="6"/>
 <text x="340" y="42" text-anchor="middle" class="tb">gerada no HSM (K0)</text>
 <text x="340" y="64" text-anchor="middle" class="ts">o gerador aleatório do HSM</text>
@@ -155,7 +155,7 @@ As chaves que precisam viajar saem com `E`.
   recebem os mesmos componentes que o HSM).
 - **Gerada no HSM**, quando a chave fica só com uma instituição. O emissor
   não tem por que conhecer a PVK, a CVK ou a IMK: ele só pede ao HSM que as
-  use. As chaves das zonas do saque (ZPK_CE, ZAK_CE, ZDK_CE e ZDK_EB) também
+  use. As chaves das zonas do saque (ZPK_CE, ZAK_CE, ZEK_CE e ZEK_EB) também
   nascem assim, e o mesmo key block fica com os dois lados: o concentrador,
   o emissor e o servidor biométrico são do mesmo banco e dividem a LMK.
 - **Gerada e enviada**, quando um lado precisa mandar uma chave a outro que já
@@ -229,8 +229,8 @@ dos HSMs.
 ### 51.5 A injeção da chave no terminal
 
 O terminal T1 recebe a IPEK do DUKPT (seção 37). O adquirente pede ao HSM a
-IPEK do terminal (`I0`, com a BDK, a KIK e o KSN inicial
-`FFFF9999990000200000`), e ela sai embrulhada sob a KIK. O terminal tem a KIK,
+IPEK do terminal (`I0`, com a BDK, a KEK_T1 e o KSN inicial
+`FFFF9999990000200000`), e ela sai embrulhada sob a KEK_T1. O terminal tem a KEK_T1,
 porque os custodiantes digitaram nele os mesmos componentes. Ele abre o
 bloco e confere o KCV.
 
@@ -678,7 +678,7 @@ da BDK. O caixa usa o outro modelo do mercado, o **mestre/sessão**:
 |---|---|---|
 | TPK | `P0` | o teclado cifra o PIN em formato 0 |
 | TAK | `M3` | o retail MAC das mensagens (ISO 9797-1, algoritmo 3) |
-| TDK | `D0` | o leitor cifra a captura biométrica |
+| TEK | `D0` | o leitor cifra a captura biométrica |
 
 As chaves de sessão podem ser trocadas a qualquer momento, sem cerimônia:
 basta mandar outras sob a TMK. A TMK só muda com uma cerimônia nova.
@@ -698,13 +698,13 @@ troca a zona do que vai cifrado e passa adiante.
 <figure class="fig">
 <svg viewBox="0 0 680 330" xmlns="http://www.w3.org/2000/svg">
 <rect class="cxa" x="5" y="20" width="150" height="130"/><text x="80" y="40" text-anchor="middle" class="tb">caixa CX1</text>
-<text x="13" y="60" class="ts">chip: ARQC</text><text x="13" y="76" class="ts">PIN → TPK</text><text x="13" y="92" class="ts">captura → TDK</text><text x="13" y="108" class="ts">MAC: TAK</text><text x="13" y="140" class="ts">volta: MAC, ARPC</text>
+<text x="13" y="60" class="ts">chip: ARQC</text><text x="13" y="76" class="ts">PIN → TPK</text><text x="13" y="92" class="ts">captura → TEK</text><text x="13" y="108" class="ts">MAC: TAK</text><text x="13" y="140" class="ts">volta: MAC, ARPC</text>
 <rect class="cx" x="180" y="20" width="150" height="130"/><text x="255" y="40" text-anchor="middle" class="tb">concentrador</text>
-<text x="188" y="60" class="ts">M2: MAC do caixa</text><text x="188" y="76" class="ts">P0: TPK → ZPK_CE</text><text x="188" y="92" class="ts">C8: TDK → ZDK_CE</text><text x="188" y="108" class="ts">M0: MAC (ZAK_CE)</text><text x="188" y="140" class="ts">volta: M2, M0 (TAK)</text>
+<text x="188" y="60" class="ts">M2: MAC do caixa</text><text x="188" y="76" class="ts">P0: TPK → ZPK_CE</text><text x="188" y="92" class="ts">C8: TEK → ZEK_CE</text><text x="188" y="108" class="ts">M0: MAC (ZAK_CE)</text><text x="188" y="140" class="ts">volta: M2, M0 (TAK)</text>
 <rect class="cx" x="355" y="20" width="150" height="130"/><text x="430" y="40" text-anchor="middle" class="tb">emissor</text>
-<text x="363" y="60" class="ts">M2: MAC (ZAK_CE)</text><text x="363" y="76" class="ts">M0, A0</text><text x="363" y="92" class="ts">V6: PIN (ZPK_CE)</text><text x="363" y="108" class="ts">C8: ZDK_CE → ZDK_EB</text><text x="363" y="124" class="ts">saldo; A0: ARPC</text><text x="363" y="140" class="ts">M0: MAC (ZAK_CE)</text>
+<text x="363" y="60" class="ts">M2: MAC (ZAK_CE)</text><text x="363" y="76" class="ts">M0, A0</text><text x="363" y="92" class="ts">V6: PIN (ZPK_CE)</text><text x="363" y="108" class="ts">C8: ZEK_CE → ZEK_EB</text><text x="363" y="124" class="ts">saldo; A0: ARPC</text><text x="363" y="140" class="ts">M0: MAC (ZAK_CE)</text>
 <rect class="cx" x="530" y="20" width="145" height="130"/><text x="602" y="40" text-anchor="middle" class="tb">servidor biométrico</text>
-<text x="538" y="60" class="ts">C2: captura</text><text x="538" y="76" class="ts">(ZDK_EB)</text><text x="538" y="92" class="ts">nº da transação</text><text x="538" y="108" class="ts">C2: template</text><text x="538" y="124" class="ts">(BIO_DEK)</text><text x="538" y="140" class="ts">nota × limiar</text>
+<text x="538" y="60" class="ts">C2: captura</text><text x="538" y="76" class="ts">(ZEK_EB)</text><text x="538" y="92" class="ts">nº da transação</text><text x="538" y="108" class="ts">C2: template</text><text x="538" y="124" class="ts">(BIO_DEK)</text><text x="538" y="140" class="ts">nota × limiar</text>
 <line class="ln" x1="155" y1="55" x2="178" y2="55" marker-end="url(#seta)"/>
 <line class="ln" x1="178" y1="125" x2="157" y2="125" marker-end="url(#seta)"/>
 <line class="ln" x1="330" y1="55" x2="353" y2="55" marker-end="url(#seta)"/>
@@ -712,7 +712,7 @@ troca a zona do que vai cifrado e passa adiante.
 <line class="ln" x1="505" y1="55" x2="528" y2="55" marker-end="url(#seta)"/>
 <line class="ln" x1="528" y1="125" x2="507" y2="125" marker-end="url(#seta)"/>
 <text x="167" y="172" text-anchor="middle" class="ts">zona do caixa</text><text x="342" y="172" text-anchor="middle" class="ts">zona CE</text><text x="517" y="172" text-anchor="middle" class="ts">zona EB</text>
-<text x="167" y="188" text-anchor="middle" class="ts">TPK · TAK · TDK</text><text x="342" y="188" text-anchor="middle" class="ts">ZPK · ZAK · ZDK_CE</text><text x="517" y="188" text-anchor="middle" class="ts">ZDK_EB (AES)</text>
+<text x="167" y="188" text-anchor="middle" class="ts">TPK · TAK · TEK</text><text x="342" y="188" text-anchor="middle" class="ts">ZPK · ZAK · ZEK_CE</text><text x="517" y="188" text-anchor="middle" class="ts">ZEK_EB (AES)</text>
 <text x="340" y="215" text-anchor="middle" class="tb">onde a captura existe em claro</text>
 <rect class="cxd" x="5" y="228" width="150" height="40"/><text x="80" y="246" text-anchor="middle" class="ts">no leitor do caixa,</text><text x="80" y="260" text-anchor="middle" class="ts">antes de cifrar</text>
 <rect class="cxv" x="180" y="228" width="325" height="40"/><text x="342" y="246" text-anchor="middle" class="ts">nunca: nas duas trocas de zona (C8) ela só</text><text x="342" y="260" text-anchor="middle" class="ts">existe em claro dentro do HSM</text>
@@ -724,20 +724,20 @@ troca a zona do que vai cifrado e passa adiante.
 
 1. **No caixa.** O chip calcula o ARQC. O teclado cifra o PIN em formato 0
    sob a TPK. O leitor lê o dedo; o caixa junta o número da transação à
-   captura e cifra os dois sob a TDK (campo 63). O caixa faz o retail MAC do
+   captura e cifra os dois sob a TEK (campo 63). O caixa faz o retail MAC do
    pedido sob a TAK. O MAC cobre o resumo SHA-256 da captura cifrada, e não a
    cifra inteira: o `M2` aceita até 160 bytes de dados.
 2. **No concentrador.** O HSM confere o MAC do caixa (`M2`, TAK). O HSM
-   traduz o PIN block da TPK para a ZPK_CE (`P0`) e a captura da TDK para a
-   ZDK_CE (`C8`). O HSM faz um MAC novo sob a ZAK_CE (`M0`), e o pedido vai
+   traduz o PIN block da TPK para a ZPK_CE (`P0`) e a captura da TEK para a
+   ZEK_CE (`C8`). O HSM faz um MAC novo sob a ZAK_CE (`M0`), e o pedido vai
    ao emissor.
 3. **No emissor.** O HSM confere o MAC do concentrador (`M2`, ZAK_CE). O
    emissor acha o cartão (`M0`), confere os bloqueios, a validade e se o
    valor é múltiplo de R$ 10. O HSM confere o ARQC (`A0`) e o emissor, o ATC
    e o pedido repetido. O HSM confere o PIN pelo PVV (`V6`) com a ZPK_CE.
-   O HSM traduz a captura da ZDK_CE para a ZDK_EB (`C8`), e ela vai ao
+   O HSM traduz a captura da ZEK_CE para a ZEK_EB (`C8`), e ela vai ao
    servidor biométrico.
-4. **No servidor biométrico.** O HSM decifra a captura com a ZDK_EB (`C2`).
+4. **No servidor biométrico.** O HSM decifra a captura com a ZEK_EB (`C2`).
    O servidor confere se o número da transação de dentro é o do pedido. O
    HSM decifra o template de referência com a BIO_DEK (`C2`). O servidor
    compara e devolve só o veredito e a nota.
@@ -763,7 +763,7 @@ da seguinte, e o claro não sai da fronteira.
 | Campo | Zona do caixa | Troca | Zona CE | Troca | Zona EB |
 |---|---|---|---|---|---|
 | PIN (52) | TPK | `P0` no concentrador | ZPK_CE | `V6` confere no emissor | — |
-| captura (63) | TDK | `C8` no concentrador | ZDK_CE | `C8` no emissor | ZDK_EB |
+| captura (63) | TEK | `C8` no concentrador | ZEK_CE | `C8` no emissor | ZEK_EB |
 | MAC (64) | TAK | `M2` + `M0` no concentrador | ZAK_CE | `M2` no emissor | — |
 
 O PIN já tinha a tradução: o `P0` (seção 34). Para dados, o equivalente é o
@@ -784,7 +784,7 @@ como tudo o que sai ao host (seção 29).
 O `C8` respeita o uso e o modo das duas chaves: as duas têm uso `D0`; a de
 origem precisa poder decifrar (modo `D` ou `B`), e a de destino, cifrar
 (`E` ou `B`). A origem e o destino podem ter algoritmos diferentes: no
-emissor, a captura sai do 3DES (ZDK_CE) para o AES (ZDK_EB). O tamanho tem
+emissor, a captura sai do 3DES (ZEK_CE) para o AES (ZEK_EB). O tamanho tem
 de ser múltiplo do bloco dos dois algoritmos. Por isso o caixa completa a
 captura até um múltiplo de 16 bytes, e não de 8: a tradução não muda o
 tamanho, e a zona AES vem adiante.

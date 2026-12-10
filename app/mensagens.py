@@ -24,7 +24,7 @@ Campos usados:
     52  PIN block                 CIFRADO: sob a chave do salto
     53  KSN do DUKPT
     55  dados do chip             ATC, dados da transação, ARQC; na volta, ARPC
-    63  captura biométrica        CIFRADA sob a TDK do caixa (IV:cifra); o MAC
+    63  captura biométrica        CIFRADA sob a TEK do caixa (IV:cifra); o MAC
                                   cobre o SHA-256 dela, e não a cifra inteira
     90  dados do pedido original  no estorno: número da transação e data
     39  código de resposta

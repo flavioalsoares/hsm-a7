@@ -177,26 +177,26 @@ tr.mudou td.v { background:#fff6d6; }
       <text x="94" y="44" text-anchor="middle" class="tb">caixa CX1</text>
       <text x="94" y="64" text-anchor="middle" class="ts">chip: ARQC, ARPC</text>
       <text x="94" y="80" text-anchor="middle" class="ts">PIN sob a TPK · MAC: TAK</text>
-      <text x="94" y="96" text-anchor="middle" class="ts">dedo: captura sob a TDK</text>
+      <text x="94" y="96" text-anchor="middle" class="ts">dedo: captura sob a TEK</text>
       <text x="94" y="112" text-anchor="middle" class="ts">TMK por componentes</text>
 
       <rect id="b-concentrador-sq" class="cx" x="242" y="20" width="176" height="110" rx="6"/>
       <text x="330" y="44" text-anchor="middle" class="tb">concentrador</text>
-      <text x="330" y="64" text-anchor="middle" class="ts">TPK, TAK, TDK do caixa</text>
-      <text x="330" y="80" text-anchor="middle" class="ts">ZPK_CE, ZAK_CE, ZDK_CE</text>
+      <text x="330" y="64" text-anchor="middle" class="ts">TPK, TAK, TEK do caixa</text>
+      <text x="330" y="80" text-anchor="middle" class="ts">ZPK_CE, ZAK_CE, ZEK_CE</text>
       <text x="330" y="96" text-anchor="middle" class="ts">troca a zona: P0, C8</text>
       <text x="330" y="112" text-anchor="middle" class="ts">não decide nada</text>
 
       <rect id="b-emissor-sq" class="cx" x="478" y="20" width="176" height="110" rx="6"/>
       <text x="566" y="44" text-anchor="middle" class="tb">emissor</text>
       <text x="566" y="64" text-anchor="middle" class="ts">ZPK_CE, ZAK_CE, PVK, IMK</text>
-      <text x="566" y="80" text-anchor="middle" class="ts">ZDK_CE → ZDK_EB (C8)</text>
+      <text x="566" y="80" text-anchor="middle" class="ts">ZEK_CE → ZEK_EB (C8)</text>
       <text x="566" y="96" text-anchor="middle" class="ts">base de contas</text>
       <text x="566" y="112" text-anchor="middle" class="ts">não vê captura em claro</text>
 
       <rect id="b-biometria-sq" class="cx" x="714" y="20" width="180" height="110" rx="6"/>
       <text x="804" y="44" text-anchor="middle" class="tb">servidor biométrico</text>
-      <text x="804" y="64" text-anchor="middle" class="ts">ZDK_EB, BIO_DEK</text>
+      <text x="804" y="64" text-anchor="middle" class="ts">ZEK_EB, BIO_DEK</text>
       <text x="804" y="80" text-anchor="middle" class="ts">templates cifrados</text>
       <text x="804" y="96" text-anchor="middle" class="ts">compara: nota e limiar</text>
 
@@ -218,7 +218,7 @@ tr.mudou td.v { background:#fff6d6; }
       <text id="hsmcmd-sq" x="450" y="242" text-anchor="middle" class="ts">uma LMK; um comando por vez</text>
       <text x="450" y="290" text-anchor="middle" class="ts">"on-us": o caixa é do emissor; o saque não passa por adquirente nem bandeira. O HSM não compara biometria.</text>
       <text x="20" y="196" class="ts">o caixa não fala com o HSM:</text>
-      <text x="20" y="210" class="ts">ele tem a TPK, a TAK e a TDK,</text>
+      <text x="20" y="210" class="ts">ele tem a TPK, a TAK e a TEK,</text>
       <text x="20" y="224" class="ts">que chegaram sob a TMK</text>
     </svg>
     <div class="info" id="nota-onus" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
@@ -263,7 +263,7 @@ const PARAQUE = {M4:"confere o MAC do terminal", P2:"PIN: chave do terminal → 
 const CHAVE52 = {"terminal-adquirente":"a chave DUKPT desta transação", "adquirente-bandeira":"a ZPK_AB",
   "bandeira-emissor":"a ZPK_BE", "caixa-concentrador":"a TPK do caixa",
   "concentrador-emissor":"a ZPK_CE; o concentrador a trocou (P0), e o emissor confere o PIN com ela (V6)"};
-const CHAVE63 = {"caixa-concentrador":"a TDK do caixa", "concentrador-emissor":"a ZDK_CE; o concentrador a trocou (C8)"};
+const CHAVE63 = {"caixa-concentrador":"a TEK do caixa", "concentrador-emissor":"a ZEK_CE; o concentrador a trocou (C8)"};
 const CHAVE64 = {"caixa-concentrador":"a TAK do caixa", "concentrador-caixa":"a TAK do caixa",
   "concentrador-emissor":"a ZAK_CE", "emissor-concentrador":"a ZAK_CE"};
 let ultimo63 = null;
@@ -375,7 +375,7 @@ function paraQue(ev) {
   if (ev.para) return ev.para;
   if (ev.comando === "M2") return MODO === "saque" ? "confere o MAC do concentrador (ZAK_CE)" : "confere o MAC";
   if (ev.comando === "C2") {
-    if (ev.quem === "biometria") return ev.nC2 % 2 === 1 ? "abre a captura (ZDK_EB)" : "abre o template (BIO_DEK)";
+    if (ev.quem === "biometria") return ev.nC2 % 2 === 1 ? "abre a captura (ZEK_EB)" : "abre o template (BIO_DEK)";
     if (ev.quem === "adquirente") return "decifrar dados com a ZPK_AB (ataque)";
   }
   if (ev.comando === "V6" && MODO === "saque") return "confere o PIN pelo PVV, com a ZPK_CE";

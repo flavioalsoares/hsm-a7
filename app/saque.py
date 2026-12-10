@@ -15,12 +15,12 @@ concentrador dos caixas (etapa 10.7):
               <-0210--               <-0210--          <-BIO2--
 
 No caixa: o chip calcula o ARQC; o teclado cifra o PIN em formato 0 sob a
-TPK; o leitor lê o dedo, e a captura vai cifrada sob a TDK com o número da
+TPK; o leitor lê o dedo, e a captura vai cifrada sob a TEK com o número da
 transação dentro; o pedido leva retail MAC sob a TAK. No concentrador: M2
-(TAK), P0 (TPK -> ZPK_CE), C8 (TDK -> ZDK_CE) e M0 (ZAK_CE). No emissor: M2
-(ZAK_CE), M0, A0, V6 (ZPK_CE), C8 (ZDK_CE -> ZDK_EB), a biometria, o saldo,
+(TAK), P0 (TPK -> ZPK_CE), C8 (TEK -> ZEK_CE) e M0 (ZAK_CE). No emissor: M2
+(ZAK_CE), M0, A0, V6 (ZPK_CE), C8 (ZEK_CE -> ZEK_EB), a biometria, o saldo,
 o ARPC (A0) e o MAC da resposta (M0, ZAK_CE). No servidor biométrico: C2 da
-captura (ZDK_EB) e do template de referência (BIO_DEK), a nota e o
+captura (ZEK_EB) e do template de referência (BIO_DEK), a nota e o
 veredito. Na volta, o concentrador confere o MAC do emissor e faz o do
 caixa. Se o dispensador falha depois da aprovação, o caixa manda o estorno
 (0400), pelo mesmo caminho.
@@ -150,7 +150,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
         cap = biometria.captura(biometria.template(cartao["nome"]),
                                 qualidade=q)
     iv, cif = cx.cifra_captura(stan, cap)
-    log("  caixa: lê o dedo (%s) e cifra a captura sob a TDK, com o número "
+    log("  caixa: lê o dedo (%s) e cifra a captura sob a TEK, com o número "
         "da transação %s dentro" % (dono, stan))
     campo63 = "%s:%s" % (iv.hex().upper(), cif.hex().upper())
     if captura_63:

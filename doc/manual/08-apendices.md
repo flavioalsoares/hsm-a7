@@ -195,9 +195,8 @@ zeros com a chave. Permite verificar sem revelar. O KCV de uma chave 3DES é
 calculado com 3DES (seção 39.5).
 
 **KEK** — *Key Encryption Key*. Chave cuja função é proteger outras chaves.
-
-**KIK** — *Key Injection Key*. A KEK que leva a IPEK do HSM do adquirente
-até o terminal; o terminal a recebe por componentes. Seção 51.5.
+Aqui, a KEK_T1 leva a IPEK do HSM do adquirente até o terminal T1, e a
+KEK_PERSO leva a MK do chip até o personalizador. Seção 51.5.
 
 **KSN** — *Key Serial Number*. Identificador do dispositivo mais o contador
 de transação, enviado junto com cada transação DUKPT. Com ele e a BDK, o HSM
@@ -325,7 +324,7 @@ bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
 **TAK** — *Terminal Authentication Key*. A chave de MAC das mensagens de um
 caixa, no modelo mestre/sessão.
 
-**TDK** — *Terminal Data Key*. A chave de dados de um caixa; aqui, cifra a
+**TEK** — *Terminal Encryption Key*. A chave de dados de um caixa; aqui, cifra a
 captura biométrica.
 
 **Template biométrico** — a referência guardada de uma característica
@@ -335,8 +334,9 @@ biométrica. Comparado por semelhança (nota e limiar), nunca por igualdade.
 secretos: sem desvio e sem acesso à memória pelo valor do segredo.
 Seções 16.1 e 46.1.
 
-**TMK** — *Terminal Master Key*. A chave mestra de um caixa, carregada por
-componentes; transporta as chaves de sessão (TPK, TAK, TDK).
+**TMK** — *Terminal Master Key*. A chave mestra de um equipamento, carregada
+por componentes; transporta as chaves de sessão. Aqui, a TMK_CX1 do caixa
+(TPK, TAK, TEK) e a TMK_AG do PIN pad da agência (TPK).
 
 **TPK** — *Terminal PIN Key*. A chave de PIN de um equipamento, aqui a do
 PIN pad da agência (TPK_AG). Seção 51.1.
@@ -367,6 +367,12 @@ fase 9 leva ao MAC Ethernet, e só a ele, por um decodificador. Seção 32.2.
 
 **Zeroização** — destruição de material de chave de forma verificável. Ver
 seção 12.
+
+**ZAK** — *Zone Authentication Key*. A chave de MAC das mensagens entre duas
+partes; aqui, a ZAK_CE, entre o concentrador e o emissor. Seção 55.3.
+
+**ZEK** — *Zone Encryption Key*. A chave de dados entre duas partes; aqui, a
+ZEK_CE e a ZEK_EB levam a captura biométrica do saque. Seção 55.3.
 
 **ZMK** — *Zone Master Key*. A KEK entre duas instituições: nasce por
 componentes e só transporta outras chaves (a ZPK). Seção 51.4.

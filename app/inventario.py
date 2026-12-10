@@ -55,7 +55,7 @@ CHAVES = [
          uso="B0", alg="T2", modo="X", exp="E",
          para="DUKPT: deriva a IPEK de cada terminal; abre o PIN e o MAC "
               "do terminal (P2, M4, M6)"),
-    dict(nome="KIK", origem="componentes", donos=(ADQUIRENTE,),
+    dict(nome="KEK_T1", origem="componentes", donos=(ADQUIRENTE,),
          uso="K0", alg="T2", modo="E", exp="E",
          para="transporte da IPEK até o terminal (I0); o terminal recebe "
               "os mesmos componentes"),
@@ -63,7 +63,7 @@ CHAVES = [
          uso="K0", alg="T2", modo="E", exp="E",
          para="transporte da MK do chip até o personalizador de cartão "
               "(A2); o personalizador recebe os mesmos componentes"),
-    dict(nome="KEK_AG", origem="componentes", donos=(EMISSOR,),
+    dict(nome="TMK_AG", origem="componentes", donos=(EMISSOR,),
          uso="K0", alg="T2", modo="E", exp="E",
          para="transporte da TPK_AG até o PIN pad da agência; o PIN pad "
               "recebe os mesmos componentes"),
@@ -89,7 +89,7 @@ CHAVES = [
          para="chave mestra do emissor para o chip: deriva a MK de cada "
               "cartão (A2) e confere o ARQC (A0)"),
     dict(nome="TPK_AG", origem="equipamento", donos=(EMISSOR,),
-         sob="KEK_AG", equipamento="pinpad",
+         sob="TMK_AG", equipamento="pinpad",
          uso="P0", alg="T2", modo="B", exp="E",
          para="PIN escolhido pelo cliente no PIN pad da agência, na "
               "emissão (V4)"),
@@ -105,7 +105,7 @@ CHAVES = [
     # de sessão chegam sob a TMK (K4, key block versão B).
     dict(nome="TMK_CX1", origem="componentes", donos=(EMISSOR,),
          uso="K0", alg="T2", modo="E", exp="E",
-         para="chave mestra do caixa CX1: transporta a TPK, a TAK e a TDK; "
+         para="chave mestra do caixa CX1: transporta a TPK, a TAK e a TEK; "
               "o caixa recebe os mesmos componentes"),
     # Desde a etapa 10.7 as chaves de sessão do caixa ficam no concentrador,
     # que fala com o caixa. Quem as manda ao caixa continua sendo o emissor,
@@ -120,11 +120,11 @@ CHAVES = [
          uso="M3", alg="T2", modo="C", exp="E",
          para="retail MAC entre o caixa e o concentrador (M2 no pedido, M0 "
               "na resposta)"),
-    dict(nome="TDK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
+    dict(nome="TEK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
          sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="D0", alg="T2", modo="B", exp="E",
          para="cifra a captura biométrica no caixa; o concentrador a traduz "
-              "para a ZDK_CE (C8)"),
+              "para a ZEK_CE (C8)"),
     # -- as zonas do saque (etapa 10.7) ------------------------------------
     # Geradas no HSM e guardadas pelos dois lados: o concentrador e o
     # emissor são do mesmo banco e dividem a LMK. Entre bancos, seriam
@@ -137,11 +137,11 @@ CHAVES = [
          uso="M3", alg="T2", modo="C", exp="N",
          para="retail MAC na zona concentrador-emissor (M0 e M2 nos dois "
               "lados)"),
-    dict(nome="ZDK_CE", origem="gerada", donos=(CONCENTRADOR, EMISSOR),
+    dict(nome="ZEK_CE", origem="gerada", donos=(CONCENTRADOR, EMISSOR),
          uso="D0", alg="T2", modo="B", exp="N",
          para="captura biométrica na zona concentrador-emissor (C8 nos dois "
               "lados)"),
-    dict(nome="ZDK_EB", origem="gerada", donos=(EMISSOR, BIOMETRIA),
+    dict(nome="ZEK_EB", origem="gerada", donos=(EMISSOR, BIOMETRIA),
          uso="D0", alg="", modo="B", exp="N",
          para="captura biométrica na zona emissor-servidor biométrico, AES "
               "(C8 no emissor, C2 no servidor biométrico)"),
@@ -155,8 +155,8 @@ POR_NOME = {c["nome"]: c for c in CHAVES}
 
 # Os equipamentos fora do HSM que recebem chave por componentes. O arquivo de
 # cada um faz o papel da memória segura do equipamento.
-EQUIPAMENTOS = {"KIK": "terminal", "KEK_PERSO": "personalizador",
-                "KEK_AG": "pinpad", "TMK_CX1": "caixa"}
+EQUIPAMENTOS = {"KEK_T1": "terminal", "KEK_PERSO": "personalizador",
+                "TMK_AG": "pinpad", "TMK_CX1": "caixa"}
 
 
 def caminho(nome):

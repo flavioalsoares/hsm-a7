@@ -916,7 +916,7 @@ A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
    terminal (TMK), 3DES, por componentes. No HSM ela é uma KEK
    (`comp-load --uso K0 --alg T2`).
 2. **Chaves de sessão.** O emissor gera a chave de PIN (TPK), a de MAC (TAK) e
-   a de dados (TDK), 3DES, e as manda ao caixa sob a TMK (`K4`, key block
+   a de dados (TEK), 3DES, e as manda ao caixa sob a TMK (`K4`, key block
    versão B).
 3. **Emissão.** Além do ato 2, o template biométrico de referência entra na
    base do **servidor biométrico**, cifrado pelo HSM (`C0`) sob uma chave de
@@ -924,7 +924,7 @@ A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
    fica separada da base de contas: dado biométrico é dado sensível, com
    acesso restrito.
 4. **O saque.** O chip gera o ARQC. O teclado cifra o PIN em formato 0 sob a
-   TPK. O caixa cifra a captura biométrica sob a TDK, junto com o número da
+   TPK. O caixa cifra a captura biométrica sob a TEK, junto com o número da
    transação, e faz o MAC do pedido (retail MAC, TAK). O emissor confere o MAC
    (`M2`), o PIN pelo PVV (`V6`) e o ARQC com o ARPC (`A0`), e repassa a
    captura, ainda cifrada, ao servidor biométrico. O servidor biométrico
@@ -964,7 +964,7 @@ que faltar é achado registrado, e a decisão volta ao usuário.
 | 10.5 | cenários de recusa e ataque; capítulo no manual | 1 a 2 dias | `app/cenarios.py`: 9 cenários conferidos na placa (PIN errado, ARQC forjado, MAC adulterado, repetição, venda digitada, CVV2 errado, key block alterado, chave de PIN como dados), também na página; manual seção 54. Achados corrigidos por decisão do usuário: contador de KSN no adquirente, pedidos atendidos e contador de CVV2 no emissor; 13 de 13 cenários (2026-12-05). ✅ |
 | 10.6 | aplicação 2: saque no caixa eletrônico, com biometria simulada (ato 5), recusas e seção no manual | 2 a 3 dias | `app/saque.py`, `app/biometria.py`, `Emissor.saque()`/`estorno()`; V6 com a TPK do caixa sem tradução (nenhum comando faltou); 8 de 8 cenários na placa; aba na página; manual seção 55; TMK por componentes com os botões, 21 de 21 cenários (2026-12-05). ✅ |
 | fechamento | suíte completa e regressão | suíte completa sem `FAIL` em 23 h 03 (com os cortes novos do TRNG, firmware `0.9.4`); `regressao.py` PASS (23 passos, 540 s); inventário conferido e 21 de 21 cenários na placa. Falhas conhecidas ficam como estão, por decisão do usuário. ✅ Fase fechada em 2026-12-07 |
-| 10.7 | o concentrador dos caixas e a troca de zona (pedido do usuário, 2026-12-09, depois do fechamento) | 1 a 2 dias | comando ASCII novo `C8` (tradução de dados entre chaves, o claro fica no key store), firmware `0.9.5`, `tb_traduz`, `dados-confere`; `app/concentrador.py`: o PIN (`P0`, TPK → ZPK_CE), a captura (`C8`, TDK → ZDK_CE, e no emissor ZDK_CE → ZDK_EB) e o MAC mudam de zona em cada salto; manual seção 55.3. Simulação PASS; na placa `build` CONFERE, `regressao.py` PASS (24 passos, 492 s), 21 de 21 cenários (2026-12-09). ✅ |
+| 10.7 | o concentrador dos caixas e a troca de zona (pedido do usuário, 2026-12-09, depois do fechamento) | 1 a 2 dias | comando ASCII novo `C8` (tradução de dados entre chaves, o claro fica no key store), firmware `0.9.5`, `tb_traduz`, `dados-confere`; `app/concentrador.py`: o PIN (`P0`, TPK → ZPK_CE), a captura (`C8`, TEK → ZEK_CE, e no emissor ZEK_CE → ZEK_EB) e o MAC mudam de zona em cada salto; manual seção 55.3. Simulação PASS; na placa `build` CONFERE, `regressao.py` PASS (24 passos, 492 s), 21 de 21 cenários (2026-12-09). ✅ |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser

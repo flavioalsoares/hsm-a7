@@ -5,17 +5,17 @@ divide a LMK com ele (uma placa, "on-us"). Ele não decide nada: confere a
 mensagem do caixa, troca a zona do que vai cifrado e passa adiante.
 
     caixa CX1 --0200--> concentrador --0200--> emissor --BIO1--> biometria
-    (TPK, TAK, TDK)     (TPK, TAK, TDK;        (ZPK_CE, ZAK_CE,   (ZDK_EB)
-                         ZPK_CE, ZAK_CE,        ZDK_CE, ZDK_EB)
-                         ZDK_CE)
+    (TPK, TAK, TEK)     (TPK, TAK, TEK;        (ZPK_CE, ZAK_CE,   (ZEK_EB)
+                         ZPK_CE, ZAK_CE,        ZEK_CE, ZEK_EB)
+                         ZEK_CE)
 
 Em cada salto o que viaja cifrado está sob a chave DAQUELE salto. Onde a
 zona muda, o HSM abre e fecha numa chamada só, e o claro não sai dele:
 
 - PIN (campo 52): P0, da TPK do caixa para a ZPK_CE. O emissor confere com
   a ZPK_CE (V6).
-- captura (campo 63): C8, da TDK do caixa para a ZDK_CE. O emissor faz outro
-  C8, da ZDK_CE para a ZDK_EB (AES), e só o servidor biométrico decifra.
+- captura (campo 63): C8, da TEK do caixa para a ZEK_CE. O emissor faz outro
+  C8, da ZEK_CE para a ZEK_EB (AES), e só o servidor biométrico decifra.
 - MAC (campo 64): o MAC vale só num salto. O concentrador confere o do caixa
   (M2, TAK) e faz um novo para o emissor (M0, ZAK_CE). Na volta, o contrário.
 """
@@ -81,12 +81,12 @@ class Concentrador:
 
         iv, cif = msg["63"].split(":")
         iv_n = os.urandom(8)
-        self.h.para = "captura: TDK do caixa → ZDK_CE"
-        cif_n = self.h.traduz_dados(self.chave("TDK_CX1"),
-                                    self.chave("ZDK_CE"), bytes.fromhex(iv),
+        self.h.para = "captura: TEK do caixa → ZEK_CE"
+        cif_n = self.h.traduz_dados(self.chave("TEK_CX1"),
+                                    self.chave("ZEK_CE"), bytes.fromhex(iv),
                                     iv_n, bytes.fromhex(cif))    # C8
         fora["63"] = "%s:%s" % (iv_n.hex().upper(), cif_n.hex().upper())
-        log("  concentrador: C8, captura da TDK do caixa para a ZDK_CE, sem "
+        log("  concentrador: C8, captura da TEK do caixa para a ZEK_CE, sem "
             "sair em claro")
 
         mostra(self._mac("ZAK_CE", fora), "concentrador -> emissor", log)

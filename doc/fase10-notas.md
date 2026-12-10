@@ -22,15 +22,15 @@ está em `app/inventario.py`.
 | ZMK_AB | adquirente, bandeira | K0 | 3DES duplo | B | E | componentes | transporta a ZPK_AB |
 | ZMK_BE | bandeira, emissor | K0 | 3DES duplo | B | E | componentes | transporta a ZPK_BE |
 | BDK | adquirente | B0 | 3DES duplo | X | E | componentes | DUKPT: IPEK (`I0`), PIN (`P2`), MAC (`M4`/`M6`) |
-| KIK | adquirente | K0 | 3DES duplo | E | E | componentes | leva a IPEK ao terminal (`I0`) |
+| KEK_T1 | adquirente | K0 | 3DES duplo | E | E | componentes | leva a IPEK ao terminal (`I0`) |
 | KEK_PERSO | emissor | K0 | 3DES duplo | E | E | componentes | leva a MK do chip ao personalizador (`A2`) |
-| KEK_AG | emissor | K0 | 3DES duplo | E | E | componentes | leva a TPK_AG ao PIN pad da agência |
+| TMK_AG | emissor | K0 | 3DES duplo | E | E | componentes | leva a TPK_AG ao PIN pad da agência |
 | ZPK_AB | adquirente, bandeira | P0 | 3DES duplo | B | E | adquirente gera, `K4`/`K6` sob ZMK_AB | PIN na zona adquirente–bandeira |
 | ZPK_BE | bandeira, emissor | P0 | 3DES duplo | B | E | bandeira gera, `K4`/`K6` sob ZMK_BE | PIN na zona bandeira–emissor |
 | PVK | emissor | V2 | 3DES duplo | C | N | `K0` | PVV (`V4`, `V6`) |
 | CVK | emissor | C0 | 3DES duplo | C | N | `K0` | CVV, CVV2, iCVV (`W0`, `W2`) |
 | IMK | emissor | E0 | 3DES duplo | X | N | `K0` | MK do cartão (`A2`), ARQC (`A0`) |
-| TPK_AG | emissor | P0 | 3DES duplo | B | E | emissor gera, `K4` sob KEK_AG | PIN escolhido na agência, na emissão (`V4`) |
+| TPK_AG | emissor | P0 | 3DES duplo | B | E | emissor gera, `K4` sob TMK_AG | PIN escolhido na agência, na emissão (`V4`) |
 | IDX_BASE | emissor | M0 | AES-256 | C | N | `K0` | índice da base: CMAC do PAN (`M0`) |
 | DEK_BASE | emissor | D0 | AES-256 | B | N | `K0` | PAN cifrado na base (`C0`, `C2`) |
 
@@ -43,7 +43,7 @@ Por que cada chave nasce como nasce:
 - **Gerada no HSM** (`K0`), quando a chave fica só com uma instituição. Ninguém
   a vê, e ela sai com exportabilidade `N`: nunca sai do HSM, nem embrulhada.
 - **Enviada a um equipamento**: o emissor gera a TPK_AG e a manda ao PIN pad
-  sob a KEK_AG (`K4`). O PIN pad a abre com a KEK que montou dos componentes.
+  sob a TMK_AG (`K4`). O PIN pad a abre com a TMK que montou dos componentes.
 - **Trocada**, quando uma instituição gera a chave e a outra precisa dela: sai
   sob a ZMK do par (`K4`, key block versão B, porque a ZMK é 3DES) e entra
   sob a cópia da outra instituição (`K6`). O KCV é o mesmo nos dois lados.
@@ -54,14 +54,14 @@ mercado. A base do emissor é AES.
 ### O terminal e o personalizador
 
 O terminal T1, o personalizador de cartão e o PIN pad da agência são
-programas Python. Os custodiantes digitam neles os mesmos componentes da KIK,
-da KEK_PERSO e da KEK_AG. O arquivo de cada um (`app/dados/terminal.json`,
+programas Python. Os custodiantes digitam neles os mesmos componentes da KEK_T1,
+da KEK_PERSO e da TMK_AG. O arquivo de cada um (`app/dados/terminal.json`,
 `personalizador.json`, `pinpad.json`) faz o papel da memória segura do
 equipamento.
 
-Ato 3: o adquirente pede ao HSM a IPEK do terminal (`I0`, com a BDK, a KIK e o
-KSN inicial `FFFF9999990000200000`). Ela sai sob a KIK. O terminal a abre com a
-KIK que montou dos componentes e confere o KCV.
+Ato 3: o adquirente pede ao HSM a IPEK do terminal (`I0`, com a BDK, a KEK_T1 e o
+KSN inicial `FFFF9999990000200000`). Ela sai sob a KEK_T1. O terminal a abre com a
+KEK_T1 que montou dos componentes e confere o KCV.
 
 ### Como rodar
 
@@ -314,8 +314,8 @@ servidor biométrico), `Emissor.saque()` e `Emissor.estorno()`,
 biometria".
 
 - **Chaves** (inventário): TMK_CX1 por componentes; TPK_CX1, TAK_CX1 (uso
-  `M3`) e TDK_CX1 geradas e mandadas ao caixa sob a TMK (versão B); BIO_DEK
-  na base biométrica. A TDK é mandada pelo emissor e guardada pelo servidor
+  `M3`) e TEK_CX1 geradas e mandadas ao caixa sob a TMK (versão B); BIO_DEK
+  na base biométrica. A TEK é mandada pelo emissor e guardada pelo servidor
   biométrico (`sob_de` no inventário). `cerimonia.py --so` refaz só algumas
   chaves.
 - **Conferido o que o plano deixou em aberto:** o `V6` aceita a TPK do caixa
@@ -355,10 +355,10 @@ tela.
 
 ### Cerimônia da TMK (2026-12-05)
 
-`python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TDK_CX1`,
+`python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TEK_CX1`,
 com os botões. TMK_CX1 com KCV `FE26F2`, igual ao previsto antes de montar
 (componentes `1E65B9` e `3322CB`, conferidos no HSM); TPK_CX1 `695B9A`,
-TAK_CX1 `E523FA`, TDK_CX1 `C6A2BA`. As chaves da compra, o terminal T1 e a
+TAK_CX1 `E523FA`, TEK_CX1 `C6A2BA`. As chaves da compra, o terminal T1 e a
 BIO_DEK não mudaram (o `--so` limita o `--refaz`).
 
 Com as chaves da cerimônia: **21 de 21 cenários** na placa (13 da compra e
@@ -431,14 +431,14 @@ Checklist do comando:
 ### O concentrador
 
 `app/concentrador.py`. O concentrador é do emissor e divide a LMK com ele.
-Ele guarda as chaves de sessão do caixa (TPK, TAK e TDK passaram do emissor
+Ele guarda as chaves de sessão do caixa (TPK, TAK e TEK passaram do emissor
 e do servidor biométrico para ele) e as de zona com o emissor. As quatro
-chaves de zona (ZPK_CE, ZAK_CE, ZDK_CE e ZDK_EB) nascem no HSM (`K0`) e o
+chaves de zona (ZPK_CE, ZAK_CE, ZEK_CE e ZEK_EB) nascem no HSM (`K0`) e o
 mesmo key block fica com os dois lados: `cerimonia.py` passou a guardar a
 chave gerada para todos os donos, e tira do arquivo de cada instituição as
 chaves que o inventário não dá mais a ela.
 
-A ZDK_EB é AES, e as outras são 3DES: o emissor traduz do 3DES para o AES.
+A ZEK_EB é AES, e as outras são 3DES: o emissor traduz do 3DES para o AES.
 Por isso o caixa completa a captura até múltiplo de 16 bytes (era 8).
 
 A página ganhou a caixa do concentrador e as três zonas. `hsm.Host` ganhou
@@ -455,7 +455,7 @@ não bastam (o concentrador faz `M2` e `M0` com a TAK e com a ZAK_CE, as duas
 - Placa: `hsmtool build` CONFERE (SHA-256 `6c4d2c55…`); a LMK continuou
   (KCV `909558`, `OPERATIONAL`). `regressao.py` PASS, 24 passos em 492 s;
   `dados-confere` em 4,4 s.
-- `cerimonia.py --so ...`: as sete chaves sem botões. A TPK, a TAK e a TDK
+- `cerimonia.py --so ...`: as sete chaves sem botões. A TPK, a TAK e a TEK
   novas foram ao caixa sob a TMK_CX1, e as antigas saíram do emissor e do
   servidor biométrico.
 - `cenarios.py`: 21 de 21. No saque normal, 15 chamadas ao HSM, com os dois

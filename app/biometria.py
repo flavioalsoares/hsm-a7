@@ -13,10 +13,10 @@ por igualdade (PIN, MAC), e aqui igualdade nunca acontece.
 O servidor biométrico é do emissor, com base e chaves próprias:
 - a base (app/dados/biometria.db) guarda o template de referência de cada
   conta cifrado sob a BIO_DEK (C0); a base de contas não tem template;
-- a captura sai do caixa cifrada sob a TDK do caixa, com o número da
+- a captura sai do caixa cifrada sob a TEK do caixa, com o número da
   transação dentro, e muda de zona duas vezes no caminho, sempre dentro do
   HSM (C8 no concentrador e no emissor, etapa 10.7). Chega aqui sob a
-  ZDK_EB; o servidor a decifra (C2) e confere o número, o que recusa uma
+  ZEK_EB; o servidor a decifra (C2) e confere o número, o que recusa uma
   captura gravada de outra transação;
 - o template de referência é decifrado (C2) só para a comparação, e os dois
   vetores em claro existem só na memória do servidor, durante ela. Para fora
@@ -125,7 +125,7 @@ class ServidorBiometrico:
 
     def confere(self, pedido):
         """Pedido do emissor: conta, número da transação (11) e a captura
-        (63 = IV:cifra), já na zona emissor-biometria (ZDK_EB, AES). Devolve veredito e nota."""
+        (63 = IV:cifra), já na zona emissor-biometria (ZEK_EB, AES). Devolve veredito e nota."""
         mostra(pedido, "emissor -> biometria", self.log)
         resp = {"mti": "BIO2", "11": pedido["11"]}
 
@@ -142,10 +142,10 @@ class ServidorBiometrico:
             self.log("  biometria: nenhum template cadastrado para a conta")
             return fim("sem_cadastro")
         iv, cif = pedido["63"].split(":")
-        claro = bytearray(self.h.cripto(self.chave("ZDK_EB"),
+        claro = bytearray(self.h.cripto(self.chave("ZEK_EB"),
                                         bytes.fromhex(iv), bytes.fromhex(cif),
                                         False))                          # C2
-        self.log("  biometria: C2, captura decifrada com a ZDK_EB")
+        self.log("  biometria: C2, captura decifrada com a ZEK_EB")
         stan, cap = claro[:6].decode("ascii", "replace"), claro[6:6 + TAM]
         if stan != pedido["11"]:
             _zera(claro)

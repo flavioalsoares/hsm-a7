@@ -17,7 +17,7 @@ Uso:
     python3 app/cerimonia.py --confere
 
     # refaz só algumas chaves (por exemplo, as do caixa, etapa 10.6)
-    python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TDK_CX1
+    python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TEK_CX1
 
 O inventário está em app/inventario.py. Os key blocks de cada instituição
 vão para app/dados/<instituição>.json; os componentes dos envelopes, para
@@ -180,7 +180,7 @@ def ato1(h, args):
 
         elif c["origem"] == "equipamento":
             # Quem tem a KEK do equipamento manda a chave; pode não ser quem
-            # a guarda (a TDK do caixa: o emissor manda, a biometria guarda).
+            # a guarda (a TEK do caixa: o emissor manda, a biometria guarda).
             dono = c.get("sob_de", c["donos"][0])
             bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
             confere_bloco(h, c, bloco, kcv)
@@ -229,7 +229,7 @@ def ato1(h, args):
 
 def retira_antigas():
     """Tira do arquivo de cada instituição as chaves que o inventário não dá
-    mais a ela (a TPK, a TAK e a TDK do caixa passaram ao concentrador na
+    mais a ela (a TPK, a TAK e a TEK do caixa passaram ao concentrador na
     etapa 10.7)."""
     for i in inv.INSTITUICOES:
         d = inv.le(i)
@@ -254,11 +254,11 @@ def ato3(h, args):
         print("-- T1: já tem IPEK, mantida (KSN %s)" % term["T1"]["ksn"])
         return
     adq = inv.ADQUIRENTE
-    bloco, kcv = h.ipek(inv.bloco(adq, "KIK"), inv.bloco(adq, "BDK"), KSN_T1)
-    print("  I0: IPEK sob a KIK (versão %s), KCV %s" % (bloco[0], kcv))
+    bloco, kcv = h.ipek(inv.bloco(adq, "KEK_T1"), inv.bloco(adq, "BDK"), KSN_T1)
+    print("  I0: IPEK sob a KEK_T1 (versão %s), KCV %s" % (bloco[0], kcv))
 
-    # O terminal abre o bloco com a KIK que ele montou dos componentes.
-    comps = [bytes.fromhex(x) for x in term["KIK"]["componentes"]]
+    # O terminal abre o bloco com a KEK_T1 que ele montou dos componentes.
+    comps = [bytes.fromhex(x) for x in term["KEK_T1"]["componentes"]]
     kik = xor(*comps)
     ipek, cab = tr31.desembrulha(kik, bloco)
     if kcv3(ipek) != kcv:

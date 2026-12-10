@@ -342,7 +342,7 @@ class Emissor:
         A ordem: MAC do concentrador (M2, ZAK_CE), cartão (M0), bloqueios,
         validade, valor, ARQC e ATC (A0), pedido repetido, PIN pelo PVV com
         a ZPK_CE (V6), a captura para a zona do servidor biométrico (C8,
-        ZDK_CE -> ZDK_EB), biometria, saldo. O ARPC (A0) leva o código; a
+        ZEK_CE -> ZEK_EB), biometria, saldo. O ARPC (A0) leva o código; a
         resposta leva MAC (M0, ZAK_CE)."""
         resp = {"mti": "0210", "11": msg["11"], "41": msg["41"]}
 
@@ -437,11 +437,11 @@ class Emissor:
         # biométrico (C8): o emissor não a vê em claro. Volta só o veredito.
         iv, cif = msg["63"].split(":")
         iv_n = os.urandom(16)
-        self.h.para = "captura: ZDK_CE → ZDK_EB"
-        cif_n = self.h.traduz_dados(self.chave("ZDK_CE"),
-                                    self.chave("ZDK_EB"), bytes.fromhex(iv),
+        self.h.para = "captura: ZEK_CE → ZEK_EB"
+        cif_n = self.h.traduz_dados(self.chave("ZEK_CE"),
+                                    self.chave("ZEK_EB"), bytes.fromhex(iv),
                                     iv_n, bytes.fromhex(cif))    # C8
-        log("  emissor: C8, captura da ZDK_CE para a ZDK_EB (AES), sem sair "
+        log("  emissor: C8, captura da ZEK_CE para a ZEK_EB (AES), sem sair "
             "em claro; vai ao servidor biométrico")
         r = bio.confere({"mti": "BIO1", "conta": str(c["conta"]),
                          "11": msg["11"],
