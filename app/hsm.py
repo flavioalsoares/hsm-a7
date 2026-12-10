@@ -39,7 +39,7 @@ class Host(hsmhost.Host):
         self.quem = quem
         # Para que serve o próximo pedido, quando o comando e a chave não
         # bastam para a página dizer (o concentrador faz M2 e M0 com a chave
-        # do caixa e com a da zona, as duas M3). Vale para um pedido só.
+        # do ATM e com a da zona, as duas M3). Vale para um pedido só.
         self.para = ""
 
     def pede(self, comando, campos=b"", aceita=(0,)):

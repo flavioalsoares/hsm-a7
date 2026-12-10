@@ -513,7 +513,7 @@ própria, a **chave de verificação de PIN**. Este equipamento faz os dois.
 
 | | Método do offset | PVV |
 |---|---|---|
-| Origem | o caixa eletrônico dos anos 1970 | bandeira de cartão |
+| Origem | o ATM dos anos 1970 | bandeira de cartão |
 | Entra na cifra | dados de validação, tirados da conta | conta, índice da chave e **PIN** |
 | O PIN entra na cifra? | não | sim, os 4 primeiros dígitos |
 | Valor de referência | offset, um dígito por dígito de PIN | PVV, sempre 4 dígitos |
@@ -522,7 +522,7 @@ própria, a **chave de verificação de PIN**. Este equipamento faz os dois.
 
 ### 35.1 O método do offset
 
-A ideia original era o caixa eletrônico calcular o PIN a partir do número da
+A ideia original era o ATM calcular o PIN a partir do número da
 conta, com uma chave só, sem consultar ninguém.
 
 1. **Dados de validação.** O emissor tira 16 dígitos hexadecimais do número

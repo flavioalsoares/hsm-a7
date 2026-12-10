@@ -16,7 +16,7 @@ Uso:
     # só confere o que está guardado (K2 em cada bloco) e mostra o inventário
     python3 app/cerimonia.py --confere
 
-    # refaz só algumas chaves (por exemplo, as do caixa, etapa 10.6)
+    # refaz só algumas chaves (por exemplo, as do ATM, etapa 10.6)
     python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TEK_CX1
 
 O inventário está em app/inventario.py. Os key blocks de cada instituição
@@ -180,7 +180,7 @@ def ato1(h, args):
 
         elif c["origem"] == "equipamento":
             # Quem tem a KEK do equipamento manda a chave; pode não ser quem
-            # a guarda (a TEK do caixa: o emissor manda, a biometria guarda).
+            # a guarda (a TEK do ATM: o emissor manda, a biometria guarda).
             dono = c.get("sob_de", c["donos"][0])
             bloco, kcv = h.gen(c["uso"], c["modo"], c["exp"], c["alg"])
             confere_bloco(h, c, bloco, kcv)
@@ -229,7 +229,7 @@ def ato1(h, args):
 
 def retira_antigas():
     """Tira do arquivo de cada instituição as chaves que o inventário não dá
-    mais a ela (a TPK, a TAK e a TEK do caixa passaram ao concentrador na
+    mais a ela (a TPK, a TAK e a TEK do ATM passaram ao concentrador na
     etapa 10.7)."""
     for i in inv.INSTITUICOES:
         d = inv.le(i)

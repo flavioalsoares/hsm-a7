@@ -824,7 +824,7 @@ mesma infraestrutura (cerimônias, emissor, base de cartões, página web):
 
 - **Aplicação 1 — compra** num terminal de loja: terminal, adquirente,
   bandeira e emissor (atos 1 a 4);
-- **Aplicação 2 — saque** num caixa eletrônico do emissor, com cartão, PIN e
+- **Aplicação 2 — saque** num ATM do emissor, com cartão, PIN e
   biometria simulada (ato 5).
 
 *Decisões do usuário (2026-12-03):* Python e SQLite, como o resto de
@@ -889,16 +889,16 @@ mensagens entre os personagens é nosso, simplificado, inspirado na ISO 8583
 (pública). O HSM atende uma conexão por vez: um processo só fala com a placa
 pelos dois personagens, em fila, e a página mostra esse limite.
 
-**Aplicação 2 — saque no caixa eletrônico, com biometria simulada (ato 5).** *Pedido pelo
+**Aplicação 2 — saque no ATM, com biometria simulada (ato 5).** *Pedido pelo
 usuário em 2026-12-04. Decisões dele: cartão + PIN + dedo (a biometria soma
-ao PIN, não o substitui); o caixa usa 3DES e PIN block formato 0, como a maior
-parte dos caixas do mercado.*
+ao PIN, não o substitui); o ATM usa 3DES e PIN block formato 0, como a maior
+parte dos ATMs do mercado.*
 
-O caixa é do próprio emissor ("on-us"): é onde o mercado oferece biometria.
+O ATM é do próprio emissor ("on-us"): é onde o mercado oferece biometria.
 O saque não passa pelo adquirente nem pela bandeira.
 
 ```
- CAIXA ELETRÔNICO ──▶ EMISSOR (autorizador) ──▶ SERVIDOR BIOMÉTRICO
+ ATM ──▶ EMISSOR (autorizador) ──▶ SERVIDOR BIOMÉTRICO
  teclado de PIN cifrado,  conta, saldo            base própria de
  leitor biométrico        │ M2 V6 A0 M0           templates cifrados
  (simulado), chip         ▼                       │ C2
@@ -909,14 +909,14 @@ O emissor e o servidor biométrico são clientes do HSM, cada um com os seus
 comandos. Na vida real podem ter HSMs separados; aqui dividem a placa, como
 no resto da fase.
 
-A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
+A compra mostra o modelo do terminal de loja (DUKPT); o ATM mostra o modelo
 **mestre/sessão**:
 
-1. **Cerimônia no caixa.** Dois custodiantes carregam a chave mestra do
+1. **Cerimônia no ATM.** Dois custodiantes carregam a chave mestra do
    terminal (TMK), 3DES, por componentes. No HSM ela é uma KEK
    (`comp-load --uso K0 --alg T2`).
 2. **Chaves de sessão.** O emissor gera a chave de PIN (TPK), a de MAC (TAK) e
-   a de dados (TEK), 3DES, e as manda ao caixa sob a TMK (`K4`, key block
+   a de dados (TEK), 3DES, e as manda ao ATM sob a TMK (`K4`, key block
    versão B).
 3. **Emissão.** Além do ato 2, o template biométrico de referência entra na
    base do **servidor biométrico**, cifrado pelo HSM (`C0`) sob uma chave de
@@ -924,14 +924,14 @@ A compra mostra o modelo do terminal de loja (DUKPT); o caixa mostra o modelo
    fica separada da base de contas: dado biométrico é dado sensível, com
    acesso restrito.
 4. **O saque.** O chip gera o ARQC. O teclado cifra o PIN em formato 0 sob a
-   TPK. O caixa cifra a captura biométrica sob a TEK, junto com o número da
+   TPK. O ATM cifra a captura biométrica sob a TEK, junto com o número da
    transação, e faz o MAC do pedido (retail MAC, TAK). O emissor confere o MAC
    (`M2`), o PIN pelo PVV (`V6`) e o ARQC com o ARPC (`A0`), e repassa a
    captura, ainda cifrada, ao servidor biométrico. O servidor biométrico
    decifra a captura e o template de referência (`C2`), compara e devolve só o
-   veredito. O emissor confere o saldo e debita. A resposta volta com MAC (`M0`), e o caixa entrega
+   veredito. O emissor confere o saldo e debita. A resposta volta com MAC (`M0`), e o ATM entrega
    as notas.
-5. **Estorno.** Se a entrega das notas falha depois da autorização, o caixa
+5. **Estorno.** Se a entrega das notas falha depois da autorização, o ATM
    manda um estorno, e o emissor devolve o valor à conta.
 
 A biometria é só simulada: nenhum hardware e nenhum dado biométrico real. O
@@ -952,7 +952,7 @@ Cenários de recusa do ato 5: biometria não OK com PIN certo, PIN errado,
 saldo insuficiente, MAC adulterado, captura antiga reenviada (o número da
 transação vai cifrado junto) e falha na entrega das notas (estorno).
 
-A conferir na etapa: o `V6` com a TPK do caixa direto, sem tradução. Comando
+A conferir na etapa: o `V6` com a TPK do ATM direto, sem tradução. Comando
 que faltar é achado registrado, e a decisão volta ao usuário.
 
 | Etapa | Conteúdo | Estimativa | Estado |
@@ -962,9 +962,9 @@ que faltar é achado registrado, e a decisão volta ao usuário.
 | 10.3 | aplicação 1: o fluxo da compra em linha de comando (ato 4), com a bandeira | 2 dias | `app/compra.py`, `adquirente.py`, `bandeira.py`, `mensagens.py`: compra aprovada e recusas 51/55/75 na placa (2026-12-05); achado: MAC DUKPT até 160 bytes. ✅ |
 | 10.4 | a página web (as duas aplicações) | 2 dias | `app/web.py` e `app/web/index.html`: a compra repetida passo a passo, mensagens por salto, chamadas ao HSM com campos, log pelo console; testada na placa com Chrome sem tela (2026-12-05). A aba do saque entra com a 10.6. ✅ |
 | 10.5 | cenários de recusa e ataque; capítulo no manual | 1 a 2 dias | `app/cenarios.py`: 9 cenários conferidos na placa (PIN errado, ARQC forjado, MAC adulterado, repetição, venda digitada, CVV2 errado, key block alterado, chave de PIN como dados), também na página; manual seção 54. Achados corrigidos por decisão do usuário: contador de KSN no adquirente, pedidos atendidos e contador de CVV2 no emissor; 13 de 13 cenários (2026-12-05). ✅ |
-| 10.6 | aplicação 2: saque no caixa eletrônico, com biometria simulada (ato 5), recusas e seção no manual | 2 a 3 dias | `app/saque.py`, `app/biometria.py`, `Emissor.saque()`/`estorno()`; V6 com a TPK do caixa sem tradução (nenhum comando faltou); 8 de 8 cenários na placa; aba na página; manual seção 55; TMK por componentes com os botões, 21 de 21 cenários (2026-12-05). ✅ |
+| 10.6 | aplicação 2: saque no ATM, com biometria simulada (ato 5), recusas e seção no manual | 2 a 3 dias | `app/saque.py`, `app/biometria.py`, `Emissor.saque()`/`estorno()`; V6 com a TPK do ATM sem tradução (nenhum comando faltou); 8 de 8 cenários na placa; aba na página; manual seção 55; TMK por componentes com os botões, 21 de 21 cenários (2026-12-05). ✅ |
 | fechamento | suíte completa e regressão | suíte completa sem `FAIL` em 23 h 03 (com os cortes novos do TRNG, firmware `0.9.4`); `regressao.py` PASS (23 passos, 540 s); inventário conferido e 21 de 21 cenários na placa. Falhas conhecidas ficam como estão, por decisão do usuário. ✅ Fase fechada em 2026-12-07 |
-| 10.7 | o concentrador dos caixas e a troca de zona (pedido do usuário, 2026-12-09, depois do fechamento) | 1 a 2 dias | comando ASCII novo `C8` (tradução de dados entre chaves, o claro fica no key store), firmware `0.9.5`, `tb_traduz`, `dados-confere`; `app/concentrador.py`: o PIN (`P0`, TPK → ZPK_CE), a captura (`C8`, TEK → ZEK_CE, e no emissor ZEK_CE → ZEK_EB) e o MAC mudam de zona em cada salto; manual seção 55.3. Simulação PASS; na placa `build` CONFERE, `regressao.py` PASS (24 passos, 492 s), 21 de 21 cenários (2026-12-09). ✅ |
+| 10.7 | o concentrador dos ATMs e a troca de zona (pedido do usuário, 2026-12-09, depois do fechamento) | 1 a 2 dias | comando ASCII novo `C8` (tradução de dados entre chaves, o claro fica no key store), firmware `0.9.5`, `tb_traduz`, `dados-confere`; `app/concentrador.py`: o PIN (`P0`, TPK → ZPK_CE), a captura (`C8`, TEK → ZEK_CE, e no emissor ZEK_CE → ZEK_EB) e o MAC mudam de zona em cada salto; manual seção 55.3. Simulação PASS; na placa `build` CONFERE, `regressao.py` PASS (24 passos, 492 s), 21 de 21 cenários (2026-12-09). ✅ |
 
 ⚠ **Nenhum PAN real, nunca**, pela mesma razão que nenhuma chave de
 produção. Gerar CVV ou PIN para um número de cartão que existe deixa de ser

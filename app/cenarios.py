@@ -4,7 +4,7 @@
     python3 app/cenarios.py                 # roda todos e confere
     python3 app/cenarios.py arqc_forjado    # só estes
 
-Os da compra estão aqui; os do saque no caixa (etapa 10.6), em saque.py,
+Os da compra estão aqui; os do saque no ATM (etapa 10.6), em saque.py,
 com nomes que começam por "saque_". Os dois grupos rodam juntos.
 
 Cada cenário diz o que muda, quem recusa, com que comando do HSM e com que

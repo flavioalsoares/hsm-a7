@@ -13,7 +13,7 @@ por igualdade (PIN, MAC), e aqui igualdade nunca acontece.
 O servidor biométrico é do emissor, com base e chaves próprias:
 - a base (app/dados/biometria.db) guarda o template de referência de cada
   conta cifrado sob a BIO_DEK (C0); a base de contas não tem template;
-- a captura sai do caixa cifrada sob a TEK do caixa, com o número da
+- a captura sai do ATM cifrada sob a TEK do ATM, com o número da
   transação dentro, e muda de zona duas vezes no caminho, sempre dentro do
   HSM (C8 no concentrador e no emissor, etapa 10.7). Chega aqui sob a
   ZEK_EB; o servidor a decifra (C2) e confere o número, o que recusa uma

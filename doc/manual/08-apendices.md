@@ -129,7 +129,7 @@ bit do expoente: um produto e um quadrado por bit. O tempo não revela o
 expoente. Não é o produto de Montgomery. Seção 30.
 
 **Estorno** — a mensagem que desfaz uma transação aprovada que não se
-completou (no caixa, o dispensador falhou). Aponta a transação original.
+completou (no ATM, o dispensador falhou). Aponta a transação original.
 
 **Exportabilidade** — campo do cabeçalho do key block que diz se a chave
 pode sair do equipamento: `N` nunca, `E` só em key block sob uma KEK, `S`
@@ -208,7 +208,7 @@ hierarquia. Nunca sai, nem embrulhada.
 **Luhn** — o dígito verificador do PAN: pega erro de digitação, não fraude.
 Seção 52.1.
 
-**Mestre/sessão** — modelo de chaves de caixa e de terminal: uma chave mestra
+**Mestre/sessão** — modelo de chaves de ATM e de terminal: uma chave mestra
 (TMK) por componentes, e chaves de sessão trocadas sob ela. O outro modelo
 é o DUKPT.
 
@@ -322,9 +322,9 @@ cifrando. Chave de **comprimento duplo** (16 bytes) ou **triplo** (24
 bytes). Legado, e ainda o algoritmo dominante em pagamentos. Seção 39.
 
 **TAK** — *Terminal Authentication Key*. A chave de MAC das mensagens de um
-caixa, no modelo mestre/sessão.
+ATM, no modelo mestre/sessão.
 
-**TEK** — *Terminal Encryption Key*. A chave de dados de um caixa; aqui, cifra a
+**TEK** — *Terminal Encryption Key*. A chave de dados de um ATM; aqui, cifra a
 captura biométrica.
 
 **Template biométrico** — a referência guardada de uma característica
@@ -335,7 +335,7 @@ secretos: sem desvio e sem acesso à memória pelo valor do segredo.
 Seções 16.1 e 46.1.
 
 **TMK** — *Terminal Master Key*. A chave mestra de um equipamento, carregada
-por componentes; transporta as chaves de sessão. Aqui, a TMK_CX1 do caixa
+por componentes; transporta as chaves de sessão. Aqui, a TMK_CX1 do ATM
 (TPK, TAK, TEK) e a TMK_AG do PIN pad da agência (TPK).
 
 **TPK** — *Terminal PIN Key*. A chave de PIN de um equipamento, aqui a do
@@ -2018,8 +2018,8 @@ em cada salto, com o que viaja cifrado, e no fim lista as chamadas ao HSM.
 
 Devolve 0 quando a compra é aprovada e 1 quando é recusada.
 
-**`app/saque.py`** — o saque no caixa do emissor, com biometria simulada
-(seção 55). O pedido passa pelo concentrador dos caixas
+**`app/saque.py`** — o saque no ATM do emissor, com biometria simulada
+(seção 55). O pedido passa pelo concentrador dos ATMs
 (`app/concentrador.py`), que troca a zona do PIN, da captura e do MAC.
 
 | Forma | O que faz |
@@ -2034,7 +2034,7 @@ python3 app/saque.py --cartao 9010 --valor 20
 # ...
 #   biometria: nota 72.3, limiar 55: confere
 #   chip: ARPC confere: a resposta veio do emissor
-#   caixa: entrega 2 notas de R$ 10
+#   ATM: entrega 2 notas de R$ 10
 # == 00: APROVADA
 ```
 

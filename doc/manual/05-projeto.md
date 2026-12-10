@@ -1197,7 +1197,7 @@ comparam cada resultado com uma implementação de fora da placa.
 
 Quando os dados passam de uma zona para outra, o `C8` os traduz: entram
 cifrados sob uma chave e saem sob outra, e o claro não sai do HSM. É o que o
-concentrador dos caixas e o emissor fazem com a captura biométrica (seção
+concentrador dos ATMs e o emissor fazem com a captura biométrica (seção
 55.3). `dados-confere` o compara com uma implementação de fora da placa.
 
 #### Assinatura: `R0`, `R2`, `R4`, `E0`, `E2`, `E4`

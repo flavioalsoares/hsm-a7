@@ -306,19 +306,19 @@ Os dois são do lado das instituições (Python), não do HSM.
 Os cenários passaram de 9 para 13: repetição no terminal e dentro da rede,
 com chip e digitada, e CVV2 por tentativa. Na placa: **13 de 13 conferem**.
 
-## Etapa 10.6 — saque no caixa, com biometria simulada (ato 5)
+## Etapa 10.6 — saque no ATM, com biometria simulada (ato 5)
 
-`app/saque.py` (o caixa e o saque), `app/biometria.py` (a simulação e o
+`app/saque.py` (o ATM e o saque), `app/biometria.py` (a simulação e o
 servidor biométrico), `Emissor.saque()` e `Emissor.estorno()`,
 `equipamentos.Caixa`. Manual, seção 55. Na página, a aba "Saque com
 biometria".
 
 - **Chaves** (inventário): TMK_CX1 por componentes; TPK_CX1, TAK_CX1 (uso
-  `M3`) e TEK_CX1 geradas e mandadas ao caixa sob a TMK (versão B); BIO_DEK
+  `M3`) e TEK_CX1 geradas e mandadas ao ATM sob a TMK (versão B); BIO_DEK
   na base biométrica. A TEK é mandada pelo emissor e guardada pelo servidor
   biométrico (`sob_de` no inventário). `cerimonia.py --so` refaz só algumas
   chaves.
-- **Conferido o que o plano deixou em aberto:** o `V6` aceita a TPK do caixa
+- **Conferido o que o plano deixou em aberto:** o `V6` aceita a TPK do ATM
   direto, sem tradução. Nenhum comando faltou.
 - **O MAC cobre o resumo SHA-256 da captura** (campo 63): a captura cifrada
   tem 144 caracteres, e o `M2` aceita até 160 bytes de dados.
@@ -336,14 +336,14 @@ biometria".
 
 ### Resultado (2026-12-05, firmware `0.9.3`)
 
-Com as chaves do caixa em laboratório (TMK sem botões):
+Com as chaves do ATM em laboratório (TMK sem botões):
 
 ```
 PASS saque normal                  00   M2 M0 A0 V6 C2 C2 A0 M0
 PASS biometria não confere         05   nota abaixo do limiar
-PASS PIN errado no caixa           55   V6=01, sem biometria
+PASS PIN errado no ATM           55   V6=01, sem biometria
 PASS saldo insuficiente            51
-PASS MAC adulterado no caixa       63   M2=01
+PASS MAC adulterado no ATM       63   M2=01
 PASS captura antiga reenviada      05   o nº da transação não confere
 PASS falha na entrega das notas    00   estorno 00, saldo de volta
 PASS biometria por tentativa       62
@@ -390,14 +390,14 @@ como estão, registradas e sem conserto:
 As ideias em `doc/ideia-*.md` ficam para depois, talvez, e só entram por
 decisão do usuário.
 
-## Etapa 10.7 — o concentrador dos caixas e a troca de zona (2026-12-09)
+## Etapa 10.7 — o concentrador dos ATMs e a troca de zona (2026-12-09)
 
 Pedido do usuário, depois do fechamento: ver as chaves de zona no saque,
 "tanto para a biometria quanto para o PIN", com os pontos onde a informação
 é aberta e cifrada de novo para a zona seguinte. A pergunta era se isso é
 possível com um HSM só. É: a zona é definida pela chave, e não pela caixa.
 
-Decisões do usuário (2026-12-09): fazer o concentrador dos caixas, e criar
+Decisões do usuário (2026-12-09): fazer o concentrador dos ATMs, e criar
 o comando de tradução de dados, "mais correto e mais próximo do real".
 
 ### O comando `C8`
@@ -431,7 +431,7 @@ Checklist do comando:
 ### O concentrador
 
 `app/concentrador.py`. O concentrador é do emissor e divide a LMK com ele.
-Ele guarda as chaves de sessão do caixa (TPK, TAK e TEK passaram do emissor
+Ele guarda as chaves de sessão do ATM (TPK, TAK e TEK passaram do emissor
 e do servidor biométrico para ele) e as de zona com o emissor. As quatro
 chaves de zona (ZPK_CE, ZAK_CE, ZEK_CE e ZEK_EB) nascem no HSM (`K0`) e o
 mesmo key block fica com os dois lados: `cerimonia.py` passou a guardar a
@@ -439,7 +439,7 @@ chave gerada para todos os donos, e tira do arquivo de cada instituição as
 chaves que o inventário não dá mais a ela.
 
 A ZEK_EB é AES, e as outras são 3DES: o emissor traduz do 3DES para o AES.
-Por isso o caixa completa a captura até múltiplo de 16 bytes (era 8).
+Por isso o ATM completa a captura até múltiplo de 16 bytes (era 8).
 
 A página ganhou a caixa do concentrador e as três zonas. `hsm.Host` ganhou
 o campo `para`, que diz para que serve um pedido quando o comando e a chave
@@ -456,10 +456,10 @@ não bastam (o concentrador faz `M2` e `M0` com a TAK e com a ZAK_CE, as duas
   (KCV `909558`, `OPERATIONAL`). `regressao.py` PASS, 24 passos em 492 s;
   `dados-confere` em 4,4 s.
 - `cerimonia.py --so ...`: as sete chaves sem botões. A TPK, a TAK e a TEK
-  novas foram ao caixa sob a TMK_CX1, e as antigas saíram do emissor e do
+  novas foram ao ATM sob a TMK_CX1, e as antigas saíram do emissor e do
   servidor biométrico.
 - `cenarios.py`: 21 de 21. No saque normal, 15 chamadas ao HSM, com os dois
   `C8`. O `C8` levou 150 ms na placa.
-- A página (`/api/saque`) mostra o caminho caixa → concentrador → emissor →
+- A página (`/api/saque`) mostra o caminho ATM → concentrador → emissor →
   biometria e o propósito de cada `M2`/`M0` do concentrador.
 

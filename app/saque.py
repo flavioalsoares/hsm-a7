@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fase 10, etapa 10.6: saque no caixa eletrônico do emissor, com cartão,
+"""Fase 10, etapa 10.6: saque no ATM do emissor, com cartão,
 PIN e biometria simulada (ato 5).
 
 Uso:
@@ -8,13 +8,13 @@ Uso:
     python3 app/saque.py --cartao 9010 --valor 20
     python3 app/saque.py --cartao 9010 --valor 20 --cenario bio_nao_ok
 
-O caminho, sem adquirente nem bandeira (o caixa é do emissor), pelo
-concentrador dos caixas (etapa 10.7):
+O caminho, sem adquirente nem bandeira (o ATM é do emissor), pelo
+concentrador dos ATMs (etapa 10.7):
 
-    caixa CX1 --0200--> concentrador --0200--> emissor --BIO1--> biometria
+    ATM CX1 --0200--> concentrador --0200--> emissor --BIO1--> biometria
               <-0210--               <-0210--          <-BIO2--
 
-No caixa: o chip calcula o ARQC; o teclado cifra o PIN em formato 0 sob a
+No ATM: o chip calcula o ARQC; o teclado cifra o PIN em formato 0 sob a
 TPK; o leitor lê o dedo, e a captura vai cifrada sob a TEK com o número da
 transação dentro; o pedido leva retail MAC sob a TAK. No concentrador: M2
 (TAK), P0 (TPK -> ZPK_CE), C8 (TEK -> ZEK_CE) e M0 (ZAK_CE). No emissor: M2
@@ -22,7 +22,7 @@ transação dentro; o pedido leva retail MAC sob a TAK. No concentrador: M2
 o ARPC (A0) e o MAC da resposta (M0, ZAK_CE). No servidor biométrico: C2 da
 captura (ZEK_EB) e do template de referência (BIO_DEK), a nota e o
 veredito. Na volta, o concentrador confere o MAC do emissor e faz o do
-caixa. Se o dispensador falha depois da aprovação, o caixa manda o estorno
+ATM. Se o dispensador falha depois da aprovação, o ATM manda o estorno
 (0400), pelo mesmo caminho.
 """
 
@@ -56,7 +56,7 @@ CENARIOS = {
         "o servidor biométrico: a nota fica abaixo do limiar",
         ("C2", 0), "05"),
     "saque_pin_errado": (
-        "PIN errado no caixa",
+        "PIN errado no ATM",
         "O dedo do titular, com o PIN errado.",
         "o emissor, no V6, com a ZPK_CE; a biometria nem é consultada",
         ("V6", 1), "55"),
@@ -66,10 +66,10 @@ CENARIOS = {
         "o emissor, depois da biometria",
         ("C2", 0), "51"),
     "saque_mac_adulterado": (
-        "MAC adulterado no caixa",
-        "Alguém entre o caixa e o concentrador multiplica o valor por 10 "
+        "MAC adulterado no ATM",
+        "Alguém entre o ATM e o concentrador multiplica o valor por 10 "
         "depois do MAC.",
-        "o concentrador, no M2: o retail MAC do caixa não confere",
+        "o concentrador, no M2: o retail MAC do ATM não confere",
         ("M2", 1), "63"),
     "saque_captura_antiga": (
         "captura antiga reenviada",
@@ -79,14 +79,14 @@ CENARIOS = {
         ("C2", 0), "05"),
     "saque_falha_entrega": (
         "falha na entrega das notas",
-        "O saque é aprovado, mas o dispensador falha. O caixa manda o "
+        "O saque é aprovado, mas o dispensador falha. O ATM manda o "
         "estorno, e o emissor devolve o valor.",
         "ninguém recusa; o saldo volta ao que era",
         ("M2", 0), "00"),
     "saque_bio_tentativas": (
         "biometria por tentativa",
         "Três dedos errados seguidos, e depois o do titular.",
-        "o emissor: depois de três biometrias recusadas, o saque no caixa "
+        "o emissor: depois de três biometrias recusadas, o saque no ATM "
         "fica bloqueado no cartão",
         ("C2", 0), "62"),
 }
@@ -128,7 +128,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
     conc = Concentrador(hsm.host(quem="concentrador"), log)
     bio = ServidorBiometrico(log=log)
 
-    log("== caixa %s do emissor: saque de R$ %.2f, cartão **** %s"
+    log("== ATM %s do emissor: saque de R$ %.2f, cartão **** %s"
         % (cx.NOME, centavos / 100, pan[-4:]))
     stan = cx.proximo_stan()
     hoje = datetime.date.today()
@@ -138,7 +138,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
     log("  chip: ATC %d, ARQC %s" % (int.from_bytes(atc, "big"),
                                      arqc.hex().upper()))
     pb = cx.pin_block(pin, pan)
-    log("  caixa: PIN digitado -> PIN block formato 0 sob a TPK")
+    log("  ATM: PIN digitado -> PIN block formato 0 sob a TPK")
 
     if cenario == "saque_bio_nao_ok":
         dono = "outra pessoa"
@@ -150,7 +150,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
         cap = biometria.captura(biometria.template(cartao["nome"]),
                                 qualidade=q)
     iv, cif = cx.cifra_captura(stan, cap)
-    log("  caixa: lê o dedo (%s) e cifra a captura sob a TEK, com o número "
+    log("  ATM: lê o dedo (%s) e cifra a captura sob a TEK, com o número "
         "da transação %s dentro" % (dono, stan))
     campo63 = "%s:%s" % (iv.hex().upper(), cif.hex().upper())
     if captura_63:
@@ -166,7 +166,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
                                arqc.hex().upper()),
            "63": campo63}
     msg["64"] = cx.mac(codifica(msg)).hex().upper()
-    mostra(msg, "caixa -> concentrador", log)
+    mostra(msg, "ATM -> concentrador", log)
     if cenario == "saque_mac_adulterado":
         msg["4"] = "%012d" % (centavos * 10)
         log("  atacante: no caminho, muda o valor de R$ %.2f para R$ %.2f"
@@ -176,7 +176,7 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
 
     codigo = resp["39"]
     mac_ok = cx.mac(codifica(resp)).hex().upper() == resp["64"]
-    log("  caixa: MAC da resposta %s" % ("confere" if mac_ok
+    log("  ATM: MAC da resposta %s" % ("confere" if mac_ok
                                          else "NÃO confere"))
     if not mac_ok:
         codigo = "63"
@@ -193,22 +193,22 @@ def saque(final4, centavos, pin=None, log=print, cenario=None,
 
     estorno = None
     if codigo == "00" and cenario == "saque_falha_entrega":
-        log("  caixa: o dispensador falhou; nenhuma nota saiu. Manda o "
+        log("  ATM: o dispensador falhou; nenhuma nota saiu. Manda o "
             "estorno")
         est = {"mti": "0400", "2": pan, "4": msg["4"],
                "11": cx.proximo_stan(), "13": msg["13"], "41": cx.NOME,
                "90": "%s:%s" % (stan, msg["13"])}
         est["64"] = cx.mac(codifica(est)).hex().upper()
-        mostra(est, "caixa -> concentrador", log)
+        mostra(est, "ATM -> concentrador", log)
         r = conc.estorno(est, emissor)
         ok = cx.mac(codifica(r)).hex().upper() == r["64"]
-        log("  caixa: MAC da resposta do estorno %s"
+        log("  ATM: MAC da resposta do estorno %s"
             % ("confere" if ok else "NÃO confere"))
         estorno = r["39"] if ok else "63"
         log("== estorno: %s: %s" % (estorno,
                                     RESPOSTAS.get(estorno, "?").upper()))
     elif codigo == "00":
-        log("  caixa: entrega %d notas de R$ 10" % (centavos // 1000))
+        log("  ATM: entrega %d notas de R$ 10" % (centavos // 1000))
     log("== %s: %s" % (codigo, RESPOSTAS.get(codigo, "?").upper()))
     return {"codigo": codigo, "estorno": estorno, "63": msg["63"]}
 
@@ -260,7 +260,7 @@ def roda(nome, log=print, cartao="9010", valor=2000):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="saque no caixa (fase 10, ato 5)")
+    ap = argparse.ArgumentParser(description="saque no ATM (fase 10, ato 5)")
     ap.add_argument("acao", nargs="?", choices=["cadastra"])
     ap.add_argument("--cartao", help="os 4 últimos dígitos do cartão")
     ap.add_argument("--valor", help="em reais, múltiplo de 10")

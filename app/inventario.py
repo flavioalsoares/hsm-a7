@@ -34,8 +34,8 @@ EMISSOR = "emissor"
 # O servidor biométrico é do emissor, com base e chaves próprias (etapa
 # 10.6): dado biométrico fica separado da base de contas.
 BIOMETRIA = "biometria"
-# O concentrador dos caixas é do emissor (etapa 10.7): a rede que liga os
-# caixas ao autorizador. Ele guarda as chaves do caixa e troca a zona do PIN,
+# O concentrador dos ATMs é do emissor (etapa 10.7): a rede que liga os
+# ATMs ao autorizador. Ele guarda as chaves do ATM e troca a zona do PIN,
 # da captura e do MAC no meio do caminho.
 CONCENTRADOR = "concentrador"
 INSTITUICOES = (ADQUIRENTE, BANDEIRA, EMISSOR, BIOMETRIA, CONCENTRADOR)
@@ -100,30 +100,30 @@ CHAVES = [
     dict(nome="DEK_BASE", origem="gerada", donos=(EMISSOR,),
          uso="D0", alg="", modo="B", exp="N",
          para="cifra o PAN na base de cartões do emissor (C0, C2)"),
-    # -- o caixa eletrônico do emissor (ato 5, etapa 10.6) ----------------
-    # Modelo mestre/sessão: a TMK chega ao caixa por componentes; as chaves
+    # -- o ATM do emissor (ato 5, etapa 10.6) ----------------
+    # Modelo mestre/sessão: a TMK chega ao ATM por componentes; as chaves
     # de sessão chegam sob a TMK (K4, key block versão B).
     dict(nome="TMK_CX1", origem="componentes", donos=(EMISSOR,),
          uso="K0", alg="T2", modo="E", exp="E",
-         para="chave mestra do caixa CX1: transporta a TPK, a TAK e a TEK; "
-              "o caixa recebe os mesmos componentes"),
-    # Desde a etapa 10.7 as chaves de sessão do caixa ficam no concentrador,
-    # que fala com o caixa. Quem as manda ao caixa continua sendo o emissor,
+         para="chave mestra do ATM CX1: transporta a TPK, a TAK e a TEK; "
+              "o ATM recebe os mesmos componentes"),
+    # Desde a etapa 10.7 as chaves de sessão do ATM ficam no concentrador,
+    # que fala com o ATM. Quem as manda ao ATM continua sendo o emissor,
     # dono da TMK (sob_de).
     dict(nome="TPK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
          sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="P0", alg="T2", modo="B", exp="E",
-         para="PIN digitado no teclado do caixa; o concentrador o traduz "
+         para="PIN digitado no teclado do ATM; o concentrador o traduz "
               "para a ZPK_CE (P0)"),
     dict(nome="TAK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
          sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="M3", alg="T2", modo="C", exp="E",
-         para="retail MAC entre o caixa e o concentrador (M2 no pedido, M0 "
+         para="retail MAC entre o ATM e o concentrador (M2 no pedido, M0 "
               "na resposta)"),
     dict(nome="TEK_CX1", origem="equipamento", donos=(CONCENTRADOR,),
          sob="TMK_CX1", sob_de=EMISSOR, equipamento="caixa",
          uso="D0", alg="T2", modo="B", exp="E",
-         para="cifra a captura biométrica no caixa; o concentrador a traduz "
+         para="cifra a captura biométrica no ATM; o concentrador a traduz "
               "para a ZEK_CE (C8)"),
     # -- as zonas do saque (etapa 10.7) ------------------------------------
     # Geradas no HSM e guardadas pelos dois lados: o concentrador e o

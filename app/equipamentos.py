@@ -122,13 +122,13 @@ class Terminal:
 
 
 class Caixa:
-    """O caixa eletrônico CX1 do emissor: teclado de PIN cifrado, leitor
+    """O ATM CX1 do emissor: teclado de PIN cifrado, leitor
     biométrico (simulado), leitor de chip e o dispensador de notas.
 
     Modelo mestre/sessão: a TMK chegou por componentes; a TPK, a TAK e a TEK
     chegaram sob a TMK (K4, versão B). Todas 3DES, como a maior parte dos
-    caixas do mercado. O arquivo app/dados/caixa.json faz o papel da memória
-    segura do caixa."""
+    ATMs do mercado. O arquivo app/dados/caixa.json faz o papel da memória
+    segura do ATM."""
 
     NOME = "CX1"
 

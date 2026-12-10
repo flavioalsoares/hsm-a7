@@ -48,8 +48,8 @@ SERVICO = "201"       # 2 = internacional com chip; 0 = autorização normal;
 PVKI = "1"
 MAX_PIN_ERRADO = 3
 MAX_CVV2_ERRADO = 3      # depois disso, venda digitada só com desbloqueio
-MAX_BIO_ERRADO = 3       # depois disso, saque no caixa só com desbloqueio
-CEDULA = 1000            # o caixa entrega notas de R$ 10
+MAX_BIO_ERRADO = 3       # depois disso, saque no ATM só com desbloqueio
+CEDULA = 1000            # o ATM entrega notas de R$ 10
 RMAC = (1, 8)            # retail MAC: preenchimento 1, 8 bytes
 
 ESQUEMA = """
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS cartoes (
 );
 -- Pedidos já atendidos: terminal, número da transação e data. Um pedido
 -- repetido é recusado (94), com ou sem chip.
--- Saques aprovados no caixa do emissor, para o estorno (etapa 10.6).
+-- Saques aprovados no ATM do emissor, para o estorno (etapa 10.6).
 CREATE TABLE IF NOT EXISTS saques (
     terminal   TEXT NOT NULL,
     stan       TEXT NOT NULL,
@@ -333,10 +333,10 @@ class Emissor:
                               atc, arqc, dados, "1", codigo.encode())  # A0
         return fim(codigo, arpc)
 
-    # -- o caixa eletrônico do emissor (ato 5, etapa 10.6) ---------------------
+    # -- o ATM do emissor (ato 5, etapa 10.6) ---------------------
     def saque(self, msg, bio, log=print):
-        """Pedido 0200 de saque (campo 3 = 010000) do caixa CX1, pelo
-        concentrador dos caixas, sem adquirente nem bandeira: o caixa é do
+        """Pedido 0200 de saque (campo 3 = 010000) do ATM CX1, pelo
+        concentrador dos ATMs, sem adquirente nem bandeira: o ATM é do
         emissor ("on-us").
 
         A ordem: MAC do concentrador (M2, ZAK_CE), cartão (M0), bloqueios,
@@ -378,7 +378,7 @@ class Emissor:
             log("  emissor: o cartão está bloqueado (PIN errado)")
             return fim("75")
         if c["bio_errado"] >= MAX_BIO_ERRADO:
-            log("  emissor: %d biometrias recusadas: saque no caixa "
+            log("  emissor: %d biometrias recusadas: saque no ATM "
                 "bloqueado neste cartão" % c["bio_errado"])
             return fim("62")
         hoje = datetime.date.today()
@@ -386,7 +386,7 @@ class Emissor:
             return fim("54")
         valor = int(msg["4"])
         if valor <= 0 or valor % CEDULA:
-            log("  emissor: o caixa só entrega múltiplos de R$ %d"
+            log("  emissor: o ATM só entrega múltiplos de R$ %d"
                 % (CEDULA // 100))
             return fim("13")
 
@@ -468,7 +468,7 @@ class Emissor:
         return com_arpc(codigo)
 
     def estorno(self, msg, log=print):
-        """Estorno 0400 do caixa, pelo concentrador: a entrega das notas falhou depois da
+        """Estorno 0400 do ATM, pelo concentrador: a entrega das notas falhou depois da
         autorização. O emissor devolve o valor à conta. Um estorno repetido
         responde 00 e não devolve de novo."""
         resp = {"mti": "0410", "11": msg["11"], "41": msg["41"]}
