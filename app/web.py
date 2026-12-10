@@ -10,10 +10,11 @@ página no momento em que acontece, e o programa espera a pausa escolhida na
 página antes do passo seguinte: a chamada ao HSM acontece quando a página a
 mostra.
 
-Um pedido por vez: o servidor não tem threads, porque o HSM atende uma
-conexão por vez. Dois navegadores fazem fila aqui, como as instituições
-fazem fila na placa. Com pausa, a fila inclui a pausa: durante uma
-transação, a página não atualiza cartões nem log.
+Um pedido por vez: o HSM atende uma conexão por vez, e dois navegadores
+fazem fila aqui, como as instituições fazem fila na placa. A fila é a trava
+`TRAVA`. Com pausa, a fila inclui a pausa: durante uma transação, a página
+não atualiza cartões nem log. Só a página em si e o botão pausar/continuar
+(`/api/pausa`) passam fora da fila; por isso o servidor tem threads.
 
 O log de auditoria vem pelo CONSOLE (UART). Não ler o log durante uma
 cerimônia: o console é uma serial só, e as respostas se misturam.
@@ -24,8 +25,9 @@ import json
 import os
 import struct
 import sys
+import threading
 import traceback
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import biometria
 import cenarios
@@ -37,6 +39,9 @@ import trilha
 from emissor import Emissor
 from hsm import hsmtool
 from mensagens import CIFRADOS, MAC_CAMPOS, RESPOSTAS
+
+# A fila: tudo o que toca a placa ou as bases passa por aqui, um por vez.
+TRAVA = threading.Lock()
 
 PAGINA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -120,6 +125,24 @@ class Pagina(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
+        if self.path == "/":
+            self._arquivo("index.html", "text/html; charset=utf-8")
+        elif self.path == "/api/pausa":
+            self._json({"pausado": not trilha.SEGUE.is_set()})
+        else:
+            with TRAVA:
+                self._get()
+
+    def do_POST(self):
+        if self.path == "/api/pausa":
+            pausado = bool(self._corpo().get("pausado"))
+            trilha.pausa(pausado)
+            self._json({"pausado": pausado})
+        else:
+            with TRAVA:
+                self._post()
+
+    def _get(self):
         try:
             if self.path == "/":
                 self._arquivo("index.html", "text/html; charset=utf-8")
@@ -165,8 +188,19 @@ class Pagina(BaseHTTPRequestHandler):
                              + b"\n")
             self.wfile.flush()
 
+        def evento(ev):
+            # A página fechou no meio: a transação termina sem pausa, em
+            # vez de parar entre duas instituições.
+            try:
+                linha({"evento": ev})
+            except (BrokenPipeError, ConnectionResetError):
+                trilha.SAIDA = None
+                trilha.PAUSA = 0.0
+                trilha.pausa(False)
+
         trilha.limpa()
-        trilha.SAIDA = lambda ev: linha({"evento": ev})
+        trilha.SAIDA = evento
+        trilha.pausa(False)
         trilha.PAUSA = min(max(int(pausa_ms or 0), 0), 5000) / 1000
         try:
             linha({"fim": roda()})
@@ -178,8 +212,9 @@ class Pagina(BaseHTTPRequestHandler):
         finally:
             trilha.SAIDA = None
             trilha.PAUSA = 0.0
+            trilha.pausa(False)
 
-    def do_POST(self):
+    def _post(self):
         try:
             d = self._corpo()
             if self.path == "/api/compra":
@@ -248,7 +283,7 @@ def main(argv=None):
     ap.add_argument("--porta", type=int, default=8010)
     a = ap.parse_args(argv)
     print("http://127.0.0.1:%d  (Ctrl-C para parar)" % a.porta)
-    HTTPServer(("127.0.0.1", a.porta), Pagina).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", a.porta), Pagina).serve_forever()
 
 
 if __name__ == "__main__":

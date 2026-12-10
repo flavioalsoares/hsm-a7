@@ -236,9 +236,14 @@ apêndice F.8.
   antes do passo seguinte (`trilha.PAUSA`; uma nota, a metade). A conexão com
   o HSM já fechou quando a pausa começa: o prazo de 60 s da porta host não
   conta. O padrão é 1 s. Com 2 s, um saque leva cerca de 65 s, e as
-  chamadas ao HSM ficam cerca de 3 s uma da outra.
-- **Um pedido por vez.** O servidor não tem threads: dois navegadores fazem
-  fila, como as instituições na placa.
+  chamadas ao HSM ficam cerca de 3 s uma da outra. O botão pausar/continuar
+  (`/api/pausa`, `trilha.SEGUE`) segura o programa no próximo evento; uma
+  chamada ao HSM em curso termina antes. Se a página fecha pausada, ela
+  solta o programa (`sendBeacon`), e a transação termina sem pausa.
+- **Um pedido por vez.** Uma trava (`TRAVA`) põe em fila tudo o que toca a
+  placa ou as bases: dois navegadores fazem fila, como as instituições na
+  placa. Só a página e o `/api/pausa` passam fora da fila; por isso o
+  servidor tem threads (`ThreadingHTTPServer`).
 - **Log de auditoria pelo console.** `hsmtool.audit_decodifica()` foi
   separada de `cmd_audit()`, e a página usa a mesma função. O log não sabe
   qual instituição chamou: registra o IP, e as três saem do mesmo PC.

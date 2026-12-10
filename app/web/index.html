@@ -14,6 +14,9 @@ header h1 { font-size:17px; margin:0; font-weight:600; }
 .abas button { background:none; border:0; color:#b8c4d0; font-size:14px; padding:6px 10px; cursor:pointer; border-bottom:2px solid transparent; }
 .abas button.ativa { color:#fff; border-color:#fff; }
 .abas button:disabled { cursor:default; opacity:.55; }
+#pausa { margin-left:auto; min-width:120px; padding:5px 14px; background:#fff; color:var(--tinta); border:0; border-radius:4px; font:600 14px system-ui, sans-serif; cursor:pointer; }
+#pausa.pausado { background:var(--amarelo); }
+#pausa:disabled { background:#3a4654; color:#8a96a3; cursor:default; }
 main { display:grid; grid-template-columns:290px 1fr; gap:12px; padding:10px 12px; }
 .cartao { background:#fff; border:1px solid var(--linha); border-radius:6px; padding:12px 14px; }
 .cartao h2 { font-size:14px; margin:0 0 8px; text-transform:uppercase; letter-spacing:.04em; color:var(--cinza); }
@@ -22,7 +25,9 @@ select, input { width:100%; padding:6px 8px; border:1px solid var(--linha); bord
 input[type=checkbox] { width:auto; }
 button.acao { margin-top:12px; width:100%; padding:9px; background:var(--azul); color:#fff; border:0; border-radius:4px; font-size:15px; cursor:pointer; }
 button.acao:disabled { background:var(--cinza); cursor:wait; }
-button.sec { margin-top:8px; padding:5px 10px; background:#fff; border:1px solid var(--linha); border-radius:4px; cursor:pointer; }
+button.sec { display:block; margin:8px auto 0; padding:5px 14px; background:#fff; color:var(--vermelho); border:1px solid var(--vermelho); border-radius:4px; font-size:13px; cursor:pointer; }
+button.sec:hover { background:#fbe9e7; }
+button.sec.oculto { display:none; }
 .info { font-size:12px; color:var(--cinza); margin-top:6px; }
 .bloq { color:var(--vermelho); font-weight:600; }
 #resultado { margin-top:12px; padding:10px; border-radius:4px; font-weight:600; text-align:center; display:none; }
@@ -82,6 +87,7 @@ tr.mudou td.v { background:#fff6d6; }
     <button class="ativa" id="aba-compra">Compra</button>
     <button id="aba-saque">Saque com biometria</button>
   </nav>
+  <button id="pausa" disabled title="Para a transação no próximo passo; a chamada ao HSM em curso termina antes">⏸ Pausar</button>
 </header>
 
 <main>
@@ -117,7 +123,7 @@ tr.mudou td.v { background:#fff6d6; }
       <option value="0">sem pausa (a velocidade da placa)</option>
     </select>
     <button class="acao" id="comprar">Comprar</button>
-    <button class="sec oculto" id="desbloq">Desbloquear o cartão (retaguarda do emissor)</button>
+    <button class="sec oculto" id="desbloq" title="Zera os bloqueios e os contadores de erro na base do emissor (retaguarda do banco); não usa o HSM">Desbloquear cartão</button>
     <div id="resultado"></div>
   </div>
 
@@ -234,7 +240,7 @@ tr.mudou td.v { background:#fff6d6; }
     </svg>
     <div class="info" id="nota-onus" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
     <div id="passo">&nbsp;</div>
-    <div class="aviso">Cada passo aparece no momento em que acontece na placa, com os valores reais da mensagem e da chamada ao HSM. Depois de cada passo, os programas esperam a pausa escolhida; uma nota espera a metade.</div>
+    <div class="aviso">Cada passo aparece no momento em que acontece na placa, com os valores reais da mensagem e da chamada ao HSM. Depois de cada passo, os programas esperam a pausa escolhida; uma nota espera a metade. O botão "Pausar", no alto, para a transação no próximo passo.</div>
   </div>
 
   <div class="duas">
@@ -368,7 +374,7 @@ function linhaHsm(ev, i) {
   tr.style.cursor = "pointer";
   tr.onclick = () => {
     $("hsmdet").innerHTML = `<b>${ev.comando}</b>, campos (${ev.campos.length} caracteres):<br><span class="v" style="font-family:monospace;word-break:break-all">${esc(ev.campos)}</span>`
-      + `<br><b>resposta:</b> <span style="font-family:monospace;word-break:break-all">${esc(ev.resposta) || "(só o código)"}</span>`;
+      + `<br><b>resposta:</b> <span style="font-family:monospace;word-break:break-all">${esc(ev.resposta) || semDados(ev.erro)}</span>`;
   };
   return tr;
 }
@@ -394,6 +400,13 @@ function paraQue(ev) {
 }
 // 00 e 01 são os dois vereditos de um comando de verificação (M4, V6, A0...):
 // 01 é "não confere", uma resposta válida, e não uma falha do HSM.
+// Resposta vazia: o HSM devolveu só o código. Nos comandos de conferir
+// (M2, V6, A0 sem ARPC...), 00 = confere e 01 = não confere.
+function semDados(e) {
+  return e === 0 || e === 1
+    ? "nenhum dado: só o código (00 = confere, 01 = não confere)"
+    : "nenhum dado: só o código de erro";
+}
 function textoCodigo(e) {
   if (e === null) return "?";
   const c = String(e).padStart(2, "0");
@@ -515,6 +528,21 @@ async function transacao(caminho, corpo) {
   return fim;
 }
 
+// Pausar/continuar: o servidor segura os programas no próximo passo.
+let PAUSADO = false;
+function mostraPausa() {
+  $("pausa").textContent = PAUSADO ? "▶ Continuar" : "⏸ Pausar";
+  $("pausa").classList.toggle("pausado", PAUSADO);
+}
+$("pausa").onclick = async () => {
+  PAUSADO = !PAUSADO; mostraPausa();
+  await api("/api/pausa", {pausado:PAUSADO});
+};
+// A página fechou pausada: solta o programa, para a transação terminar.
+addEventListener("pagehide", () => {
+  if (PAUSADO) navigator.sendBeacon("/api/pausa", new Blob([JSON.stringify({pausado:false})], {type:"application/json"}));
+});
+
 // ----------------------------------------------------------------- ações
 $("cartao").onchange = mostraCartao;
 $("pincerto").onchange = () => $("pin").classList.toggle("oculto", $("pincerto").checked);
@@ -525,6 +553,7 @@ $("comprar").onclick = async () => {
   if (pin !== null && !/^\d{4,12}$/.test(pin)) { alert("PIN: de 4 a 12 dígitos"); return; }
   b.disabled = true; b.textContent = "na placa…"; res.className = ""; res.textContent = "";
   limpaDesenho(); iniciaTrilha();
+  PAUSADO = false; mostraPausa(); $("pausa").disabled = false;
   $("passo").textContent = "A transação começou na placa.";
   try {
     const r = await transacao(MODO === "saque" ? "/api/saque" : "/api/compra",
@@ -540,6 +569,7 @@ $("comprar").onclick = async () => {
     res.className = "erro"; res.textContent = e.message;
   } finally {
     fimTrilha();
+    PAUSADO = false; mostraPausa(); $("pausa").disabled = true;
     b.disabled = false; b.textContent = MODO === "saque" ? "Sacar" : "Comprar";
     carregaCartoes();
   }

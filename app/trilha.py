@@ -10,6 +10,7 @@ Os campos de uma chamada ao HSM têm key blocks e PIN blocks: material
 EMBRULHADO, que pode atravessar a fronteira. Chave e PIN em claro nunca
 entram aqui."""
 
+import threading
 import time
 
 EVENTOS = []
@@ -22,6 +23,34 @@ EVENTOS = []
 SAIDA = None
 PAUSA = 0.0
 
+# O botão pausar/continuar da página. Limpo = pausado: o programa para no
+# próximo evento e espera. Uma chamada ao HSM em curso termina antes (leva
+# milissegundos, e a conexão fecha); a pausa cai entre duas chamadas.
+SEGUE = threading.Event()
+SEGUE.set()
+
+
+def pausa(pausado):
+    if pausado:
+        SEGUE.clear()
+    else:
+        SEGUE.set()
+
+
+def _espera(segundos):
+    """Espera `segundos` contados só enquanto não está pausado."""
+    fim = time.monotonic() + segundos
+    while True:
+        if not SEGUE.is_set():
+            antes = time.monotonic()
+            SEGUE.wait()
+            fim += time.monotonic() - antes
+        falta = fim - time.monotonic()
+        if falta <= 0:
+            return
+        SEGUE.wait()
+        time.sleep(min(falta, 0.1))
+
 
 def limpa():
     del EVENTOS[:]
@@ -32,10 +61,9 @@ def anota(tipo, **kw):
     EVENTOS.append(kw)
     if SAIDA is not None:
         SAIDA(kw)
-    if PAUSA:
         # Uma nota é texto curto: metade da pausa. Mensagem e chamada ao
-        # HSM: a pausa inteira.
-        time.sleep(PAUSA / 2 if tipo == "nota" else PAUSA)
+        # HSM: a pausa inteira. Pausado, espera o "continuar".
+        _espera(PAUSA / 2 if tipo == "nota" else PAUSA)
 
 
 def nota(texto):
