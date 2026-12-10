@@ -516,8 +516,11 @@ ARPC.
 ### 53.5 A compra na página
 
 `app/web.py` mostra a mesma compra numa página local
-(`http://127.0.0.1:8010`). A transação acontece inteira na placa primeiro;
-depois a página a repete passo a passo, com os valores reais:
+(`http://127.0.0.1:8010`). Cada passo aparece na página no momento em que
+acontece na placa, com os valores reais. Depois de cada passo, os programas
+das instituições esperam a pausa escolhida na página (3 s, 2 s, 1 s ou
+nenhuma; 1 s é o padrão, e uma nota espera a metade). Assim, a chamada ao HSM acontece quando a
+página a mostra, e uma pessoa consegue acompanhar. A página mostra:
 
 - o desenho da rede, com cada salto e cada chamada ao HSM acendendo;
 - a mensagem de cada salto, campo por campo, com o que viaja em claro, o que

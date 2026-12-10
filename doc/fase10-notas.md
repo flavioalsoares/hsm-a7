@@ -230,9 +230,13 @@ apêndice F.8.
 - **Como funciona.** O servidor (`http.server` da biblioteca padrão, sem
   dependência nova) roda o mesmo `compra.compra()` da linha de comando. A
   trilha (`app/trilha.py`) guarda cada mensagem, cada chamada ao HSM (com
-  campos e resposta) e cada nota, em ordem; a página a repete com animação.
-  A transação já terminou na placa quando a animação começa, e a página diz
-  isso.
+  campos e resposta) e cada nota, em ordem. Cada evento vai à página no
+  momento em que acontece (uma linha JSON por evento, `application/x-ndjson`,
+  sem `Content-Length`), e o programa espera a pausa escolhida na página
+  antes do passo seguinte (`trilha.PAUSA`; uma nota, a metade). A conexão com
+  o HSM já fechou quando a pausa começa: o prazo de 60 s da porta host não
+  conta. O padrão é 1 s. Com 2 s, um saque leva cerca de 65 s, e as
+  chamadas ao HSM ficam cerca de 3 s uma da outra.
 - **Um pedido por vez.** O servidor não tem threads: dois navegadores fazem
   fila, como as instituições na placa.
 - **Log de auditoria pelo console.** `hsmtool.audit_decodifica()` foi

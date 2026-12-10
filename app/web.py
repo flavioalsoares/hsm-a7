@@ -5,12 +5,15 @@
     python3 app/web.py --porta 8080
 
 O servidor só escuta em 127.0.0.1. Ele roda os mesmos programas da linha de
-comando (compra.py, emissor.py), e a página repete a trilha da transação
-passo a passo (trilha.py).
+comando (compra.py, emissor.py). Cada passo da transação (trilha.py) vai à
+página no momento em que acontece, e o programa espera a pausa escolhida na
+página antes do passo seguinte: a chamada ao HSM acontece quando a página a
+mostra.
 
 Um pedido por vez: o servidor não tem threads, porque o HSM atende uma
 conexão por vez. Dois navegadores fazem fila aqui, como as instituições
-fazem fila na placa.
+fazem fila na placa. Com pausa, a fila inclui a pausa: durante uma
+transação, a página não atualiza cartões nem log.
 
 O log de auditoria vem pelo CONSOLE (UART). Não ler o log durante uma
 cerimônia: o console é uma serial só, e as respostas se misturam.
@@ -144,48 +147,83 @@ class Pagina(BaseHTTPRequestHandler):
             traceback.print_exc()
             self._json({"erro": str(e)}, 500)
 
+    def _transacao(self, roda, pausa_ms):
+        """Roda a transação e manda cada evento à página no momento em que
+        ele acontece: uma linha JSON por evento (NDJSON), e por último uma
+        linha com o resultado ("fim") ou com o erro ("erro").
+
+        A resposta não tem Content-Length: em HTTP/1.0 o fim da conexão
+        marca o fim do corpo. O código 200 sai antes da transação; um erro
+        no meio vai na última linha."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def linha(obj):
+            self.wfile.write(json.dumps(obj, ensure_ascii=False).encode()
+                             + b"\n")
+            self.wfile.flush()
+
+        trilha.limpa()
+        trilha.SAIDA = lambda ev: linha({"evento": ev})
+        trilha.PAUSA = min(max(int(pausa_ms or 0), 0), 5000) / 1000
+        try:
+            linha({"fim": roda()})
+        except (BrokenPipeError, ConnectionResetError):
+            pass        # a página fechou; a transação parou no meio
+        except Exception as e:
+            traceback.print_exc()
+            linha({"erro": "%s: %s" % (type(e).__name__, e)})
+        finally:
+            trilha.SAIDA = None
+            trilha.PAUSA = 0.0
+
     def do_POST(self):
         try:
             d = self._corpo()
             if self.path == "/api/compra":
-                trilha.limpa()
                 centavos = int(round(float(d["valor"]) * 100))
                 if centavos <= 0:
                     raise ValueError("valor tem de ser positivo")
-                nome = d.get("cenario") or ""
-                if nome:
-                    ok, codigo, _ = cenarios.roda(nome, log=trilha.nota,
-                                                  cartao=d["cartao"],
-                                                  valor=centavos)
-                else:
-                    ok = None
-                    codigo = compra.compra(d["cartao"], centavos,
-                                           d.get("pin") or None,
-                                           log=trilha.nota)
-                self._json({"codigo": codigo,
+
+                def roda():
+                    nome = d.get("cenario") or ""
+                    if nome:
+                        ok, codigo, _ = cenarios.roda(nome, log=trilha.nota,
+                                                      cartao=d["cartao"],
+                                                      valor=centavos)
+                    else:
+                        ok = None
+                        codigo = compra.compra(d["cartao"], centavos,
+                                               d.get("pin") or None,
+                                               log=trilha.nota)
+                    return {"codigo": codigo,
                             "texto": RESPOSTAS.get(codigo, "?"),
-                            "conferiu": ok,
-                            "eventos": trilha.EVENTOS})
+                            "conferiu": ok}
+                self._transacao(roda, d.get("pausa"))
             elif self.path == "/api/saque":
-                trilha.limpa()
                 centavos = int(round(float(d["valor"]) * 100))
-                nome = d.get("cenario") or ""
-                estorno = None
-                if nome:
-                    ok, codigo, _ = saque.roda(nome, log=trilha.nota,
-                                               cartao=d["cartao"],
-                                               valor=centavos)
-                else:
-                    ok = None
-                    q = d.get("qualidade")
-                    r = saque.saque(d["cartao"], centavos,
-                                    d.get("pin") or None, log=trilha.nota,
-                                    qualidade=float(q) if q else None)
-                    codigo, estorno = r["codigo"], r["estorno"]
-                self._json({"codigo": codigo,
+
+                def roda():
+                    nome = d.get("cenario") or ""
+                    estorno = None
+                    if nome:
+                        ok, codigo, _ = saque.roda(nome, log=trilha.nota,
+                                                   cartao=d["cartao"],
+                                                   valor=centavos)
+                    else:
+                        ok = None
+                        q = d.get("qualidade")
+                        r = saque.saque(d["cartao"], centavos,
+                                        d.get("pin") or None,
+                                        log=trilha.nota,
+                                        qualidade=float(q) if q else None)
+                        codigo, estorno = r["codigo"], r["estorno"]
+                    return {"codigo": codigo,
                             "texto": RESPOSTAS.get(codigo, "?"),
-                            "conferiu": ok, "estorno": estorno,
-                            "eventos": trilha.EVENTOS})
+                            "conferiu": ok, "estorno": estorno}
+                self._transacao(roda, d.get("pausa"))
             elif self.path == "/api/desbloqueia":
                 e = Emissor()
                 e.db.execute("UPDATE cartoes SET bloqueado = 0, "
@@ -199,8 +237,7 @@ class Pagina(BaseHTTPRequestHandler):
                 self.send_error(404)
         except Exception as e:
             traceback.print_exc()
-            self._json({"erro": "%s: %s" % (type(e).__name__, e),
-                        "eventos": trilha.EVENTOS}, 500)
+            self._json({"erro": "%s: %s" % (type(e).__name__, e)}, 500)
 
     def log_message(self, fmt, *args):
         sys.stderr.write("web: %s\n" % (fmt % args))

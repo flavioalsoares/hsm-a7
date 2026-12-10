@@ -109,12 +109,12 @@ tr.mudou td.v { background:#fff6d6; }
     <label for="cenario">Cenário</label>
     <select id="cenario"><option value="">a compra, com os campos acima</option></select>
     <div class="info" id="infocen"></div>
-    <label for="veloc">Velocidade da repetição</label>
+    <label for="veloc">Pausa depois de cada passo</label>
     <select id="veloc">
-      <option value="1600">devagar</option>
-      <option value="800" selected>normal</option>
-      <option value="250">rápida</option>
-      <option value="0">sem animação</option>
+      <option value="3000">3 s, devagar</option>
+      <option value="2000">2 s, normal</option>
+      <option value="1000" selected>1 s, rápida</option>
+      <option value="0">sem pausa (a velocidade da placa)</option>
     </select>
     <button class="acao" id="comprar">Comprar</button>
     <button class="sec oculto" id="desbloq">Desbloquear o cartão (retaguarda do emissor)</button>
@@ -234,7 +234,7 @@ tr.mudou td.v { background:#fff6d6; }
     </svg>
     <div class="info" id="nota-onus" style="text-align:center;margin-top:-4px">mas cada par de instituições tem a sua chave de zona, trocada como entre instituições separadas.</div>
     <div id="passo">&nbsp;</div>
-    <div class="aviso">A transação acontece inteira na placa primeiro. Depois a página a repete passo a passo, com os valores reais de cada mensagem e de cada chamada ao HSM.</div>
+    <div class="aviso">Cada passo aparece no momento em que acontece na placa, com os valores reais da mensagem e da chamada ao HSM. Depois de cada passo, os programas esperam a pausa escolhida; uma nota espera a metade.</div>
   </div>
 
   <div class="duas">
@@ -445,51 +445,74 @@ function mostraCenario() {
 }
 $("cenario").onchange = mostraCenario;
 
-const espera = ms => new Promise(r => setTimeout(r, ms));
-async function repete(eventos) {
-  const veloc = +$("veloc").value;
-  let nA0 = 0;
-  eventos.forEach(ev => { if (ev.tipo === "hsm" && ev.comando === "A0") ev.nA0 = ++nA0; });
-  let nC2 = 0;
-  eventos.forEach(ev => {
-    if (ev.tipo === "msg" && ev.msg.mti === "BIO1") nC2 = 0;
-    if (ev.tipo === "hsm" && ev.comando === "C2" && ev.quem === "biometria") ev.nC2 = ++nC2; });
-  const ul = $("trilha");
-  ul.innerHTML = "";
-  const lis = eventos.map(ev => {
-    const [q, t] = textoEvento(ev);
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="quem">${q || ""}</span>${esc(t)}`;
-    li.dataset.quem = q || "";
-    ul.appendChild(li);
-    return li;
-  });
-  const tb = $("hsmtab").querySelector("tbody");
-  tb.innerHTML = "";
+// A trilha cresce enquanto a transação acontece: o servidor manda cada
+// evento no momento em que ele acontece (uma linha JSON por evento), e o
+// programa espera a pausa escolhida antes do passo seguinte.
+let nA0 = 0, nC2 = 0, LIS = [];
+function iniciaTrilha() {
+  nA0 = 0; nC2 = 0; LIS = [];
+  $("trilha").innerHTML = "";
+  $("hsmtab").querySelector("tbody").innerHTML = "";
   ultimo52 = null; ultimo63 = null;
-  for (let i = 0; i < eventos.length; i++) {
-    const ev = eventos[i];
-    limpaDesenho();
-    lis.forEach((li, j) => li.className = (j < i ? "feito" : (j === i ? "atual" : "")) + (li.dataset.quem === "atacante" ? " atacante" : ""));
-    if (veloc) lis[i].scrollIntoView({block:"nearest"});
-    const [q, t] = textoEvento(ev);
-    $("passo").innerHTML = q ? `<b>${q}</b>: ${esc(t)}` : esc(t);
-    $("passo").className = q === "atacante" ? "atacante" : "";
-    if (ev.tipo === "msg") {
-      for (let j = 0; j + 1 < ev.caminho.length; j++) acende(`s-${ev.caminho[j]}-${ev.caminho[j+1]}`);
-      acende(caixa(ev.caminho[ev.caminho.length - 1]));
-      mostraMsg(ev);
-    } else if (ev.tipo === "hsm") {
-      acende(caixa(ev.quem)); acende("f-" + ev.quem); acende("b-hsm");
-      $("hsmcmd").textContent = `${ev.comando} para o ${ev.quem} · ${ev.ms.toFixed(0)} ms`;
-      const tr = linhaHsm(ev, i); tb.appendChild(tr);
-      tb.querySelectorAll("tr").forEach(r => r.classList.remove("atual")); tr.classList.add("atual");
-    } else if (ev.quem) {
-      acende(caixa(ev.quem));
-    }
-    if (veloc) await espera(ev.tipo === "nota" && !ev.quem ? veloc / 2 : veloc);
+}
+function classeLi(li, atual) {
+  li.className = (atual ? "atual" : "feito") + (li.dataset.quem === "atacante" ? " atacante" : "");
+}
+function mostraEvento(ev) {
+  if (ev.tipo === "hsm" && ev.comando === "A0") ev.nA0 = ++nA0;
+  if (ev.tipo === "msg" && ev.msg.mti === "BIO1") nC2 = 0;
+  if (ev.tipo === "hsm" && ev.comando === "C2" && ev.quem === "biometria") ev.nC2 = ++nC2;
+  const i = LIS.length;
+  const [q, t] = textoEvento(ev);
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="quem">${q || ""}</span>${esc(t)}`;
+  li.dataset.quem = q || "";
+  $("trilha").appendChild(li);
+  LIS.forEach(l => classeLi(l, false));
+  LIS.push(li); classeLi(li, true);
+  li.scrollIntoView({block:"nearest"});
+  limpaDesenho();
+  $("passo").innerHTML = q ? `<b>${q}</b>: ${esc(t)}` : esc(t);
+  $("passo").className = q === "atacante" ? "atacante" : "";
+  if (ev.tipo === "msg") {
+    for (let j = 0; j + 1 < ev.caminho.length; j++) acende(`s-${ev.caminho[j]}-${ev.caminho[j+1]}`);
+    acende(caixa(ev.caminho[ev.caminho.length - 1]));
+    mostraMsg(ev);
+  } else if (ev.tipo === "hsm") {
+    acende(caixa(ev.quem)); acende("f-" + ev.quem); acende("b-hsm");
+    $("hsmcmd").textContent = `${ev.comando} para o ${ev.quem} · ${ev.ms.toFixed(0)} ms`;
+    const tb = $("hsmtab").querySelector("tbody");
+    const tr = linhaHsm(ev, i); tb.appendChild(tr);
+    tb.querySelectorAll("tr").forEach(r => r.classList.remove("atual")); tr.classList.add("atual");
+  } else if (ev.quem) {
+    acende(caixa(ev.quem));
   }
-  lis.forEach(li => li.className = "feito" + (li.dataset.quem === "atacante" ? " atacante" : ""));
+}
+function fimTrilha() { LIS.forEach(l => classeLi(l, false)); }
+
+// Lê a resposta linha a linha, enquanto ela chega. Devolve a linha "fim".
+async function transacao(caminho, corpo) {
+  const r = await fetch(caminho, {method:"POST",
+    headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
+  if (!r.ok) { const j = await r.json(); throw new Error(j.erro || r.statusText); }
+  const leitor = r.body.getReader(), dec = new TextDecoder();
+  let resto = "", fim = null;
+  for (;;) {
+    const {value, done} = await leitor.read();
+    if (value) resto += dec.decode(value, {stream:true});
+    let n;
+    while ((n = resto.indexOf("\n")) >= 0) {
+      const l = resto.slice(0, n); resto = resto.slice(n + 1);
+      if (!l.trim()) continue;
+      const o = JSON.parse(l);
+      if (o.evento) mostraEvento(o.evento);
+      else if (o.erro) throw new Error(o.erro);
+      else if (o.fim) fim = o.fim;
+    }
+    if (done) break;
+  }
+  if (!fim) throw new Error("a resposta terminou antes do resultado");
+  return fim;
 }
 
 // ----------------------------------------------------------------- ações
@@ -501,12 +524,12 @@ $("comprar").onclick = async () => {
   const pin = $("pincerto").checked ? null : $("pin").value.trim();
   if (pin !== null && !/^\d{4,12}$/.test(pin)) { alert("PIN: de 4 a 12 dígitos"); return; }
   b.disabled = true; b.textContent = "na placa…"; res.className = ""; res.textContent = "";
-  limpaDesenho(); $("passo").textContent = "A transação está rodando na placa.";
+  limpaDesenho(); iniciaTrilha();
+  $("passo").textContent = "A transação começou na placa.";
   try {
-    const r = await api(MODO === "saque" ? "/api/saque" : "/api/compra",
-      {cartao:$("cartao").value, valor:$("valor").value, pin, cenario:$("cenario").value, qualidade:$("qualidade").value});
-    b.textContent = "repetindo…";
-    await repete(r.eventos);
+    const r = await transacao(MODO === "saque" ? "/api/saque" : "/api/compra",
+      {cartao:$("cartao").value, valor:$("valor").value, pin, cenario:$("cenario").value,
+       qualidade:$("qualidade").value, pausa:+$("veloc").value});
     limpaDesenho();
     res.className = r.codigo === "00" ? "ok" : "nao";
     res.textContent = `${r.codigo}: ${r.texto.toUpperCase()}`
@@ -515,8 +538,8 @@ $("comprar").onclick = async () => {
     $("passo").innerHTML = `Resultado: <b>${r.codigo}</b>, ${esc(r.texto)}.`;
   } catch (e) {
     res.className = "erro"; res.textContent = e.message;
-    if (e.dados && e.dados.eventos) await repete(e.dados.eventos);
   } finally {
+    fimTrilha();
     b.disabled = false; b.textContent = MODO === "saque" ? "Sacar" : "Comprar";
     carregaCartoes();
   }
