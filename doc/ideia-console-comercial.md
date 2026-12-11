@@ -29,6 +29,7 @@ fidelidade").
 | 6 | Console remoto pela rede, com TLS e smartcard | só a UART local | baixo aqui: ver `doc/ideia-autenticacao-rede.md` |
 | 7 | Atualização de firmware assinada e licença por função | firmware em ROM no bitstream, de propósito (seção 24 do manual) | fora de escopo |
 | 8 | Console de texto: o operador digita os comandos num terminal serial | quadro binário com CRC; o `hsmtool` faz o papel do terminal | médio: análise abaixo, "Item 8" |
+| 9 | O HSM sorteia o componente de uma chave e o entrega ao custodiante, com o KCV | o componente é sorteado no PC (`--random`, `os.urandom`) ou digitado; o HSM só forma a chave | médio: análise abaixo, "Item 9" |
 
 Os itens 1 e 2 já têm análise em `doc/ideia-lmk-em-cartao.md`.
 
@@ -138,6 +139,58 @@ imprimível.
 Nível 1 com a opção A: só firmware, sem tocar o RTL nem a bancada de ataque,
 sem a suíte de 23 h. Decisões pendentes do usuário: o nível, A ou B, e o
 prompt.
+
+## Item 9: o HSM gera o componente
+
+*Registrado em 2026-12-11, a pedido do usuário. Não implementado.*
+
+### A pergunta
+
+> Existe aqui um comando equivalente ao de gerar componente de um HSM de
+> pagamento comercial?
+
+Não. A cerimônia por componentes tem duas metades, e só uma existe:
+
+| Metade | Na categoria | Aqui |
+|---|---|---|
+| **Gerar** o componente | um comando de console: o HSM sorteia o componente e o entrega ao custodiante (impresso, na tela do console ou num cartão), com o KCV | não há comando. `lmk-load --random` e `comp-load --random` sorteiam no PC (`os.urandom`). O `RANDOM` (`0x14`) sorteia no HSM, mas devolve bytes sem saber que são componente |
+| **Formar** a chave a partir dos componentes | outro comando, com dual control | existe: `0x20` para a LMK, `0x2C` para chave de trabalho e KEK, com o KCV de cada componente |
+
+O que já dá para fazer hoje, sem firmware novo: `hsmtool.py random -n 32`
+e, com o valor mostrado, `lmk-load N <hex>`. O sorteio passa a ser do HSM
+(TRNG com os testes de saúde, mais o CTR_DRBG), mas o componente sai pela
+UART, aparece na tela do PC e volta ao HSM pela mesma UART. O HSM não sabe
+que aqueles bytes eram um componente, e o log não diz isso.
+
+### O comentário do `hsmtool.py`
+
+`cmd_lmk_load()` justifica o sorteio no PC: "um componente gerado pelo
+próprio módulo que vai guardá-lo não é split knowledge nenhuma". Na
+categoria, o padrão comum é o contrário: o HSM sorteia, entrega cada
+componente a um custodiante e não guarda nenhum. O split knowledge vem do
+procedimento (cada pessoa recebe só o seu), não de onde o número nasceu.
+O comentário fica como está até este item ser decidido.
+
+### O que o item tocaria
+
+- **Firmware:** um comando de console novo, com código e nome deste projeto
+  (`PLANO.md`, "Limite de fidelidade"). Ele sorteia pelo DRBG, devolve o
+  componente e o KCV, grava no log **antes** ("componente gerado", sem o
+  valor) e apaga o buffer. Estados: `UNINITIALIZED` para componentes da
+  LMK; `OPERATIONAL` para chave de trabalho. Checklist de comando novo do
+  `CLAUDE.md`, a decidir: dual control para gerar, ou só para formar.
+- **Para onde vai o componente:** é a decisão que pesa.
+
+| Saída | Como fica | O que falta |
+|---|---|---|
+| Console (UART), na tela do PC | o mais simples; igual ao `random` de hoje, com registro no log | o componente continua passando pelo PC |
+| Display de 7 segmentos | 64 dígitos em grupos de 3, com os botões para avançar | lento, e vai contra uma regra do `CLAUDE.md`: o display nunca mostra KCV nem handle, porque o canal ótico não aparece numa captura da UART. Um componente no display seria material de chave nesse canal |
+| Cartão do custodiante | o mais aderente: o componente vai do HSM ao cartão sem passar pelo PC | depende do leitor na placa (`doc/ideia-lmk-em-cartao.md`) |
+
+- **Testes:** testbench do comando novo (o componente devolvido, formado de
+  volta pelo `0x20`, dá o KCV previsto pelo host; o log tem o registro sem
+  o valor; o buffer some depois), e o passo novo na `regressao.py`.
+- **Manual:** seção 26 (cerimônia) e o apêndice B.
 
 ## O que este texto não decide
 
