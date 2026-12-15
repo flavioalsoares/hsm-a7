@@ -121,6 +121,7 @@ CMD_AUDIT_READ = 0x2D
 CMD_ENV_READ = 0x2E
 CMD_NET_SET = 0x81             # fase 9, D5
 CMD_NET_READ = 0x82
+CMD_GEN_COMPONENT = 0x83       # item 9 do console: o HSM gera o componente
 
 LMK_N_COMPONENTES = 3
 LMK_KEY_LEN = 32
@@ -666,10 +667,10 @@ def cmd_lmk_load(client, args):
         return 2
 
     if args.random:
-        # os.urandom, e nao o RANDOM do dispositivo: um componente gerado
-        # pelo proprio modulo que vai guarda-lo nao e split knowledge
-        # nenhuma -- o modulo saberia os tres. Num HSM de verdade cada
-        # componente nasce com o seu custodiante.
+        # Sorteio no PC (os.urandom). Na categoria, o padrao e o HSM sortear
+        # e entregar cada componente a um custodiante, sem guarda-lo: e o
+        # `comp-gen` (GEN_COMPONENT). O split knowledge vem do procedimento
+        # -- cada pessoa recebe so o seu --, nao de onde o numero nasceu.
         comp = os.urandom(LMK_KEY_LEN)
         print("componente %d gerado aqui no host:" % n)
         print("  %s" % comp.hex().upper())
@@ -948,6 +949,63 @@ def cmd_comp_load(client, args):
     return 0
 
 
+def cmd_comp_gen(client, args):
+    """O HSM sorteia um componente e o entrega com o KCV (GEN_COMPONENT).
+
+    Item 9 de doc/ideia-console-comercial.md. Exige dual control a cada
+    componente. Em UNINITIALIZED, so o componente da LMK (AES-256); em
+    OPERATIONAL, os mesmos tamanhos do comp-load.
+
+    O dispositivo nao guarda o que gerou. O custodiante anota o componente e
+    o KCV, e o carrega depois com lmk-load ou comp-load: o KCV que volta ali
+    tem de ser o mesmo.
+
+    O KCV e conferido AQUI tambem, com a biblioteca cryptography (AES) ou o
+    host/des.py (3DES): comparar o KCV do dispositivo com o do dispositivo
+    nao prova nada.
+    """
+    alg, tam = {"A": ("A", LMK_KEY_LEN), "A128": ("A", 16), "T2": ("T", 16),
+                "T3": ("T", 24)}[args.alg]
+
+    estado = client.command(CMD_GET_VERSION)[3]
+
+    _pede_dual_control("Gerar um componente (%s, %d bytes)." % (args.alg, tam))
+
+    p = client.command(CMD_GEN_COMPONENT, alg.encode("ascii") + bytes([tam]))
+    if len(p) != tam + KCV_LEN:
+        print("payload inesperado: %r" % p)
+        return 1
+    comp, kcv = p[:tam], p[tam:]
+
+    if alg == "T":
+        import des
+        local = des.kcv(comp)
+        if des.paridade_impar(comp) != comp:
+            print("ERRO: componente 3DES sem paridade impar", file=sys.stderr)
+            return 1
+    else:
+        local = _kcv_local(comp)
+    if local != kcv:
+        print("ERRO: KCV do dispositivo %s, calculado aqui %s"
+              % (kcv.hex().upper(), local.hex().upper()), file=sys.stderr)
+        return 1
+
+    h = comp.hex().upper()
+    print("componente        : %s" % " ".join(h[i:i + 4]
+                                              for i in range(0, len(h), 4)))
+    print("KCV do componente : %s  (conferido aqui)" % kcv.hex().upper())
+    print("  Anote o componente e o KCV. O dispositivo nao guarda o que gerou.")
+    # A dica segue o estado: em UNINITIALIZED o componente e da LMK; em
+    # OPERATIONAL, de chave de trabalho (o lmk-load ali e WRONG_STATE).
+    if estado == 0:
+        print("  Para carregar (LMK): lmk-load N %s" % h)
+    else:
+        print("  Para carregar (chave de trabalho):")
+        print("    comp-load N TOTAL %s --alg %s --uso U --modo M --exp X"
+              % (h, args.alg))
+    return 0
+
+
 def cmd_delete_key(client, args):
     """Apaga um slot. Destrutivo, mas reversivel se voce tiver o key block."""
     p = client.command(CMD_DELETE_KEY, bytes([args.handle]))
@@ -999,6 +1057,7 @@ OPCODE_NAMES = {
     0x2C: "KEY_FROM_COMPONENTS", 0x2F: "ZEROIZE", 0x2E: "ENV_READ",
     0x0D: "TCP_ABRE", 0x0E: "TCP_FECHA",
     0x0F: "TAMPER", 0x80: "TABELA_AUTORIZA", 0x81: "NET_SET",
+    0x83: "GEN_COMPONENT",
 }
 ESTADO_NOMES = {0: "Uni", 1: "Aut", 2: "OPE", 3: "tPr"}
 
@@ -1523,6 +1582,13 @@ def main(argv=None):
                            "T2/T3 = 3DES duplo/triplo")
     _cab_args(p_cl)
 
+    p_cg = sub.add_parser("comp-gen",
+                          help="o HSM gera um componente e mostra o KCV "
+                               "(dual control a cada um)")
+    p_cg.add_argument("--alg", choices=["A", "A128", "T2", "T3"], default="A",
+                      help="A = AES-256 (padrao; o unico em UNINITIALIZED, "
+                           "para a LMK); A128 = AES-128; T2/T3 = 3DES")
+
     p_mac = sub.add_parser("mac", help="CMAC-AES-256 com a chave de um slot")
     p_mac.add_argument("handle", type=int)
     p_mac.add_argument("data", nargs="?", default="", help="mensagem em hex")
@@ -1616,6 +1682,7 @@ def main(argv=None):
         "key-info": cmd_key_info,
         "delete-key": cmd_delete_key,
         "comp-load": cmd_comp_load,
+        "comp-gen": cmd_comp_gen,
         "tabela-autoriza": cmd_tabela_autoriza,
         "mac": cmd_mac,
         "mac-verify": cmd_mac_verify,

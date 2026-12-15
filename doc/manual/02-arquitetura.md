@@ -323,10 +323,12 @@ pressionados simultaneamente**. É simplório e é exatamente o ponto: separa
 fisicamente *quem digita* de *quem autoriza*. Um operador sozinho, mesmo com
 acesso administrativo total ao host, não carrega componente nenhum.
 
-Por que isso existe, além de desconfiança: um operador que **não pode** agir
-sozinho não pode ser coagido com sucesso individual, não pode ser subornado
-individualmente, e não pode cometer o erro sozinho. Remove-se a
-possibilidade, não a tentação.
+Por que isso existe, além de desconfiança: quando nenhum operador pode agir
+sozinho, coagir ou subornar uma pessoa não basta, e um erro de uma pessoa só
+não chega à chave. O risco diminui, mas não desaparece. Duas pessoas podem
+combinar entre si, as duas podem ser coagidas, e as duas podem cometer o
+mesmo erro. O dual control torna o ataque mais caro e mais difícil de
+esconder. Ele não o torna impossível.
 
 Num HSM comercial o mecanismo é mais rico — cada custodiante se autentica
 com smartcard e PIN, e o log registra *quem* autorizou. Mas a estrutura é a
@@ -335,26 +337,37 @@ smartcards esconde atrás de conveniência.
 
 ### De onde vêm os componentes
 
-Este equipamento **recebe** componentes. Ele **não gera** componentes. Cada
-componente chega de fora, pelo console:
+A cerimônia por componentes tem duas etapas: **gerar** o componente e
+**formar** a chave a partir dos componentes. Este equipamento faz as duas,
+pelo console:
 
-| Chave | Comando de console | `hsmtool` |
-|---|---|---|
-| LMK, 3 componentes | `0x20 LMK_LOAD_COMPONENT` | `lmk-load N COMP` |
-| chave de trabalho ou KEK, 2 ou mais componentes | `0x2C KEY_FROM_COMPONENTS` | `comp-load N TOTAL COMP` |
+| Etapa | Chave | Comando de console | `hsmtool` |
+|---|---|---|---|
+| gerar | LMK ou chave de trabalho | `0x83 GEN_COMPONENT` | `comp-gen [--alg A]` |
+| formar | LMK, 3 componentes | `0x20 LMK_LOAD_COMPONENT` | `lmk-load N COMP` |
+| formar | chave de trabalho ou KEK, 2 ou mais componentes | `0x2C KEY_FROM_COMPONENTS` | `comp-load N TOTAL COMP` |
 
-O componente pode vir do envelope do custodiante, de outra instituição ou do
-PC (`--random`, que sorteia no PC e mostra na tela). Para cada componente, o
-dispositivo pede os dois botões e devolve o KCV **daquele componente**. Com o
-último, ele monta a chave por XOR. Uma chave de trabalho fica num slot, e o
-`export-key` a entrega como key block sob a LMK.
+**Gerar.** O HSM sorteia o componente pelo gerador aleatório, e devolve o
+componente e o KCV dele. O comando pede os dois botões e roda uma vez para
+cada custodiante. O dispositivo não guarda o que gerou. O custodiante anota o
+componente e o KCV. Em `UNINITIALIZED` o comando gera só componente de LMK
+(AES-256); em `OPERATIONAL`, componente de chave de trabalho, nos tamanhos do
+`0x2C`. O componente 3DES sai com paridade ímpar.
 
-Na categoria, o HSM normalmente tem também a etapa anterior: um comando que
-**gera** um componente, o mostra ou imprime para um custodiante, e não o
-guarda. O comando roda uma vez para cada custodiante. Depois, cada
-custodiante digita o seu componente no HSM de destino, que monta a chave e a
-devolve sob a LMK. Aqui só existe a segunda etapa. A primeira fica fora do
-equipamento.
+**Formar.** Cada custodiante digita o seu componente. Para cada componente, o
+dispositivo pede os dois botões e devolve o KCV **daquele componente**: é o
+mesmo KCV que o custodiante anotou na geração. Com o último, ele monta a
+chave por XOR. Uma chave de trabalho fica num slot, e o `export-key` a
+entrega como key block sob a LMK.
+
+O componente também pode vir de fora: do envelope de outra instituição, ou
+do PC (`--random`, que sorteia no PC e mostra na tela).
+
+Na categoria, o mesmo fluxo é o padrão: o HSM gera cada componente, o
+entrega a um custodiante (impresso, na tela do console ou num cartão) e não
+o guarda. O *split knowledge* vem do procedimento, porque cada pessoa recebe
+só o seu componente. Aqui o componente aparece na tela do PC do console, e
+passa pela UART duas vezes: na geração e na carga.
 
 ### Por que a integridade do botão é código de segurança
 

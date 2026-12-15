@@ -204,6 +204,7 @@ vale entender:
 | `keystore_ec_abre(bloco, n)` | **não**: abre um key block de ECDSA (`S0`/`E`/`S`) na mesma área da chave RSA | só `E2` |
 | `keystore_ec_assina(digest, sig)` | **não**: devolve `r` e `s`, já verificados com `Q` | só `E2` |
 | `keystore_ec_gera(exp, ...)` | **não**: gera o par, assina e verifica com ele, e devolve a chave privada **já embrulhada** sob a LMK, mais `Q` | só `E0` |
+| `comp_gera(alg, n, comp, kcv)` | **sim, um componente novo**, e é a função do comando: o custodiante o recebe pelo console. Não é chave guardada: o acumulador e os slots não mudam, e o componente só existe no buffer de resposta, que o despachante apaga | só `GEN_COMPONENT` (`0x83`) |
 
 Um `keystore_get_key()` genérico transformaria cada checagem em convenção, e
 convenção é o que se esquece no caminho raro. **Se um código novo precisar

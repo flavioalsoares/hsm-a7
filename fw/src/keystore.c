@@ -2263,6 +2263,49 @@ int comp_componente(uint8_t n, uint8_t total, uint8_t algoritmo,
     return 0;
 }
 
+int comp_gera(uint8_t algoritmo, uint8_t comp_n, uint8_t *comp,
+              uint8_t kcv[KS_KCV_LEN])
+{
+    uint32_t tenta;
+    int      v = -1;
+
+    if ((comp == 0) || (kcv == 0)) {
+        return -1;
+    }
+    if (!(((algoritmo == KS_ALG_AES) &&
+           ((comp_n == KS_KEY_MAX) || (comp_n == AES128_CHAVE))) ||
+          ((algoritmo == KS_ALG_TDES) &&
+           ((comp_n == TDES_CHAVE_2) || (comp_n == TDES_CHAVE_3))))) {
+        return -1;
+    }
+
+    if (algoritmo == KS_ALG_TDES) {
+        /* Como o K0: paridade impar, e sorteia de novo se a chave for
+         * fraca. O limite existe para o laco terminar se o DRBG falhar em
+         * silencio. */
+        for (tenta = 0u; tenta < 8u; tenta++) {
+            if (drbg_dispositivo_bytes(comp, comp_n) != 0) {
+                break;
+            }
+            des_paridade_ajusta(comp, comp_n);
+            if (!tdes_chave_ruim(comp, comp_n)) {
+                v = kcv_tdes(comp, comp_n, kcv);
+                break;
+            }
+        }
+    } else if (drbg_dispositivo_bytes(comp, comp_n) == 0) {
+        v = (comp_n == AES128_CHAVE) ? kcv_aes128(comp, kcv)
+                                     : keystore_kcv(comp, KS_KEY_MAX, kcv);
+    }
+
+    if (v != 0) {
+        wipe(comp, comp_n);
+        wipe(kcv, KS_KCV_LEN);
+        return -1;
+    }
+    return 0;
+}
+
 uint8_t comp_carregados(void)
 {
     return g_comp_n;

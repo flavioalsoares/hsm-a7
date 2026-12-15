@@ -775,6 +775,7 @@ host (seção 26).
 
 | Função | Comando aqui | `hsmtool.py` |
 |---|---|---|
+| Gerar um componente (LMK ou chave de trabalho) | `0x83` | `comp-gen` |
 | Carregar um componente da LMK | `0x20` | `lmk-load` |
 | Mudar o estado | `0x26` | `activate` |
 | Formar uma chave de trabalho por componentes (uma KEK, por exemplo) | `0x2C` | `comp-load` |
@@ -1379,7 +1380,7 @@ de teste e um PAN inventado, e o teste confere tudo com os valores publicados
 
 | Família | Quem pede, no equipamento comercial | Quando | Comandos aqui | Quem faz o papel, aqui |
 |---|---|---|---|---|
-| Cerimônia e administração | custodiantes, no console | instalação, troca de LMK | `0x20` `0x26` `0x2C` `0x80` `0x2D` `0x2F` | `hsmtool.py` e os botões |
+| Cerimônia e administração | custodiantes, no console | instalação, troca de LMK | `0x83` `0x20` `0x26` `0x2C` `0x80` `0x2D` `0x2F` | `hsmtool.py` e os botões |
 | Gerar e guardar | gestão de chaves | quando uma chave nasce | `K0` `K2` | `hsmhost.py gen`, `check` |
 | Troca com outra instituição | gestão de chaves, nas duas pontas | quando uma chave é trocada | `K4` `K6` | `host/tr31.py` |
 | PIN | autorizadores do adquirente, da bandeira e do emissor | em cada transação | `P0` `P2` `V2` `V6` | `pin-confere`, `pinv-confere` |

@@ -567,6 +567,21 @@ int comp_componente(uint8_t n, uint8_t total, uint8_t algoritmo,
 uint8_t comp_carregados(void);
 uint8_t comp_total(void);
 
+/* Sorteia um componente novo e calcula o KCV dele (GEN_COMPONENT, 0x83).
+ *
+ * `algoritmo` e `comp_n` como no comp_componente(): AES com 32 ou 16, 3DES
+ * com 16 ou 24. O componente 3DES sai com paridade impar e nunca fraco.
+ * Nada fica guardado: o acumulador g_comp nao muda, e o componente so
+ * existe em `comp` (o buffer de resposta, que o despachante apaga).
+ *
+ * O autoteste de primeiro uso do 3DES e do AES-128 e de quem chama.
+ *
+ * FRONTEIRA: o componente nasce dentro e sai por quem chama; e a funcao
+ * do comando. Devolve 0 em sucesso; com erro, `comp` e `kcv` voltam
+ * apagados. */
+int comp_gera(uint8_t algoritmo, uint8_t comp_n, uint8_t *comp,
+              uint8_t kcv[KS_KCV_LEN]);
+
 /* Instala a chave montada num slot livre e LIMPA o acumulador.
  *
  * Só funciona com a montagem completa. Devolve o handle, ou

@@ -625,6 +625,22 @@ dual control e entra no log antes de executar, inclusive quando é recusado.
 O `NET_READ` não entra no log, como os demais comandos de leitura. Não há
 comando de rede pela rede.
 
+### Comando do console — gerar componente
+
+| Opcode | Nome | Pedido | Resposta | Estados |
+|---|---|---|---|---|
+| `0x83` | `GEN_COMPONENT` | algoritmo (1) ‖ tamanho (1) | componente (tamanho) ‖ KCV (3) | `UNINITIALIZED`, `OPERATIONAL` |
+
+Em `UNINITIALIZED`, só `A` com 32 bytes: componente da LMK. Em
+`OPERATIONAL`, os pares do `0x2C`: `A` com 32 ou 16 (AES-128, só BDK) e `T`
+com 16 ou 24 (3DES duplo ou triplo, com paridade ímpar). Outro par é
+`BAD_PARAM`, antes dos botões.
+
+Exige os dois botões a cada componente. Entra no log antes de executar, com
+o algoritmo no argumento; o componente não entra no log. O dispositivo não
+guarda o componente: o custodiante o carrega depois pelo `0x20` ou pelo
+`0x2C`, e o KCV devolvido ali é o mesmo.
+
 ### Porta host — command set ASCII (Fase 5)
 
 Tudo acima é o **console**, e chega só pela UART. A porta **host** usa
@@ -1198,6 +1214,17 @@ componente nasce com o seu custodiante, num cartão ou num dispositivo de
 entrada dedicado. Para fornecer um componente existente, passe-o em hex no
 lugar de `--random`.
 
+O caminho da categoria é o HSM gerar o componente:
+
+```bash
+python3 host/hsmtool.py comp-gen
+```
+
+O comando pede os dois botões e mostra o componente e o KCV dele, conferido
+no PC. O dispositivo não guarda o componente. Anote os dois e carregue o
+componente com `lmk-load 0 <componente>`: o KCV que volta tem de ser o mesmo.
+Repita para os componentes 1 e 2.
+
 A ferramenta então pede o gesto e espera:
 
 ```
@@ -1690,6 +1717,7 @@ terminal.
 | Subcomando | O que faz |
 |---|---|
 | `lmk-status` | quantos componentes da LMK entraram, e o KCV dela |
+| `comp-gen [--alg A]` | o HSM gera um componente e mostra o componente e o KCV, conferido no PC. Em `UNINITIALIZED`, só `A` (componente da LMK); em `OPERATIONAL`, `A` `A128` `T2` `T3`, como no `comp-load` |
 | `lmk-load [--random] N [COMP]` | carrega o componente N (0 a 2) da LMK, 32 bytes. `--random` gera o componente no PC e o imprime |
 | `activate` | `AUTHORIZED` → `OPERATIONAL` |
 | `tabela-autoriza TABELA KCV` | autoriza uma tabela de decimalização (16 dígitos) para a chave `V1` daquele KCV (6 hex). A resposta é o bloco que o `V0` e o `V2` pedem |
@@ -1938,6 +1966,7 @@ inteiro, e confere o que ela faz. Todos rodam pelo `./scripts/sim.sh`
 | **Chaves e persistência** | | | |
 | `tb_keystore` | produção | gerar, exportar, reimportar e achar o mesmo KCV; a chave `N` não sai; um bit trocado no bloco é recusado | 43.1 |
 | `tb_zeroize` | produção | o `ZEROIZE` apagou a LMK: a mesma cerimônia dá o mesmo KCV do NIST, sem resíduo | 45.1 |
+| `tb_gera_comp` | produção | o `GEN_COMPONENT` gera componentes de LMK e de chave de trabalho, e o KCV da geração é o da carga pelo `0x20` e pelo `0x2C`; sem botões e com par inválido, recusa | 45.6 |
 | `tb_persist` | produção | desligar e religar: a mesma LMK, os mesmos handles e KCVs, o log contínuo, a cópia antiga quando a nova está corrompida | 45.4 |
 | **Porta host** | | | |
 | `tb_ascii` | produção | os comandos de chave, cifra e MAC; o estado e o uso da chave mandam; nada fica no slot temporário entre comandos | 28 |

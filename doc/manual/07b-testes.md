@@ -1482,7 +1482,7 @@ O teste cobra o gesto, e não só o nível dos botões:
 
 **Onde roda.**
 
-- na simulação: `tb_debounce` (o ressalto), `tb_seg` (o ponto decimal), `tb_uart_frame` (a cerimônia), `tb_kek3` (os componentes) e `tb_pinv` (a tabela autorizada)
+- na simulação: `tb_debounce` (o ressalto), `tb_seg` (o ponto decimal), `tb_uart_frame` (a cerimônia), `tb_kek3` (os componentes), `tb_gera_comp` (gerar componente) e `tb_pinv` (a tabela autorizada)
 - na placa: a cerimônia, com os dois botões, num terminal de verdade
 
 ### 45.4 Estado e persistência
@@ -1519,6 +1519,26 @@ ficar mais lento, o teste reprova e alguém tem de olhar.
 **Onde roda.**
 
 - na simulação: `tb_soc_silent`
+
+### 45.6 Gerar componente
+
+**O que é.** O equipamento sorteia o componente de uma chave e o entrega ao custodiante com o KCV (`0x83 GEN_COMPONENT`, seção 7). Ele não guarda o componente. O custodiante o carrega depois pelo `0x20` (LMK) ou pelo `0x2C` (chave de trabalho).
+
+**Como é testado.**
+
+- sem os botões, o pedido é recusado;
+- um par inválido para o estado é recusado antes dos botões, e a recusa não gasta o aperto: o pedido certo logo depois, sem soltar, passa;
+- três componentes de LMK gerados são diferentes entre si e não são zero;
+- carregados pelo `0x20`, cada um devolve o mesmo KCV da geração, e o equipamento vai a `AUTHORIZED`;
+- em `OPERATIONAL`, os quatro tamanhos: o KCV no `0x2C` é o da geração, e o componente 3DES tem paridade ímpar em todo byte. Dois componentes gerados formam uma chave 3DES tripla num slot;
+- o log tem um registro por pedido, com o algoritmo e o resultado, e sem o componente.
+
+O testbench não calcula AES nem 3DES. Ele prova a concordância entre o KCV da geração e o da carga. A conta independente do KCV é do PC: o `comp-gen` confere cada KCV com a biblioteca `cryptography` ou com o `host/des.py`.
+
+**Onde roda.**
+
+- na simulação: `tb_gera_comp`
+- na placa: `regressao.py` (as duas recusas sem botões) e o `comp-gen` com os dois botões, num terminal de verdade
 
 ## 46. Testes de canal lateral e de falha
 

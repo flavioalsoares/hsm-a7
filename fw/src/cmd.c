@@ -15,6 +15,7 @@
 #include <neorv32.h>
 
 #include "aes_modos.h"
+#include "aes128.h"
 #include "cmac.h"
 #include "versao.h"
 #include "cmd.h"
@@ -1319,6 +1320,71 @@ static hsm_status_t h_key_from_components(const uint8_t *in, uint16_t in_len,
     return STATUS_OK;
 }
 
+/* GEN_COMPONENT -- o HSM sorteia o componente. Ver o checklist em cmd.h.
+ *
+ * Payload: algoritmo(1)||tamanho(1). Resposta: componente(tamanho)||kcv(3).
+ *
+ * A ORDEM e a do KEY_FROM_COMPONENTS: forma do payload, parametros para o
+ * estado, autoteste de primeiro uso, e so entao o dual control. Um pedido
+ * que vai ser recusado nao gasta o aperto do custodiante.
+ *
+ * O componente e escrito direto em `out` (g_out), que o despachante apaga
+ * depois de enviar. Nenhuma copia fica na DMEM. */
+static hsm_status_t h_gen_component(const uint8_t *in, uint16_t in_len,
+                                    uint8_t *out, uint16_t *out_len)
+{
+    uint8_t alg, n, k;
+    uint8_t kcv[KS_KCV_LEN];
+
+    *out_len = 0u;
+
+    if (in_len != 2u) {
+        return STATUS_BAD_PARAM;
+    }
+    alg = in[0];
+    n   = in[1];
+
+    /* UNINITIALIZED: so o componente da LMK, AES-256. OPERATIONAL: os
+     * mesmos pares do KEY_FROM_COMPONENTS. A mascara da tabela ja deixou
+     * so esses dois estados chegarem aqui. */
+    if (state_get() == HSM_UNINITIALIZED) {
+        if ((alg != (uint8_t)KS_ALG_AES) || (n != KS_KEY_MAX)) {
+            return STATUS_BAD_PARAM;
+        }
+    } else if (!(((alg == (uint8_t)KS_ALG_AES) &&
+                  ((n == KS_KEY_MAX) || (n == AES128_CHAVE))) ||
+                 ((alg == (uint8_t)KS_ALG_TDES) &&
+                  ((n == TDES_CHAVE_2) || (n == TDES_CHAVE_3))))) {
+        return STATUS_BAD_PARAM;
+    }
+
+    /* O KCV usa o motor 3DES ou o AES-128: autoteste antes, e antes do
+     * dual control. Reprovou: o destino de um POST reprovado. */
+    if (((alg == (uint8_t)KS_ALG_TDES) &&
+         (kat_primeiro_uso(KAT_FALHA_TDES) != 0)) ||
+        ((alg == (uint8_t)KS_ALG_AES) && (n != KS_KEY_MAX) &&
+         (kat_primeiro_uso(KAT_FALHA_DUKPT_AES) != 0))) {
+        (void)keystore_zeroiza_tudo();
+        state_set(HSM_TAMPERED);
+        return STATUS_CRYPTO_FAIL;
+    }
+
+    if (!dualctl_autoriza()) {
+        return STATUS_NOT_AUTHORIZED;
+    }
+
+    if (comp_gera(alg, n, out, kcv) != 0) {
+        return STATUS_INTERNAL_ERROR;
+    }
+    for (k = 0u; k < KS_KCV_LEN; k++) {
+        out[n + k] = kcv[k];
+    }
+    *out_len = (uint16_t)(n + KS_KCV_LEN);
+
+    wipe(kcv, sizeof kcv);
+    return STATUS_OK;
+}
+
 /* DELETE_KEY -- apaga um slot. Ver o checklist em cmd.h.
  *
  * `keystore_apaga()` ja existia e ja era exercitado pelo POST; faltava
@@ -1614,6 +1680,10 @@ static const cmd_entry_t g_cmds[] = {
     /* Fase 9, D5. Configuracao de rede, so pelo console -- ver cmd.h. */
     { CMD_NET_SET,    ST_UNINIT | ST_OPER,     h_net_set, L },
     { CMD_NET_READ,   ST_NORMAL | ST_TAMPERED, h_net_read, I },
+
+    /* Item 9 do console: o HSM sorteia o componente. Dual control dentro do
+     * handler, como no 0x20 e no 0x2C -- ver cmd.h. */
+    { CMD_GEN_COMPONENT, ST_UNINIT | ST_OPER,  h_gen_component, L },
 };
 
 #undef L

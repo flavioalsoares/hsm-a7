@@ -433,6 +433,52 @@
  *   log          nao, como os demais comandos de leitura. */
 #define CMD_NET_READ            0x82u
 
+/* GEN_COMPONENT -- o HSM sorteia um componente e o entrega ao custodiante.
+ * Item 9 de doc/ideia-console-comercial.md (decisao do usuario, 2026-12-14).
+ *
+ *   pedido    algoritmo(1) || tamanho(1)
+ *   resposta  componente(tamanho) || kcv_do_componente(3)
+ *
+ * E a metade "gerar" da cerimonia por componentes. A metade "formar" ja
+ * existia: LMK_LOAD_COMPONENT (0x20) e KEY_FROM_COMPONENTS (0x2C). O
+ * custodiante anota o componente e o KCV, e o carrega depois por um
+ * daqueles dois; o KCV que o 0x20/0x2C devolve tem de ser o mesmo.
+ *
+ * O que pode ser pedido depende do estado:
+ *   UNINITIALIZED  'A' 32: componente da LMK.
+ *   OPERATIONAL    'A' 32 (AES-256), 'A' 16 (AES-128, so serve para a BDK
+ *                  do DUKPT AES), 'T' 16 e 'T' 24 (3DES duplo e triplo):
+ *                  os mesmos do KEY_FROM_COMPONENTS.
+ * Outro par: BAD_PARAM, ANTES do dual control.
+ *
+ * O componente 3DES sai com paridade impar, e e sorteado de novo se cair
+ * numa chave fraca ou com partes iguais, como a chave do K0.
+ *
+ * Checklist:
+ *   estados      UNINITIALIZED e OPERATIONAL. AUTHORIZED e o meio da
+ *                ativacao: a LMK ja esta completa, e nao ha o que gerar.
+ *                TAMPERED nao.
+ *   dual control SIM, a cada componente, com aperto NOVO. E cerimonia,
+ *                como o 0x20 e o 0x2C. A validacao vem antes, e a recusa
+ *                nao gasta o aperto.
+ *   vazamento    o componente sai em claro pelo console, de proposito: e
+ *                a funcao do comando. O dispositivo nao guarda o que
+ *                gerou, e nao sabe depois se o componente carregado e um
+ *                que ele gerou. Em laco, com os botoes, sai um componente
+ *                novo a cada aperto, independente dos outros; o controle
+ *                sao os custodiantes. Nada sobre a LMK nem sobre chave
+ *                guardada.
+ *   exportability nao se aplica: o componente nao e chave guardada.
+ *   log          sim, antes. O argumento do registro e o algoritmo; o
+ *                componente nunca entra no log.
+ *
+ * ⚠ O componente atravessa a UART em claro, como na carga pelo 0x20.
+ * Mesma ressalva: ha um console so, e a cerimonia acontece em ambiente
+ * controlado.
+ *
+ * ⚠ Opcode fora de 0x30..0x7E, a faixa do ASCII. */
+#define CMD_GEN_COMPONENT       0x83u
+
 
 void         cmd_init(void);
 void         cmd_poll(void);

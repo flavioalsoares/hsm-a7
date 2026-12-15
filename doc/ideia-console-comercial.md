@@ -29,7 +29,7 @@ fidelidade").
 | 6 | Console remoto pela rede, com TLS e smartcard | só a UART local | baixo aqui: ver `doc/ideia-autenticacao-rede.md` |
 | 7 | Atualização de firmware assinada e licença por função | firmware em ROM no bitstream, de propósito (seção 24 do manual) | fora de escopo |
 | 8 | Console de texto: o operador digita os comandos num terminal serial | quadro binário com CRC; o `hsmtool` faz o papel do terminal | médio: análise abaixo, "Item 8" |
-| 9 | O HSM sorteia o componente de uma chave e o entrega ao custodiante, com o KCV | o componente é sorteado no PC (`--random`, `os.urandom`) ou digitado; o HSM só forma a chave | médio: análise abaixo, "Item 9" |
+| 9 | O HSM sorteia o componente de uma chave e o entrega ao custodiante, com o KCV | **implementado em 2026-12-14**: `0x83 GEN_COMPONENT`, `hsmtool comp-gen` | — |
 
 Os itens 1 e 2 já têm análise em `doc/ideia-lmk-em-cartao.md`.
 
@@ -142,7 +142,12 @@ prompt.
 
 ## Item 9: o HSM gera o componente
 
-*Registrado em 2026-12-11, a pedido do usuário. Não implementado.*
+*Registrado em 2026-12-11, a pedido do usuário. **Implementado em
+2026-12-14** (branch `gera-componente`), com as decisões do usuário: saída
+pelo console (UART), dual control a cada geração, componente de LMK em
+`UNINITIALIZED` e de chave de trabalho em `OPERATIONAL`. O comando é o
+`0x83 GEN_COMPONENT`; teoria na seção 7 do manual, teste na 45.6. O texto
+abaixo é a análise anterior à decisão.*
 
 ### A pergunta
 
@@ -169,7 +174,7 @@ próprio módulo que vai guardá-lo não é split knowledge nenhuma". Na
 categoria, o padrão comum é o contrário: o HSM sorteia, entrega cada
 componente a um custodiante e não guarda nenhum. O split knowledge vem do
 procedimento (cada pessoa recebe só o seu), não de onde o número nasceu.
-O comentário fica como está até este item ser decidido.
+O comentário foi corrigido com a implementação.
 
 ### O que o item tocaria
 

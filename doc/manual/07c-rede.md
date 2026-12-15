@@ -168,8 +168,8 @@ Cada chave por componentes nasce assim, pelo console (`comp-load`, seção 26):
 
 1. O programa, **no PC**, sorteia dois componentes de 16 bytes, com paridade
    ímpar, e mostra cada um com o seu KCV. Cada componente vai para um
-   custodiante. O HSM não gera componentes (seção 7, "De onde vêm os
-   componentes").
+   custodiante. O HSM também pode gerar os componentes (`comp-gen`, seção 7,
+   "De onde vêm os componentes"), mas o `cerimonia.py` sorteia no PC.
 2. O custodiante A entrega o componente A. Os dois botões de dual control são
    apertados juntos. O HSM devolve o KCV **do componente**, e o custodiante
    confere com o do envelope.

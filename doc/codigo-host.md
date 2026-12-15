@@ -32,7 +32,7 @@ marcadas no código:
 
 | Exceção | Por que existe |
 |---|---|
-| `lmk-load --random` e `comp-load --random` | geram o componente no host e o mostram na tela. Num HSM comercial cada custodiante traz o seu; aqui não há custodiante. |
+| `lmk-load --random` e `comp-load --random` | geram o componente no host e o mostram na tela. O caminho da categoria é o `comp-gen`: o HSM gera o componente e o entrega ao custodiante. |
 | `keycycle --lmk` | precisa da LMK para que o Python **confira** o firmware com uma implementação independente. |
 | `tr31.py` inteiro | sabe embrulhar e desembrulhar, e para isso recebe a chave que embrulha. Existe para validar o C, não para produção. |
 
@@ -93,6 +93,7 @@ dicionário `handlers` dentro de `main()`. Os grupos:
 | Identidade e diagnóstico | `ping`, `version`, `dna`, `bench`, `post` | `0x01`, `0x02`, `0x03`, `0x15` |
 | Funções públicas | `sha256`, `random` | `0x12`, `0x14` |
 | Cerimônia da LMK | `lmk-status`, `lmk-load`, `activate` | `0x21`, `0x20`, `0x26` |
+| Gerar componente | `comp-gen` | `0x83` |
 | Chaves | `gen-key`, `export-key`, `import-key`, `key-info`, `delete-key`, `comp-load` | `0x22`–`0x25`, `0x2B`, `0x2C` |
 | Uso de chave | `encrypt`, `decrypt`, `mac`, `mac-verify` | `0x27`–`0x2A` |
 | Fase 4 | `audit` | `0x2D` |

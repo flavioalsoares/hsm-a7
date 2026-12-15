@@ -84,6 +84,15 @@ def main(argv=None):
         # NET_SET e provado no tb_eth_tcp.
         ("configuracao de rede (NET_READ)", tool + ["net-show"], 20,
          ["em vigor", "MAC      : 02:48:53:4D:00:01"]),
+        # GEN_COMPONENT pede os botoes: aqui so as recusas. O par invalido
+        # e recusado antes do dual control; o par valido, sem os botoes,
+        # e NOT_AUTHORIZED. A geracao com os botoes e o tb_gera_comp.
+        ("GEN_COMPONENT: par invalido",
+         tool + ["raw", "--op", "0x83", "--payload", "5420"], 20,
+         ["0x11 BAD_PARAM"]),
+        ("GEN_COMPONENT: sem os botoes",
+         tool + ["raw", "--op", "0x83", "--payload", "4120"], 20,
+         ["0x21 NOT_AUTHORIZED"]),
         ("porta host", host + ["diag"], 20, ["OPERATIONAL"]),
         ("porta host na rede: recusas, prazos de 5 s e 60 s, robustez",
          ["porta_rede.py", "--tcp", a.tcp], 150, ["PASS"]),

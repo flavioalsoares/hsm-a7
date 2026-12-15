@@ -1260,6 +1260,26 @@ app: o claro passaria pelo programa do concentrador.
 tamanho, e a ZEK_EB é AES. `ASCII_DADOS_MAX` (160) não pode passar de
 `KS_TRADUZ_MAX`: um `typedef` em `cmd_ascii.c` quebra o build.
 
+## Depois da fase 10 — gerar componente (2026-12-14, branch `gera-componente`)
+
+Item 9 de `doc/ideia-console-comercial.md`, a pedido do usuário. Comando de
+console **`0x83 GEN_COMPONENT`** (`hsmtool comp-gen`): o HSM sorteia o
+componente e devolve o componente e o KCV. Firmware `0.9.6`. Decisões do
+usuário: saída pelo console, dual control a cada geração, componente de LMK
+em `UNINITIALIZED` (`A` 32) e de chave de trabalho em `OPERATIONAL` (os
+pares do `0x2C`). Teste: `tb_gera_comp`; na placa, duas recusas na
+`regressao.py` e o `comp-gen` com os botões. `tb_gera_comp` PASS (3 h 19;
+prazo interno de 3 s simulados: com 1 s, o autoteste de primeiro uso do 3DES
+e do AES-128 esgotava o tempo). Na placa (2026-12-14): `build` CONFERE,
+`regressao.py` PASS (26 passos, 494 s). Timing **+0,444 ns**, 0 critical
+warnings. `comp-gen` com os botões, pelo usuário (2026-12-15): AES-256 e
+3DES duplo gerados, KCV conferido no PC.
+
+⚠ **O dispositivo não guarda o componente que gerou.** Não acrescentar
+memória de "componentes gerados" nem amarrar a carga à geração: o
+custodiante carrega pelo `0x20`/`0x2C` como qualquer componente, e o KCV
+igual é a conferência. O componente nunca entra no log (só o algoritmo).
+
 ## Bancada — leia `doc/bancada.md` antes de depurar hardware
 
 **Grave na flash, não na SRAM:**
