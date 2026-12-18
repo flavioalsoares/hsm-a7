@@ -2008,8 +2008,10 @@ valem só sob a LMK em que foram feitos.
 
 | Forma | O que faz |
 |---|---|
-| `python3 app/cerimonia.py` | faz as chaves que faltam. As chaves por componentes pedem os dois botões a cada componente: rode num terminal interativo |
+| `python3 app/cerimonia.py` | faz as chaves que faltam. Nas chaves por componentes, o HSM gera os dois componentes (`GEN_COMPONENT`) e os carrega: os dois botões a cada geração e a cada carga, quatro vezes por chave. Rode num terminal interativo |
 | `--refaz` | faz todas de novo, e injeta a IPEK no terminal outra vez |
+| `--so CHAVE...` | só estas chaves |
+| `--componentes CHAVE A B` | forma `CHAVE` com dois componentes de fora (outra instituição, um gerador próprio): 16 bytes em hex cada, com paridade ímpar. O HSM não gera nada, e os botões só valem para as duas cargas. Refaz a chave, se ela já existir. Pode repetir para outras chaves |
 | `--confere` | não cria nada: abre cada key block guardado (`K2`) e mostra o inventário |
 | `--laboratorio --lmk <hex>` | sem botões: o Python embrulha as chaves de componentes sob a LMK informada. Não é como um banco trabalha; existe para testar sem ninguém na bancada |
 | `--tcp IP:porta`, `--porta /dev/ttyUSBn` | outra porta host, outra serial |

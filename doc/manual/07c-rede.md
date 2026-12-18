@@ -164,12 +164,14 @@ As chaves que precisam viajar saem com `E`.
 
 ### 51.3 A cerimônia por componentes
 
-Cada chave por componentes nasce assim, pelo console (`comp-load`, seção 26):
+Cada chave por componentes nasce assim, pelo console (`comp-gen` e
+`comp-load`, seção 7, "De onde vêm os componentes"):
 
-1. O programa, **no PC**, sorteia dois componentes de 16 bytes, com paridade
-   ímpar, e mostra cada um com o seu KCV. Cada componente vai para um
-   custodiante. O HSM também pode gerar os componentes (`comp-gen`, seção 7,
-   "De onde vêm os componentes"), mas o `cerimonia.py` sorteia no PC.
+1. O **HSM gera** os dois componentes, um por vez (`GEN_COMPONENT`, 3DES
+   duplo, 16 bytes com paridade ímpar). Cada geração pede os dois botões. O
+   HSM devolve o componente e o KCV dele, e não guarda o componente. O
+   programa confere o KCV por conta própria e mostra o envelope de cada
+   custodiante.
 2. O custodiante A entrega o componente A. Os dois botões de dual control são
    apertados juntos. O HSM devolve o KCV **do componente**, e o custodiante
    confere com o do envelope.
@@ -180,16 +182,37 @@ Cada chave por componentes nasce assim, pelo console (`comp-load`, seção 26):
 5. A porta host confere o bloco (`K2`): uso, algoritmo, modo, exportabilidade
    e o KCV da chave montada, que o programa previu antes de o HSM a montar.
 
-Se um KCV não confere, o programa apaga o slot e para: uma chave montada sem
-dono não fica no HSM.
+Cada chave pede quatro autorizações: gerar e carregar, para cada
+custodiante. Se um KCV não confere, o programa para. Se a chave já foi
+montada, ele apaga o slot: uma chave montada sem dono não fica no HSM.
+
+**Componentes de fora.** Os componentes também podem vir de fora: de outra
+instituição, que gerou a ZMK do par e mandou os envelopes, ou de um gerador
+próprio. É o caso mais comum do lado que recebe uma chave de zona. Então o
+HSM não gera nada e só forma a chave (o passo 1 sai, e ficam duas
+autorizações):
+
+```bash
+python3 app/cerimonia.py --so ZMK_AB ZPK_AB --componentes ZMK_AB <A> <B>
+```
+
+O programa confere os componentes antes de usar a placa: 16 bytes, paridade
+ímpar, e os dois diferentes (iguais dariam uma chave zero).
+
+No modo `--laboratorio`, sem botões, não há HSM que gere: o programa sorteia
+os componentes no PC e embrulha a chave sob a LMK de desenvolvimento.
 
 **O programa faz dois papéis.** O `app/cerimonia.py` faz o papel de cada
-custodiante (sorteia e guarda o componente, que é o envelope) e o do operador
-no console (envia o componente e confere o KCV). A parte humana são os dois
+custodiante (recebe e guarda o componente, que é o envelope) e o do operador
+no console (pede a geração, envia o componente e confere o KCV). A parte humana são os dois
 botões, apertados a cada componente. Com custodiantes de verdade, cada um
 digita o seu componente pelo `hsmtool`, num terminal interativo:
 
 ```bash
+# o HSM gera o componente de cada custodiante, com os dois botões apertados
+python3 host/hsmtool.py comp-gen --alg T2      # -> componente A e KCV
+python3 host/hsmtool.py comp-gen --alg T2      # -> componente B e KCV
+
 # cada custodiante confere o KCV do seu componente, sem a placa
 python3 host/hsmtool.py kcv --tdes <componente>
 

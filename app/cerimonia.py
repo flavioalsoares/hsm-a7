@@ -4,8 +4,9 @@
 
 Uso:
 
-    # cerimônia de verdade: dual control a cada componente, num terminal
-    # interativo (os botões da placa)
+    # cerimônia de verdade: o HSM gera cada componente (GEN_COMPONENT) e os
+    # custodiantes os carregam; dual control a cada geração e a cada carga,
+    # num terminal interativo (os botões da placa)
     python3 app/cerimonia.py
 
     # laboratório: sem botões. O Python embrulha as chaves de componentes sob
@@ -15,6 +16,10 @@ Uso:
 
     # só confere o que está guardado (K2 em cada bloco) e mostra o inventário
     python3 app/cerimonia.py --confere
+
+    # forma uma chave com componentes de fora (outra instituição, ou um
+    # gerador próprio): o HSM não gera, só forma; dual control em cada carga
+    python3 app/cerimonia.py --so ZMK_AB ZPK_AB --componentes ZMK_AB <A> <B>
 
     # refaz só algumas chaves (por exemplo, as do ATM, etapa 10.6)
     python3 app/cerimonia.py --refaz --so TMK_CX1 TPK_CX1 TAK_CX1 TEK_CX1
@@ -54,9 +59,10 @@ def kcv3(chave):
     return des.kcv(chave).hex().upper()
 
 
-def envelope(nome, comps):
+def envelope(nome, comps, quem):
     print()
-    print("  Envelopes da %s (3DES duplo, dois custodiantes):" % nome)
+    print("  Envelopes da %s (3DES duplo, dois custodiantes, componentes "
+          "gerados %s):" % (nome, quem))
     for i, c in enumerate(comps):
         print("    custodiante %s: %s   KCV %s"
               % ("AB"[i], c.hex().upper(), kcv3(c)))
@@ -65,24 +71,63 @@ def envelope(nome, comps):
 
 # -- como nasce cada chave ---------------------------------------------------
 
+def gera_componente(con, c, n):
+    """GEN_COMPONENT (0x83): o HSM sorteia um componente 3DES duplo e o
+    entrega ao custodiante, com o KCV. O HSM não o guarda.
+
+    O KCV vem do HSM e é conferido aqui, pelo des.py: os dois lados
+    calculam a mesma conta de forma independente."""
+    hsmtool._pede_dual_control(
+        "%s: GERAR o componente %d de 2 (custodiante %s)."
+        % (c["nome"], n, "AB"[n]))
+    p = con.command(hsmtool.CMD_GEN_COMPONENT, b"T" + bytes([16]))
+    comp, kcv = p[:16], p[16:19]
+    if kcv.hex().upper() != kcv3(comp) or des.paridade_impar(comp) != comp:
+        raise SystemExit("componente gerado pelo HSM não confere (KCV %s, "
+                         "calculado aqui %s)" % (kcv.hex().upper(),
+                                                 kcv3(comp)))
+    print("  componente %d gerado pelo HSM, KCV %s"
+          % (n, kcv.hex().upper()))
+    return comp
+
+
 def por_componentes(c, h, args):
     """Dois componentes 3DES, montados dentro do HSM. Devolve o bloco sob a
-    LMK e os componentes."""
-    comps = [des.paridade_impar(os.urandom(16)) for _ in range(2)]
-    envelope(c["nome"], comps)
-    chave = xor(*comps)
+    LMK e os componentes.
 
+    Na cerimônia, o HSM gera cada componente (GEN_COMPONENT) e o entrega a um
+    custodiante; depois cada custodiante carrega o seu (KEY_FROM_COMPONENTS).
+    São quatro autorizações por chave: gerar e carregar, para cada um. No
+    laboratório não há HSM com botões, e o Python sorteia os componentes.
+
+    Com --componentes, os componentes vêm de fora (terceiros): o HSM não gera
+    nada, e só a carga pede os botões (duas autorizações)."""
+    terceiros = args.componentes.get(c["nome"])
     if args.laboratorio:
+        if terceiros:
+            comps = terceiros
+            envelope(c["nome"], comps, "fora daqui (terceiros)")
+        else:
+            comps = [des.paridade_impar(os.urandom(16)) for _ in range(2)]
+            envelope(c["nome"], comps, "no PC")
         # Sem botões: o Python faz o que a cerimônia faria. Só é possível
         # porque a LMK de desenvolvimento não é segredo.
-        return tr31.embrulha(args.lmk, chave, c["uso"], tr31.ALG_TDES,
+        return tr31.embrulha(args.lmk, xor(*comps), c["uso"], tr31.ALG_TDES,
                              c["modo"], c["exp"]), comps
 
     with hsm.console(args.porta) as con:
+        if terceiros:
+            # Componentes que chegaram de fora: de outra instituição, ou de
+            # um gerador próprio. O HSM só FORMA a chave (0x2C).
+            comps = terceiros
+            envelope(c["nome"], comps, "fora daqui (terceiros)")
+        else:
+            comps = [gera_componente(con, c, n) for n in range(2)]
+            envelope(c["nome"], comps, "pelo HSM")
         handle = 0
         for n, comp in enumerate(comps):
             hsmtool._pede_dual_control(
-                "%s: componente %d de 2 (custodiante %s)."
+                "%s: CARREGAR o componente %d de 2 (custodiante %s)."
                 % (c["nome"], n, "AB"[n]))
             pl = (bytes([n, 2]) + c["uso"].encode() + b"T"
                   + c["modo"].encode() + c["exp"].encode() + comp)
@@ -145,7 +190,7 @@ def ato1(h, args):
     for c in inv.CHAVES:
         if args.so and c["nome"] not in args.so:
             continue
-        if ja_tem(c) and not args.refaz:
+        if ja_tem(c) and not args.refaz and c["nome"] not in args.componentes:
             print("-- %s: já existe, mantida" % c["nome"])
             continue
         print()
@@ -154,8 +199,11 @@ def ato1(h, args):
         if c["origem"] == "componentes":
             bloco, comps = por_componentes(c, h, args)
             kcv = confere_bloco(h, c, bloco, kcv3(xor(*comps)))
-            origem = ("componentes, laboratório (sem botões)"
-                      if args.laboratorio else "componentes")
+            origem = "componentes"
+            if c["nome"] in args.componentes:
+                origem += " de terceiros"
+            if args.laboratorio:
+                origem += ", laboratório (sem botões)"
             for dono in c["donos"]:
                 guarda(dono, c["nome"], bloco, kcv, origem)
             envs[c["nome"]] = {"componentes": [x.hex().upper() for x in comps],
@@ -298,6 +346,46 @@ def mostra(h):
         print("  terminal T1: KSN %s, IPEK KCV %s" % (t["ksn"], t["kcv"]))
 
 
+def le_componentes(args):
+    """--componentes CHAVE A B: valida e devolve {CHAVE: [A, B]}.
+
+    Confere tudo antes de usar a placa: um erro de digitação aqui não pode
+    custar um aperto de botão."""
+    por_nome = {c["nome"]: c for c in inv.CHAVES}
+    r = {}
+    for nome, *hexes in args.componentes:
+        c = por_nome.get(nome)
+        if c is None or c["origem"] != "componentes":
+            raise SystemExit("--componentes: %s não é chave por componentes "
+                             "(são: %s)" % (nome, ", ".join(
+                                 x["nome"] for x in inv.CHAVES
+                                 if x["origem"] == "componentes")))
+        if args.so and nome not in args.so:
+            raise SystemExit("--componentes: %s não está no --so" % nome)
+        comps = []
+        for i, x in enumerate(hexes):
+            try:
+                b = bytes.fromhex(x)
+            except ValueError:
+                raise SystemExit("--componentes: %s, componente %s não é hex"
+                                 % (nome, "AB"[i]))
+            if len(b) != 16:
+                raise SystemExit("--componentes: %s, componente %s tem %d "
+                                 "bytes; 3DES duplo pede 16"
+                                 % (nome, "AB"[i], len(b)))
+            if not des.paridade_ok(b):
+                raise SystemExit("--componentes: %s, componente %s sem "
+                                 "paridade ímpar (com paridade: %s)"
+                                 % (nome, "AB"[i],
+                                    des.paridade_impar(b).hex().upper()))
+            comps.append(b)
+        if comps[0] == comps[1]:
+            raise SystemExit("--componentes: %s com os dois componentes "
+                             "iguais: a chave montada seria zero" % nome)
+        r[nome] = comps
+    return r
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--laboratorio", action="store_true",
@@ -308,11 +396,19 @@ def main(argv=None):
                     help="refaz as chaves que já existem")
     ap.add_argument("--so", nargs="+", metavar="CHAVE",
                     help="só estas chaves (por exemplo TMK_CX1 TPK_CX1)")
+    ap.add_argument("--componentes", nargs=3, action="append", default=[],
+                    metavar=("CHAVE", "A", "B"),
+                    help="forma CHAVE com dois componentes de fora (outra "
+                         "instituição, gerador próprio): 16 bytes em hex, "
+                         "paridade ímpar. Refaz a chave, se ela já existir. "
+                         "Pode repetir")
     ap.add_argument("--confere", action="store_true",
                     help="só confere o inventário guardado")
     ap.add_argument("--tcp", default="10.10.10.10:1500")
     ap.add_argument("--porta", default=None, help="porta serial do console")
     args = ap.parse_args(argv)
+
+    args.componentes = le_componentes(args)
 
     h = hsm.host(args.tcp)
     d = h.diag()

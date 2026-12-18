@@ -1275,6 +1275,16 @@ e do AES-128 esgotava o tempo). Na placa (2026-12-14): `build` CONFERE,
 warnings. `comp-gen` com os botões, pelo usuário (2026-12-15): AES-256 e
 3DES duplo gerados, KCV conferido no PC.
 
+Desde 2026-12-18, a cerimônia da fase 10 (`app/cerimonia.py`) usa o `0x83`:
+o HSM gera os dois componentes de cada chave, e cada chave pede quatro
+autorizações (gerar e carregar, para cada custodiante). O `--laboratorio`,
+sem botões, continua a sortear no PC. `--componentes CHAVE A B` forma a
+chave com componentes de fora (outra instituição, gerador próprio): o HSM só
+forma, com duas autorizações. Manual seção 51.3 e apêndice F.
+✅ Na placa (2026-12-18, pelo usuário): `--refaz --so ZMK_AB ZPK_AB` com os
+componentes gerados pelo HSM, KCV da ZMK_AB previsto e conferido (`30B00C`);
+21 de 21 cenários.
+
 ⚠ **O dispositivo não guarda o componente que gerou.** Não acrescentar
 memória de "componentes gerados" nem amarrar a carga à geração: o
 custodiante carrega pelo `0x20`/`0x2C` como qualquer componente, e o KCV
